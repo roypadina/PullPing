@@ -387,7 +387,7 @@ final class Store {
     func account(_ id: UUID) -> Account? { accounts.first { $0.id == id } }
     func login(for pr: TrackedPR) -> String? { multiAccount ? account(pr.accountID).map(\.displayName) : nil }
 
-    /// Status item accessibility label and tooltip (MBX-6): what the count means, and Pause.
+    /// Status item accessibility label (MBX-6): what the count means, and Pause.
     var menuBarLabel: String {
         if hasError { return "PullPing, account error" }
         if offline { return "PullPing, offline" }
