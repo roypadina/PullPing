@@ -72,7 +72,7 @@ final class StatusItem: NSObject, NSPopoverDelegate {
             button.title = store.badgeCount > 0 ? "\(store.badgeCount)" : ""
             button.appearsDisabled = store.offline
             button.setAccessibilityLabel(store.menuBarLabel)
-            button.toolTip = store.menuBarLabel
+            // No toolTip: on macOS 27 a status-item tooltip can stick on screen and follow the pointer (stray banner).
         } onChange: { [weak self] in
             Task { @MainActor in self?.render() }  // fires once, before the change lands: re-read and re-subscribe
         }
