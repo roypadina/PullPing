@@ -50,6 +50,31 @@ final class RemindersTests: XCTestCase {
         XCTAssertNotNil(Reminders.nextReminder(pr: pr, settings: settings, now: t0.addingTimeInterval(61)), "snooze over")
     }
 
+    /// Approved 288 s before the reminder, on state from the poll before the approval. Due only right after a poll.
+    func testDueOnlyOnFreshlyPolledState() {
+        let now = t0.addingTimeInterval(3600)  // one interval after the request: due
+        XCTAssertFalse(Reminders.isDue(pr: requested(), settings: settings, polledAt: now.addingTimeInterval(-288), now: now), "stale")
+        XCTAssertFalse(Reminders.isDue(pr: requested(), settings: settings, polledAt: nil, now: now), "never polled")
+        XCTAssertTrue(Reminders.isDue(pr: requested(), settings: settings, polledAt: now.addingTimeInterval(-20), now: now))
+        XCTAssertFalse(Reminders.isDue(pr: requested(), settings: settings, polledAt: now, now: now.addingTimeInterval(-60)), "not due yet")
+    }
+
+    /// An open panel after the poll that saw my approval: the request, reminder and push ask nothing; a mention still does.
+    func testStillAskingAfterApproval() {
+        func event(_ id: String, _ kind: EventKind) -> PREvent { PREvent(id: id, prID: "PR_1", kind: kind, actor: "bob", at: t0, summary: "", url: nil, isOwn: false) }
+        let panel = [event("rr", .reviewRequested), event("head:h2", .newCommits), event("reminder", .reviewReminder)]
+        var pr = requested()
+        XCTAssertEqual(Notify.stillAsking(panel, pr: pr).map(\.id), ["rr", "reminder"], "still requested: push asks nothing new")
+        pr.roles = [.reviewer]
+        pr.headOID = "h2"
+        pr.myReview = MyReview(state: "APPROVED", commitOID: "h2", submittedAt: t0)
+        XCTAssertEqual(Notify.stillAsking(panel, pr: pr), [], "approved")
+        XCTAssertEqual(Notify.stillAsking(panel + [event("m", .mentioned)], pr: pr).map(\.id), ["m"])
+        pr = requested()
+        pr.state = .merged
+        XCTAssertEqual(Notify.stillAsking(panel, pr: pr), [], "merged")
+    }
+
     func testReminderEvent() {
         let event = Reminders.event(for: requested(), now: t0)
         XCTAssertEqual(event.id, "reminder:\(iso(t0))")

@@ -25,4 +25,11 @@ public enum Notify {
         default: return nil
         }
     }
+
+    /// What an open panel still asks once its item refreshed: review requests and reminders while it still waits on my review
+    /// (`Reminders.reason`), other events while their reason holds (a push needs no re-review once I approved).
+    public static func stillAsking(_ events: [PREvent], pr: TrackedPR) -> [PREvent] {
+        let waiting = Reminders.reason(pr) != nil
+        return events.filter { [.reviewRequested, .reviewReminder].contains($0.kind) ? waiting : reason($0, pr: pr) != nil }
+    }
 }
