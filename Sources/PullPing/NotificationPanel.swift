@@ -127,12 +127,14 @@ final class NotificationPanels {
 
     /// After a poll: a panel that asked for my review keeps only what the refreshed item still asks (`Notify.stillAsking`), and
     /// goes when nothing is left (approved, request removed, merged, untracked). The "+N more" count keeps only items that
-    /// still need me.
+    /// still need me (or are hidden, merged or closed: their panel was news, not a review ask).
     func dropStaleReviews(_ prs: [String: TrackedPR]) {
         let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
+        let reviewKinds: Set<EventKind> = [.reviewRequested, .reviewReminder, .newCommits, .reviewDismissed, .readyForReview]
         for entry in active.reversed() {
-            guard let prID = entry.prID, entry.model.note == nil,
-                  entry.model.events.contains(where: { [.reviewRequested, .reviewReminder].contains($0.kind) }) else { continue }
+            // Review asks only; a draft keeps its panel (it never waits on me, so the check would close it unread).
+            guard let prID = entry.prID, entry.model.note == nil, prs[prID]?.isDraft != true,
+                  entry.model.events.contains(where: { reviewKinds.contains($0.kind) }) else { continue }
             let left = prs[prID].map { Notify.stillAsking(entry.model.events, pr: $0) } ?? []
             guard left.count < entry.model.events.count else { continue }
             if left.isEmpty { dismiss(prID: prID); continue }
@@ -140,7 +142,7 @@ final class NotificationPanels {
             entry.model.events = left
             if store?.handler.handlerEvent(in: left) == nil { entry.model.actions.removeAll { handlerIDs.contains($0.id) } }
         }
-        overflow = overflow.filter { prs[$0].map { Attention.needReason($0) != nil } ?? false }
+        overflow = overflow.filter { prs[$0].map { $0.state != .open || $0.hidden || Attention.needReason($0) != nil } ?? false }
         if let index = active.firstIndex(where: { $0.prID == nil }) {
             if overflow.isEmpty { remove(at: index) } else { active[index].model.moreCount = overflow.count }
         }

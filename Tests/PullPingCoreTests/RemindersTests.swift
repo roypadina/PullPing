@@ -50,7 +50,7 @@ final class RemindersTests: XCTestCase {
         XCTAssertNotNil(Reminders.nextReminder(pr: pr, settings: settings, now: t0.addingTimeInterval(61)), "snooze over")
     }
 
-    /// #4118: approved 288 s before the reminder, on state from the poll before the approval. Due only right after a poll.
+    /// Approved 288 s before the reminder, on state from the poll before the approval. Due only right after a poll.
     func testDueOnlyOnFreshlyPolledState() {
         let now = t0.addingTimeInterval(3600)  // one interval after the request: due
         XCTAssertFalse(Reminders.isDue(pr: requested(), settings: settings, polledAt: now.addingTimeInterval(-288), now: now), "stale")
