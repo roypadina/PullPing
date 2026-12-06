@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Review reminders no longer arrive for a pull request you just approved. A reminder now fires only right after a fresh check of GitHub, not from data up to one check interval old.
+- An open notification no longer piles up a "still waiting on your review" line for every reminder; the newest reminder replaces the last one.
+- Review notifications left on screen now go away by themselves once the pull request no longer waits on your review (approved, request removed, merged or closed), and the "+N more" count drops those pull requests too.
+
 ## [0.7.1] - 2026-12-05
 
 ### Fixed

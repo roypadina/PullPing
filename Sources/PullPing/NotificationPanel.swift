@@ -66,6 +66,8 @@ final class NotificationPanels {
         if let index = active.firstIndex(where: { $0.prID == pr.id }) {
             let model = active[index].model
             model.pr = pr
+            // A new reminder replaces the old one: "still waiting" once, not a line per interval.
+            if events.contains(where: { $0.kind == .reviewReminder }) { model.events.removeAll { $0.kind == .reviewReminder } }
             model.events += events.filter { new in !model.events.contains { $0.id == new.id } }
             // Handle with Agent's buttons are replaced as a set (a link may have appeared) and stay after the offers.
             let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
@@ -121,6 +123,27 @@ final class NotificationPanels {
     func dismissAll() {
         overflow = []
         while !active.isEmpty { remove(at: active.count - 1) }
+    }
+
+    /// After a poll: a panel that asked for my review keeps only what the refreshed item still asks (`Notify.stillAsking`), and
+    /// goes when nothing is left (approved, request removed, merged, untracked). The "+N more" count keeps only items that
+    /// still need me.
+    func dropStaleReviews(_ prs: [String: TrackedPR]) {
+        let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
+        for entry in active.reversed() {
+            guard let prID = entry.prID, entry.model.note == nil,
+                  entry.model.events.contains(where: { [.reviewRequested, .reviewReminder].contains($0.kind) }) else { continue }
+            let left = prs[prID].map { Notify.stillAsking(entry.model.events, pr: $0) } ?? []
+            guard left.count < entry.model.events.count else { continue }
+            if left.isEmpty { dismiss(prID: prID); continue }
+            entry.model.pr = prs[prID]!
+            entry.model.events = left
+            if store?.handler.handlerEvent(in: left) == nil { entry.model.actions.removeAll { handlerIDs.contains($0.id) } }
+        }
+        overflow = overflow.filter { prs[$0].map { Attention.needReason($0) != nil } ?? false }
+        if let index = active.firstIndex(where: { $0.prID == nil }) {
+            if overflow.isEmpty { remove(at: index) } else { active[index].model.moreCount = overflow.count }
+        }
     }
 
     var isEmpty: Bool { active.isEmpty }

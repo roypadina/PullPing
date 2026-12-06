@@ -12,6 +12,16 @@ public enum Reminders {
         return max(pr.lastReminderAt ?? requestedAt, requestedAt, pr.firstTrackedAt).addingTimeInterval(Double(settings.reminderMinutes) * 60)
     }
 
+    /// How old the stored state may be for a reminder to fire: 3 ticks of the 30 s clock after a poll.
+    public static let freshness: TimeInterval = 90
+
+    /// Due now, judged only on state the last poll refreshed ≤ `freshness` ago: older state can miss an approval made since
+    /// (a reminder 5 min after approving). A failed or skipped poll waits for the next good one; nothing is lost.
+    public static func isDue(pr: TrackedPR, settings: AppSettings, polledAt: Date?, now: Date) -> Bool {
+        guard let polledAt, now.timeIntervalSince(polledAt) < freshness else { return false }
+        return nextReminder(pr: pr, settings: settings, now: now).map { $0 <= now } ?? false
+    }
+
     /// Not stored in `events`, never unread. The caller sets `lastReminderAt = now`.
     public static func event(for pr: TrackedPR, now: Date) -> PREvent {
         let reason = reason(pr) ?? .toReview
@@ -22,7 +32,7 @@ public enum Reminders {
                        at: now, summary: summary, url: pr.url, isOwn: false)
     }
 
-    static func reason(_ pr: TrackedPR) -> NeedReason? {
+    public static func reason(_ pr: TrackedPR) -> NeedReason? {
         switch Attention.bucket(pr) {
         case .review: .toReview
         case .reReview: .reReview

@@ -452,6 +452,8 @@ final class Store {
             entry.error = "session is running in Ghostex: asked instead"
             return entry
         })
+        // Before the new events: a panel about a review that already happened goes first.
+        NotificationPanels.shared.dropStaleReviews(tracked.prs)
         // A new pull request's seeded history stays out of panels and the activity log. Own events go on: `show` logs them
         // and shows one only when an automation offers to run on it ("when I merge it, …").
         show(report.events.filter { $0.seeded != true }, offers: plan.offers + live, live: live)
@@ -628,7 +630,7 @@ final class Store {
         pumpBackground()  // runs queued from the command line, and its cancels
         var due: [PREvent] = [], remind: [String] = []
         for pr in tracked.prs.values where enabledIDs.contains(pr.accountID) {
-            if let next = Reminders.nextReminder(pr: pr, settings: settings, now: now), next <= now {
+            if Reminders.isDue(pr: pr, settings: settings, polledAt: tracked.lastPollAt[pr.accountID], now: now) {
                 due.append(Reminders.event(for: pr, now: now))
             }
             if let at = pr.remindAt, at <= now { remind.append(pr.id) }
