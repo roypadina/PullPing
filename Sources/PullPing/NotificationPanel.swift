@@ -132,8 +132,10 @@ final class NotificationPanels {
         let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
         let reviewKinds: Set<EventKind> = [.reviewRequested, .reviewReminder, .newCommits, .reviewDismissed, .readyForReview]
         for entry in active.reversed() {
-            // Review asks only; a draft keeps its panel (it never waits on me, so the check would close it unread).
+            // Review asks only; a draft keeps its panel (it never waits on me, so the check would close it unread), and so does
+            // one with an automation offer (its Run button would go before it can be used).
             guard let prID = entry.prID, entry.model.note == nil, prs[prID]?.isDraft != true,
+                  entry.model.actions.allSatisfy({ handlerIDs.contains($0.id) }),
                   entry.model.events.contains(where: { reviewKinds.contains($0.kind) }) else { continue }
             let left = prs[prID].map { Notify.stillAsking(entry.model.events, pr: $0) } ?? []
             guard left.count < entry.model.events.count else { continue }
