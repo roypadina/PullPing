@@ -42,6 +42,17 @@ final class FakeTransport: GraphQLTransport, @unchecked Sendable {
 
     func operations() -> [String] { requests.map { Self.operation($0).name } }
 
+    /// The searches of the last `discover` call (each starts with the involved search).
+    func lastDiscoverQueries() -> [String] {
+        let queries = requests.map(Self.operation).filter { $0.name == "Discover" }.compactMap { $0.variables["q"] as? String }
+        return Array(queries[(queries.lastIndex(of: SearchQueries.involved) ?? 0)...])
+    }
+
+    /// The watched-issues search of the last `discover` call; nil = none ran.
+    func lastWatchedQuery() -> String? {
+        lastDiscoverQueries().first { ![SearchQueries.involved, SearchQueries.requested, SearchQueries.reviewed, SearchQueries.issues].contains($0) }
+    }
+
     /// A GET, or a GraphQL query (not a mutation).
     static func isRead(_ request: URLRequest) -> Bool {
         request.httpMethod == "GET" || !String(decoding: request.httpBody ?? Data(), as: UTF8.self).contains("mutation")
@@ -75,9 +86,14 @@ final class FakeGitHub: @unchecked Sendable {
         let body: String
         switch name {
         case "Discover":
-            let issuesAlias = variables["withIssues"] as? Bool == true ? #""issues": \#(search(issues)),"# : ""  // @include
-            let watchedAlias = variables["withWatched"] as? Bool == true ? #""watched": \#(search(watched, next: !watchedPage2.isEmpty)),"# : ""
-            body = #"{ "data": { "viewer": { "login": "\#(login)" }, "involved": \#(search(involved)), "requested": \#(search(requested)), "reviewed": \#(search([])), \#(issuesAlias) \#(watchedAlias) \#(rate) } }"#
+            let found = switch variables["q"] as? String {
+            case SearchQueries.involved: search(involved)
+            case SearchQueries.requested: search(requested)
+            case SearchQueries.reviewed: search([])
+            case SearchQueries.issues: search(issues)
+            default: search(watched, next: !watchedPage2.isEmpty)
+            }
+            body = #"{ "data": { "viewer": { "login": "\#(login)" }, "search": \#(found), \#(rate) } }"#
         case "Page":
             body = #"{ "data": { "search": \#(search(watchedPage2)), \#(rate) } }"#
         case "Stamps":

@@ -355,7 +355,7 @@ final class PollerTests: XCTestCase {
         XCTAssertNotNil(store.state.prs["PR_1"])
         XCTAssertEqual(store.state.baselinedIssueAccounts, [])
         let offRequests = github.transport.requests[sent...].map(FakeTransport.operation)
-        XCTAssertEqual(offRequests.first?.variables["withIssues"] as? Bool, false)
+        XCTAssertFalse(offRequests.contains { $0.variables["q"] as? String == SearchQueries.issues })
         XCTAssertFalse(offRequests.contains { ($0.variables["ids"] as? [String])?.contains("I_1") == true })  // neither stamped nor refreshed
 
         // On again: back, silently.
@@ -406,9 +406,7 @@ final class PollerTests: XCTestCase {
             XCTAssertNil(Attention.needReason(issue))
         }
         XCTAssertEqual(store.state.watchedSince?[account.id], ["dana/*": clock.now])
-        let discover = github.transport.requests.map(FakeTransport.operation).last { $0.name == "Discover" }
-        XCTAssertEqual(discover?.variables["watched"] as? String, "is:issue is:open archived:false sort:created-desc user:@me")
-        XCTAssertEqual(discover?.variables["withWatched"] as? Bool, true)
+        XCTAssertEqual(github.transport.lastWatchedQuery(), "is:issue is:open archived:false sort:created-desc user:@me")
 
         clock.now = t0.addingTimeInterval(360)
         watchedIssue("I_4", 4, created: t0.addingTimeInterval(300), updatedAt: t0.addingTimeInterval(300))
@@ -476,8 +474,7 @@ final class PollerTests: XCTestCase {
         XCTAssertEqual(store.state.prs["I_2"]?.watched, false)
         XCTAssertEqual(Attention.bucket(store.state.prs["I_2"]!), .issueAssigned)
         XCTAssertFalse(store.state.ignoredIDs.contains("I_1"), "not ignored: watching again brings it back")
-        let discover = github.transport.requests.map(FakeTransport.operation).last { $0.name == "Discover" }
-        XCTAssertEqual(discover?.variables["withWatched"] as? Bool, false, "nothing to watch: no search")
+        XCTAssertNil(github.transport.lastWatchedQuery(), "nothing to watch: no search")
         XCTAssertEqual(store.state.watchedSince?[account.id], [:])
     }
 
@@ -583,7 +580,7 @@ final class PollerTests: XCTestCase {
         _ = try await polled(poller(trackIssues: false))
         XCTAssertNil(store.state.prs["I_1"])
         XCTAssertNil(store.state.watchedSince?[account.id])
-        XCTAssertEqual(github.transport.requests.map(FakeTransport.operation).last { $0.name == "Discover" }?.variables["withWatched"] as? Bool, false)
+        XCTAssertNil(github.transport.lastWatchedQuery())
 
         clock.now = t0.addingTimeInterval(540)
         watchedIssue("I_2", 2, created: t0.addingTimeInterval(400), updatedAt: t0.addingTimeInterval(400))  // opened while off
@@ -596,7 +593,7 @@ final class PollerTests: XCTestCase {
     // MARK: Repositories
 
     func discoverWatched() -> String? {
-        github.transport.requests.map(FakeTransport.operation).last { $0.name == "Discover" }?.variables["watched"] as? String
+        github.transport.lastWatchedQuery()
     }
 
     /// Excluded Repositories: the search leaves the repository out; a watched issue there I am not part of goes, one assigned

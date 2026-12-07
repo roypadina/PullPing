@@ -7,8 +7,18 @@ final class GraphQLDecodingTests: XCTestCase {
         return (GitHubClient(transport: transport, token: "test-token"), transport)
     }
 
-    func testDiscoverMergesAliasesAndPages() async throws {
-        let (client, transport) = client(["Discover": fixture("discover"), "Page": fixture("page")])
+    /// One request per search (GitHub's 10 s limit), merged; the involved search pages on.
+    func testDiscoverMergesSearchesAndPages() async throws {
+        func single(_ count: Int, _ id: String, _ updatedAt: String) -> Data {
+            Data(#"{ "data": { "viewer": { "login": "dana" }, "search": { "issueCount": \#(count), "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\#(count == 0 ? "" : #"{ "id": "\#(id)", "updatedAt": "\#(updatedAt)" }"#)] } } }"#.utf8)
+        }
+        let replies = [SearchQueries.involved: fixture("discover"), SearchQueries.requested: single(1, "PR_3", "2026-10-29T08:00:00Z"),
+                       SearchQueries.reviewed: single(1, "PR_2", "2026-10-29T09:00:00Z"), SearchQueries.issues: single(0, "", "")]
+        let transport = FakeTransport { request in
+            let (name, variables) = FakeTransport.operation(request)
+            return (200, [:], name == "Page" ? fixture("page") : replies[variables["q"] as! String]!)
+        }
+        let client = GitHubClient(transport: transport, token: "test-token")
         let found = try await client.discover()
         XCTAssertEqual(found.login, "dana")
         XCTAssertEqual(Set(found.stamps.keys), ["PR_1", "PR_2", "PR_3", "PR_4"])
@@ -16,9 +26,11 @@ final class GraphQLDecodingTests: XCTestCase {
         XCTAssertEqual(found.stamps["PR_2"]?.inReviewed, true)
         XCTAssertEqual(found.stamps["PR_1"]?.inReviewed, false)
         XCTAssertEqual(found.stamps["PR_1"]?.updatedAt, ISO8601DateFormatter().date(from: "2026-10-29T10:00:00Z"))
-        XCTAssertEqual([found.involved, found.requested, found.reviewed, found.pages], [3, 1, 1, 4])
+        XCTAssertEqual([found.involved, found.requested, found.reviewed, found.pages], [3, 1, 1, 5])
         XCTAssertEqual(client.cost, 2)
         XCTAssertEqual(client.rateLimit?.remaining, 4989)
+        XCTAssertEqual(transport.requests.map { FakeTransport.operation($0).variables["q"] as? String },
+                       [SearchQueries.involved, SearchQueries.involved, SearchQueries.requested, SearchQueries.reviewed, SearchQueries.issues])
         let page = FakeTransport.operation(transport.requests[1]).variables
         XCTAssertEqual(page["q"] as? String, SearchQueries.involved)
         XCTAssertEqual(page["after"] as? String, "cursor-1")
@@ -125,9 +137,9 @@ final class GraphQLDecodingTests: XCTestCase {
         let off = try await client.discover(issues: false)
         XCTAssertEqual(Set(off.stamps.keys), ["PR_1"])
         XCTAssertEqual(off.issues, 0)
-        let variables = github.transport.requests.map { FakeTransport.operation($0).variables }
-        XCTAssertEqual(variables.map { $0["withIssues"] as? Bool }, [true, false])
-        XCTAssertEqual(variables.first?["issues"] as? String, SearchQueries.issues)
+        let queries = github.transport.requests.map { FakeTransport.operation($0).variables["q"] as? String }
+        XCTAssertEqual(queries, [SearchQueries.involved, SearchQueries.requested, SearchQueries.reviewed, SearchQueries.issues,
+                                 SearchQueries.involved, SearchQueries.requested, SearchQueries.reviewed])
     }
 
     /// The watched search runs with Track Issues and a query; `inIssues` comes only from the involves search; it pages.
@@ -148,13 +160,11 @@ final class GraphQLDecodingTests: XCTestCase {
         XCTAssertEqual(none.watched, 0)
         _ = try await client.discover(issues: false, watched: query)
         let operations = github.transport.requests.map(FakeTransport.operation)
-        let discovers = operations.filter { $0.name == "Discover" }.map(\.variables)
-        XCTAssertEqual(discovers.map { $0["withWatched"] as? Bool }, [true, false, false])
-        XCTAssertEqual(discovers.map { $0["watched"] as? String }, [query, "", query])
+        XCTAssertEqual(operations.filter { $0.name == "Discover" && $0.variables["q"] as? String == query }.count, 1, "only with Track Issues and a query")
         XCTAssertEqual(operations.filter { $0.name == "Page" }.map { $0.variables["q"] as? String }, [query])
     }
 
-    func testIssueCreatedAtAndDiscoverWithoutWatched() async throws {
+    func testIssueCreatedAt() async throws {
         let github = FakeGitHub()
         github.prs["I_1"] = .init(updatedAt: t0, node: issueNode("I_1", number: 7, updatedAt: t0, createdAt: t0.addingTimeInterval(-60)), issue: true)
         github.prs["I_2"] = .init(updatedAt: t0, node: issueNode("I_2", number: 8, updatedAt: t0), issue: true)
@@ -162,9 +172,6 @@ final class GraphQLDecodingTests: XCTestCase {
         let snapshots = try await GitHubClient(transport: github.transport, token: "t").refresh(["I_1", "I_2", "PR_1"], since: nil)
         XCTAssertEqual(snapshots.map(\.createdAt), [t0.addingTimeInterval(-60), nil, nil])
         XCTAssertTrue(GraphQL.refresh.contains("issueState: state stateReason closedAt updatedAt createdAt body"))
-        let (client, _) = client(["Discover": fixture("discover"), "Page": fixture("page")])
-        let found = try await client.discover(issues: true, watched: "q")  // a response without the alias (an older fixture)
-        XCTAssertEqual(found.watched, 0)
     }
 
     func testIssueStampsAndMixedRefresh() async throws {
