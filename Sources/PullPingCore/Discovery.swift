@@ -23,20 +23,25 @@ extension GitHubClient {
     static let maxPages = 5
 
     /// Open PRs from the three searches, plus open issues when `issues` is on and the `watched` search (`IssueWatch.query`)
-    /// with them, up to 5 pages of 100 per search.
+    /// with them, up to 5 pages of 100 per search. One request per search (`GraphQL.discover`).
     public func discover(issues: Bool = true, watched: String? = nil) async throws -> Discovered {
-        let data: DiscoverData = try await run(GraphQL.discover, [
-            "involved": SearchQueries.involved, "requested": SearchQueries.requested, "reviewed": SearchQueries.reviewed,
-            "issues": SearchQueries.issues, "withIssues": issues, "watched": watched ?? "", "withWatched": issues && watched != nil,
-        ])
-        var result = Discovered(login: data.viewer.login, involved: data.involved.issueCount ?? 0,
-                                requested: data.requested.issueCount ?? 0, reviewed: data.reviewed.issueCount ?? 0,
-                                issues: data.issues?.issueCount ?? 0, watched: data.watched?.issueCount ?? 0)
-        let searches = [(data.involved, SearchQueries.involved), (data.requested, SearchQueries.requested), (data.reviewed, SearchQueries.reviewed)]
-            + (data.issues.map { [($0, SearchQueries.issues)] } ?? []) + (data.watched.map { [($0, watched ?? "")] } ?? [])
+        let watched = issues ? watched : nil
+        let searches = [SearchQueries.involved, SearchQueries.requested, SearchQueries.reviewed]
+            + (issues ? [SearchQueries.issues] : []) + (watched.map { [$0] } ?? [])
+        var result = Discovered(login: "")
         var rank = 0
-        for (first, query) in searches {
-            var page = first, count = 1
+        for query in searches {
+            let first: DiscoverData = try await run(GraphQL.discover, ["q": query])
+            result.login = first.viewer.login
+            let total = first.search.issueCount ?? 0
+            switch query {
+            case SearchQueries.involved: result.involved = total
+            case SearchQueries.requested: result.requested = total
+            case SearchQueries.reviewed: result.reviewed = total
+            case SearchQueries.issues: result.issues = total
+            default: result.watched = total
+            }
+            var page = first.search, count = 1
             while true {
                 for node in page.items {
                     var stamp = result.stamps[node.id] ?? PRStamp(id: node.id, updatedAt: node.updatedAt, state: .open)

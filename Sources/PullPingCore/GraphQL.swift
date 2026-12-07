@@ -4,14 +4,12 @@ import Foundation
 enum GraphQL {
     static let me = "query Me { viewer { login avatarUrl } rateLimit { cost remaining resetAt } }"
 
+    /// One search per request, run one after another: GitHub runs aliased searches in sequence within its 10 s query limit,
+    /// so five in one query went past 10 s at busy hours (HTTP 502) while each one alone takes about 2 s.
     static let discover = """
-    query Discover($involved: String!, $requested: String!, $reviewed: String!, $issues: String!, $withIssues: Boolean!, $watched: String!, $withWatched: Boolean!) {
+    query Discover($q: String!) {
       viewer { login }
-      involved:  search(query: $involved,  type: ISSUE, first: 100) { issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { id updatedAt } } }
-      requested: search(query: $requested, type: ISSUE, first: 100) { issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { id updatedAt } } }
-      reviewed:  search(query: $reviewed,  type: ISSUE, first: 100) { issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { id updatedAt } } }
-      issues:    search(query: $issues,    type: ISSUE, first: 100) @include(if: $withIssues) { issueCount pageInfo { hasNextPage endCursor } nodes { ... on Issue { id updatedAt } } }
-      watched:   search(query: $watched,   type: ISSUE, first: 100) @include(if: $withWatched) { issueCount pageInfo { hasNextPage endCursor } nodes { ... on Issue { id updatedAt } } }
+      search(query: $q, type: ISSUE, first: 100) { issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { id updatedAt } ... on Issue { id updatedAt } } }
       rateLimit { cost remaining resetAt }
     }
     """
@@ -137,13 +135,7 @@ struct SearchResult: Decodable {
 
 struct DiscoverData: Decodable {
     var viewer: Login
-    var involved: SearchResult
-    var requested: SearchResult
-    var reviewed: SearchResult
-    /// Absent when issue tracking is off (`@include`).
-    var issues: SearchResult?
-    /// Issues in repositories I watch; absent when there is nothing to watch.
-    var watched: SearchResult?
+    var search: SearchResult
 }
 
 struct PageData: Decodable { var search: SearchResult }
