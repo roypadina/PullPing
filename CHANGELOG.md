@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-07
+
+### Fixed
+- A passing GitHub server error (HTTP 502, 503 or 504) no longer shows "Failed" on an account and pauses its checks: PullPing retries the request once after a few seconds.
+
 ## [0.7.3] - 2026-12-07
 
 ### Changed

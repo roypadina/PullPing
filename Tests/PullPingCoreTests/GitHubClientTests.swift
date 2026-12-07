@@ -27,6 +27,24 @@ final class GitHubClientTests: XCTestCase {
         if case .failed = GitHubClient.status(for: URLError(.badURL)) {} else { XCTFail("badURL should be .failed") }
     }
 
+    func testRetriesGatewayErrorOnce() async throws {
+        GitHubClient.retryDelay = .zero
+        let body = #"{"data":{"viewer":{"login":"me","avatarUrl":"https://example.com/a.png"}}}"#
+        var first = true  // the fake transport calls its handler serially
+        let flaky = FakeTransport { _ in
+            defer { first = false }
+            return first ? (502, [:], Data()) : (200, [:], Data(body.utf8))
+        }
+        let viewer = try await GitHubClient(transport: flaky, token: "t").me()
+        XCTAssertEqual(viewer.login, "me")
+        XCTAssertEqual(flaky.requests.count, 2)
+        let down = FakeTransport { _ in (502, [:], Data()) }
+        do { _ = try await GitHubClient(transport: down, token: "t").me(); XCTFail("expected failure") } catch {
+            XCTAssertEqual(error as? AccountStatus, .failed("HTTP 502"))
+        }
+        XCTAssertEqual(down.requests.count, 2)
+    }
+
     func testClientThrowsMappedStatus() async {
         let client = GitHubClient(transport: FakeTransport { _ in (401, [:], Data(#"{"message":"Bad credentials"}"#.utf8)) }, token: "t")
         do {
