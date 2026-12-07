@@ -36,7 +36,7 @@ public struct LaunchPlan: Sendable, Equatable {
     /// Ghostex: the line reads `$PULLPING_GHOSTEX_PROJECT`, which the launcher sets from `ghostex projects` (`GhostexProjects.pick`).
     public var needsGhostexProject = false
     /// Ghostex resume: `ghostex` arguments that focus the session when it already runs there (instead of a second copy), and
-    /// that then type the draft line into it (`GhostexSessions`). nil = always a new session.
+    /// that then send the draft line to it (`GhostexSessions`). nil = always a new session.
     public var focusRunning: [String]? = nil
     public var draftLine: [String]? = nil
 }
@@ -73,10 +73,10 @@ public enum GhostexSessions {
         ["focus", "--agent-session-id", sessionID, "--agent", agent.rawValue, "--if-running", "--json"]
     }
     public static let sessions = ["sessions", "--json"]
-    /// Typed into the running session's input without Enter (the user presses Return): a fixed sentence and PullPing's own
+    /// Sent to the running session (text and Enter; mid-turn, the agent queues it): a fixed sentence and PullPing's own
     /// prompt path, no GitHub text. The agent session id is a Ghostex selector.
     public static func draft(sessionID: String, promptPath: String) -> [String] {
-        ["send-text", sessionID, "Read \(promptPath) and act on it."]
+        ["send-message", sessionID, "PullPing: there is new activity on this pull request. Read \(promptPath), recheck the pull request and act on it."]
     }
 }
 

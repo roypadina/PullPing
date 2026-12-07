@@ -284,8 +284,9 @@ off if you sometimes want a fresh copy.
 
 **Where it opens.** Terminal and iTerm2 open the run's script file; Ghostty gets a new window through its AppleScript
 dictionary (macOS asks once to let PullPing control Ghostty); Ghostex through `ghostex create-session --start` in the Ghostex project that holds the folder, and the new session comes to the front.
-Resuming a session that is already open in Ghostex focuses it instead of starting a second copy and types one line into
-its input, `Read <prompt file> and act on it.`, without pressing Return; an automatic run never does that, it asks with
+Resuming a session that is already open in Ghostex focuses it instead of starting a second copy and sends it one line,
+`PullPing: there is new activity on this pull request. Read <prompt file>, recheck the pull request and act on it.`
+(a busy session queues it); an automatic run never does that, it asks with
 **Go to Session**. Terminal, iTerm2, Ghostty and custom commands can't find the window that holds a session, so a resume
 there always opens a new one. Only installed apps are
 offered; an entry whose app is gone shows "(not installed)" and its runs fail with that message. For any other terminal

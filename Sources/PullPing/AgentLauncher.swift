@@ -37,7 +37,7 @@ enum AgentLauncher {
             return ("Couldn't write the run files: \(error.localizedDescription)", "")
         }
         var environment = LaunchPlanner.launchEnvironment(ProcessInfo.processInfo.environment)
-        // A resume whose session already runs in Ghostex: focus it and type the draft line, no second copy on one transcript.
+        // A resume whose session already runs in Ghostex: focus it and send it the draft line, no second copy on one transcript.
         if let focus = plan.focusRunning, ghostex(focus, environment: environment).map(GhostexSessions.focused) == true {
             return draft(plan, environment: environment)
         }
@@ -90,7 +90,7 @@ enum AgentLauncher {
         return (nil, ref.flatMap { ghostex(GhostexSessions.focus(globalRef: $0), environment: environment) } != nil ? "" : " (not focused)")
     }
 
-    /// The running session was focused: writes the prompt (0600) and types the draft line into it, without Enter. Resume
+    /// The running session was focused: writes the prompt (0600) and sends it the draft line (with Enter). Resume
     /// Without Prompt (no prompt path): nothing more.
     static func draft(_ plan: LaunchPlan, environment: [String: String] = LaunchPlanner.launchEnvironment(ProcessInfo.processInfo.environment))
         -> (error: String?, note: String) {
@@ -102,8 +102,8 @@ enum AgentLauncher {
         } catch {
             return ("Couldn't write the run files: \(error.localizedDescription)", "")
         }
-        let typed = plan.draftLine.flatMap { ghostex($0, environment: environment) } != nil
-        return (nil, GhostexSessions.focusedNote + (typed ? "" : " (prompt not typed)"))
+        let sent = plan.draftLine.flatMap { ghostex($0, environment: environment) } != nil
+        return (nil, GhostexSessions.focusedNote + (sent ? "" : " (prompt not sent)"))
     }
 
     /// `pullping session resume` on a session open in Ghostex: focus it (no draft yet); false = not running there or no Ghostex.

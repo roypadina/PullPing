@@ -20,7 +20,7 @@ public struct RunRequest: Sendable {
     public var note = ""
     /// `session resume`: Handle with Agent's Resume Session from the shell.
     public var handoff = false
-    /// `session resume` focused the session open in Ghostex: the run only writes the prompt and types the draft line.
+    /// `session resume` focused the session open in Ghostex: the run only writes the prompt and sends the draft line.
     public var focused = false
     /// Where it opens (`AutomationFile.target(for:picked:)`); nil = the automation's own app.
     public var target: LaunchTarget? = nil
@@ -1021,7 +1021,7 @@ public enum AutomationCLI {
         if request.handoff { object["session"] = a.sessionID ?? "" }
         let started = request.note.contains(GhostexSessions.focusedNote)
             ? "Focused \(agentWord(a)) \((a.sessionID ?? "").prefix(8))… in \(a.launcher.title)"
-                + (request.prompt ? "; its input holds a line pointing at the prompt: press Return there." : ".")
+                + (request.prompt ? "; sent it a line pointing at the prompt." : ".")
             : request.handoff
             ? "Resumed \(agentWord(a)) \((a.sessionID ?? "").prefix(8))… on \(pr.repo) #\(pr.number) in \(a.launcher.title) (\(tilde(cwd ?? a.workingDirectory, home: NSHomeDirectory())))."
             : "Started \(a.name) on \(pr.repo) #\(pr.number) in \(a.launcher.title)."
