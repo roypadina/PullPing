@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-07
+
+### Fixed
+- An account no longer shows "Failed: HTTP 502" for a few minutes at busy times of day. PullPing's PR and issue searches went to GitHub as one request, which could take longer than GitHub's 10-second limit; each search now goes as its own short request.
+
 ## [0.7.4] - 2026-12-07
 
 ### Fixed
