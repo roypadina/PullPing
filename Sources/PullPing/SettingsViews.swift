@@ -1301,7 +1301,7 @@ struct TargetEditorSheet: View {
                     Text(target.launcher == .custom
                          ? "The launch line for any other terminal. Placeholders, inserted already quoted: {script} {cwd} {title} {prompt_file} {agent_command}."
                          : target.launcher == .ghostex
-                         ? "Resume Session then focuses the session when it already runs in Ghostex and types a line pointing at the prompt, without pressing Return."
+                         ? "Resume Session then focuses the session when it already runs in Ghostex and sends it a line pointing at the prompt."
                          : "Opens a new window for every run.").formFooter()
                 }
             }

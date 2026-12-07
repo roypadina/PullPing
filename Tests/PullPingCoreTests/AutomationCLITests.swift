@@ -1002,7 +1002,7 @@ final class AutomationCLITests: XCTestCase {
         var done = focused
         done.note += GhostexSessions.focusedNote
         XCTAssertEqual(AutomationCLI.finishRun(done, runID: "R1", error: nil, store: store, now: t0).output,
-                       "Focused claude 1a2b3c4d… in Ghostex; its input holds a line pointing at the prompt: press Return there.")
+                       "Focused claude 1a2b3c4d… in Ghostex; sent it a line pointing at the prompt.")
         run(["targets", "rm", "ghostex"])
         store.mutate { $0.runs = [] }
         // the caller's own session: never, not even with --force

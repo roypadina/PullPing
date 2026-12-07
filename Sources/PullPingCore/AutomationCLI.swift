@@ -20,7 +20,7 @@ public struct RunRequest: Sendable {
     public var note = ""
     /// `session resume`: Handle with Agent's Resume Session from the shell.
     public var handoff = false
-    /// `session resume` focused the session open in Ghostex: the run only writes the prompt and types the draft line.
+    /// `session resume` focused the session open in Ghostex: the run only writes the prompt and sends the draft line.
     public var focused = false
     /// Where it opens (`AutomationFile.target(for:picked:)`); nil = the automation's own app.
     public var target: LaunchTarget? = nil
@@ -259,7 +259,7 @@ public enum AutomationCLI {
         needs Run Automations and Handle with Agent on, a linked session whose transcript still exists, and
         PullPing tracking the pull request. Refuses a session whose transcript changed in the last 2 minutes (open
         in another terminal; --force starts it anyway; with Ghostex, one open there is focused instead and a line
-        pointing at the prompt is typed into it), the calling session itself (even with --force) and a second
+        pointing at the prompt is sent to it), the calling session itself (even with --force) and a second
         hand-off on the pull request within a minute. --prompt replaces the handler's prompt for this run;
         --no-prompt resumes it with no prompt at all (Resume Without Prompt); --target opens it with another Open
         With target than the default (pullping targets); --scenario picks the task text (pullping prompts; default:
@@ -1021,7 +1021,7 @@ public enum AutomationCLI {
         if request.handoff { object["session"] = a.sessionID ?? "" }
         let started = request.note.contains(GhostexSessions.focusedNote)
             ? "Focused \(agentWord(a)) \((a.sessionID ?? "").prefix(8))… in \(a.launcher.title)"
-                + (request.prompt ? "; its input holds a line pointing at the prompt: press Return there." : ".")
+                + (request.prompt ? "; sent it a line pointing at the prompt." : ".")
             : request.handoff
             ? "Resumed \(agentWord(a)) \((a.sessionID ?? "").prefix(8))… on \(pr.repo) #\(pr.number) in \(a.launcher.title) (\(tilde(cwd ?? a.workingDirectory, home: NSHomeDirectory())))."
             : "Started \(a.name) on \(pr.repo) #\(pr.number) in \(a.launcher.title)."

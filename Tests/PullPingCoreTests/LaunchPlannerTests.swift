@@ -191,7 +191,7 @@ final class LaunchPlannerTests: XCTestCase {
         XCTAssertNil(GhostexProjects.pick(Data("not json".utf8), cwd: "/x"))
     }
 
-    /// Ghostex: focus the new session by its ref; a resume focuses the running copy and types the draft line; argv only.
+    /// Ghostex: focus the new session by its ref; a resume focuses the running copy and sends the draft line; argv only.
     func testGhostexFocusAndReuse() throws {
         // create-session's result shape (ghostex-control reference, Ghostex 11.5): `{ok, session: {projectId, sessionId, globalRef?, …}, provider}`.
         let created = #"{"ok":true,"session":{"projectId":"P1","sessionId":"G7","globalRef":"S1:P1:G7","title":"PullPing: octo-org/widgets #12"},"provider":"zmx"}"#
@@ -214,7 +214,8 @@ final class LaunchPlannerTests: XCTestCase {
 
         let resume = try plan(automation(session: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a", launcher: .ghostex))
         XCTAssertEqual(resume.focusRunning, ["focus", "--agent-session-id", "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a", "--agent", "claude", "--if-running", "--json"])
-        XCTAssertEqual(resume.draftLine, ["send-text", "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a", "Read /tmp/pp runs/RUN.prompt.md and act on it."])
+        XCTAssertEqual(resume.draftLine, ["send-message", "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a",
+                                          "PullPing: there is new activity on this pull request. Read /tmp/pp runs/RUN.prompt.md, recheck the pull request and act on it."])
         XCTAssertEqual(try plan(automation(agent: .codex, session: "thread-1", launcher: .ghostex)).focusRunning?[4], "codex")
         XCTAssertNil(try plan(automation(launcher: .ghostex)).focusRunning, "a new session has nothing to reuse")
         XCTAssertNil(try plan(automation(session: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a")).focusRunning, "Terminal can't find a window")
