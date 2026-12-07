@@ -355,7 +355,7 @@ pullping session resume --pr <url>          # Resume Session from the shell, the
 `session find` runs whatever the setting says and links only a session that created the pull request or worked on its
 branch (one that merely mentions it is printed, not linked). `session resume` has the button's gates and one more pair:
 it refuses a session whose transcript changed in the last 2 minutes (probably open in another terminal; `--force`
-starts it anyway; with Ghostex as the app, one open there is focused instead, with the prompt line typed in), the calling session itself (even with `--force`) and a second hand-off on the same pull request
+starts it anyway; with Ghostex as the app, one open there is focused instead and the prompt line is sent to it), the calling session itself (even with `--force`) and a second hand-off on the same pull request
 within a minute. Recent Runs shows who handed off (`--by`, default the calling session).
 
 ### Background runs and drafts

@@ -191,7 +191,7 @@ final class LaunchPlannerTests: XCTestCase {
         XCTAssertNil(GhostexProjects.pick(Data("not json".utf8), cwd: "/x"))
     }
 
-    /// Ghostex: focus the new session by its ref; a resume focuses the running copy and types the draft line; argv only.
+    /// Ghostex: focus the new session by its ref; a resume focuses the running copy and sends the draft line; argv only.
     func testGhostexFocusAndReuse() throws {
         // create-session's result shape (ghostex-control reference, Ghostex 11.5): `{ok, session: {projectId, sessionId, globalRef?, …}, provider}`.
         let created = #"{"ok":true,"session":{"projectId":"P1","sessionId":"G7","globalRef":"S1:P1:G7","title":"PullPing: octo-org/widgets #12"},"provider":"zmx"}"#

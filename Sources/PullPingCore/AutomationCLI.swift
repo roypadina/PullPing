@@ -259,7 +259,7 @@ public enum AutomationCLI {
         needs Run Automations and Handle with Agent on, a linked session whose transcript still exists, and
         PullPing tracking the pull request. Refuses a session whose transcript changed in the last 2 minutes (open
         in another terminal; --force starts it anyway; with Ghostex, one open there is focused instead and a line
-        pointing at the prompt is typed into it), the calling session itself (even with --force) and a second
+        pointing at the prompt is sent to it), the calling session itself (even with --force) and a second
         hand-off on the pull request within a minute. --prompt replaces the handler's prompt for this run;
         --no-prompt resumes it with no prompt at all (Resume Without Prompt); --target opens it with another Open
         With target than the default (pullping targets); --scenario picks the task text (pullping prompts; default:
