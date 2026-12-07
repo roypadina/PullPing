@@ -62,10 +62,17 @@ public final class GitHubClient {
         return request
     }
 
+    /// Wait before the one retry of a 502/503/504 (GitHub's transient gateway errors); tests set 0.
+    nonisolated(unsafe) static var retryDelay: Duration = .seconds(3)
+
     func run<T: Decodable>(_ query: String, _ variables: [String: Any] = [:]) async throws -> T {
         let request = try request(query, variables)
-        let data: Data, http: HTTPURLResponse
+        var data: Data, http: HTTPURLResponse
         do { (data, http) = try await transport.send(request) } catch { throw Self.status(for: error) }
+        if [502, 503, 504].contains(http.statusCode) {
+            try? await Task.sleep(for: Self.retryDelay)
+            do { (data, http) = try await transport.send(request) } catch { throw Self.status(for: error) }
+        }
         scopes = Self.scopes(http)
         let decoded = Result { try Self.decoder.decode(GraphQLResponse<T>.self, from: data) }
         let ok = (200..<300).contains(http.statusCode)
