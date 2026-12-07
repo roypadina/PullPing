@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-07
+
 ### Changed
 - Resuming a session that is already open in Ghostex now sends it the prompt (with Return) and asks it to recheck the pull request, instead of only typing the line into its input for you to send.
 
