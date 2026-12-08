@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-08
+
 ### Added
 - **Resume note.** The sentence a resumed session gets in `{resume_note}` is now yours to write: Settings → Automations → Prompts → Resume note, or `pullping prompts set resume --text …` (`reset resume` goes back to the built-in). Placeholders work in it as in a task text.
 

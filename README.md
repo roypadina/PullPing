@@ -306,6 +306,8 @@ the fix, then ask which to make. **Settings → Automations → Prompts** (`pull
 text and lets you write your own (a review checklist, a language, how far the agent may go); the editor previews the
 whole prompt. A prompt without `{task}` is used exactly as written; a rule's editor has **Use the scenario's prompt** to
 add or remove the line. A prompt you edited before this version is kept as it was: add `{task}` where the task belongs.
+**Resume note**, the last row there (`pullping prompts set resume`), is the sentence `{resume_note}` gives a resumed
+session; a new session gets nothing.
 
 ### Linked sessions
 
@@ -467,7 +469,7 @@ link that folder into `~/.claude/skills/`.
 | `{automation}` | The rule or hook name |
 | `{task}` | The scenario's task text ([Prompts](#prompts)); filled in first, prompts only |
 | `{scenario}`, `{scenario_label}` | `changesRequested`, `Changes requested` |
-| `{resume_note}` | On a resume: "You are resumed in the session that worked on this pull request before; start from what changed since your last turn."; empty for a new session |
+| `{resume_note}` | On a resume: "You are resumed in the session that worked on this pull request before; start from what changed since your last turn." (yours when you set the Resume note); empty for a new session |
 | `{event_url}` | The comment or review that triggered it (only an `https` link on the pull request's own host), else `{pr_url}` |
 | `{reviewed_sha}` | The commit of your last review, or empty |
 | `{title}`, `{author}`, `{actor}`, `{summary}`, `{branch}` | Written by others on GitHub: control characters removed and shortened (`{summary}` is the first line of a comment, at most 120 characters; `{branch}` is the pull request's head branch, empty for an issue) |
