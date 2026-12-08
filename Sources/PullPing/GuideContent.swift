@@ -25,34 +25,34 @@ enum GuideApp {
     }
 
     /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
-    static let reviewedFor = "0.7.6"
+    static let reviewedFor = "0.8.0"
 
     static let tour: [GuidePage] = [
-        GuidePage(tour: "menu-bar", introduced: "NEXT",
+        GuidePage(tour: "menu-bar", introduced: "0.8.0",
                   title: "PullPing lives in the menu bar",
                   text: "Click its icon to see what needs you: reviews to do and your pull requests to fix or merge. The number counts them. Right-click the icon for its menu, where PullPing Guide opens this guide again.",
                   picture: "The menu bar icon with 3 waiting, and its panel with a review request and a pull request to fix.", art: .menuBar),
-        GuidePage(tour: "accounts", introduced: "NEXT",
+        GuidePage(tour: "accounts", introduced: "0.8.0",
                   title: "Add your GitHub accounts",
                   text: "In Settings › Accounts, click Add Account… and choose Sign in with GitHub or Personal Access Token. Add a work account too and give each one a label. Tokens are stored in your login keychain.",
                   picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts),
-        GuidePage(tour: "needs-me", introduced: "NEXT",
+        GuidePage(tour: "needs-me", introduced: "0.8.0",
                   title: "Needs Me shows whose turn it is",
                   text: "Needs Me lists what waits on you: reviews asked of you, your pull requests to fix or merge, mentions and assignments. Each row's chip says why it is there, and a dot marks what you haven't opened yet.",
                   picture: "Needs Me: a review request, a pull request with changes requested and one ready to merge.", art: .needsMe),
-        GuidePage(tour: "notifications", introduced: "NEXT",
+        GuidePage(tour: "notifications", introduced: "0.8.0",
                   title: "A notification means it needs you",
                   text: "A panel appears at the top right when something needs you, and it never takes the keyboard. Settings › Notifications sets Off, Banner or Alert for each reason. Merges, passing CI and the rest go to Activity.",
                   picture: "Two notification panels: a review request and changes requested on your pull request.", art: .notifications),
-        GuidePage(tour: "window", introduced: "NEXT",
+        GuidePage(tour: "window", introduced: "0.8.0",
                   title: "Every list in one window",
                   text: "Open Window at the bottom of the panel shows Needs Me, My Pull Requests, Reviews, Issues, Watching and Closed, for all accounts and for each one. Activity lists everything PullPing saw and did.",
                   picture: "The Pull Requests window: the sidebar's lists and two pull requests in Needs Me.", art: .window),
-        GuidePage(tour: "remind-me", introduced: "NEXT",
+        GuidePage(tour: "remind-me", introduced: "0.8.0",
                   title: "Put a pull request off until later",
                   text: "Right-click a row and choose Remind Me: at that time it is new and in Needs Me again, with a notification. Snooze Notifications and Mute keep it quiet instead.",
                   picture: "A pull request's menu with Remind Me open: In 1 Hour, In 3 Hours, Tomorrow at 9:00 and Next Week at 9:00.", art: .remindMe),
-        GuidePage(tour: "agents", introduced: "NEXT",
+        GuidePage(tour: "agents", introduced: "0.8.0",
                   title: "Hand a pull request to your agent",
                   text: "Turn on Handle with Agent in Settings › Automations, and it appears on the notifications you pick and in the pull request's menu. A click starts Claude Code or Codex in a terminal, with the pull request in the prompt.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
@@ -61,7 +61,7 @@ enum GuideApp {
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
     /// standard page that points existing users at the tour.
     static let news: [GuidePage] = [
-        GuidePage(news: "guide", introduced: "NEXT",
+        GuidePage(news: "guide", introduced: "0.8.0",
                   title: "New: the PullPing Guide",
                   text: "A short guide walks through the panel, accounts, notifications, the window, reminders and agents. Open it any time from PullPing Guide in the icon's menu, the Help menu, About or Settings › General.",
                   picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar")
