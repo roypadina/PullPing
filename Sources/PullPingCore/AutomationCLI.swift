@@ -52,7 +52,7 @@ public enum AutomationCLI {
           session set|show|list|rm|find|resume        The agent session linked to a pull request (Resume Session).
           handler show|set|on|off|run                 The Handle with Agent button on notifications.
           targets list|add|edit|default|rm            Open With: where agent sessions open; the first is the default.
-          prompts list|show|set|reset                 The task text of each scenario (review, CI failed, …).
+          prompts list|show|set|reset                 The task text of each scenario (review, CI failed, …) and the resume note.
           background status|on|off|set|run|list|cancel  Headless reviews and summaries that end in a draft.
           drafts list|show|discard                    Background run results; you post them in the app, never from here.
           run <id> [--pr <ref>] [--dry-run]           Run a rule or hook now, like the Run Automation menu.

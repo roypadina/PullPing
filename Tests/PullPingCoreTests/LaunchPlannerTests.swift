@@ -414,6 +414,9 @@ final class LaunchPlannerTests: XCTestCase {
         XCTAssertEqual(try plan(automation("{resume_note}", session: "sid-1"), resumeNote: "Back on {pr_number}: {title}", pr: titled).promptText,
                        "Back on 12: {pr_url}")
         XCTAssertEqual(try plan(automation("x{resume_note}"), resumeNote: "Back on {pr_number}").promptText, "x")
+        // In a task text too.
+        XCTAssertEqual(try plan(automation("x{task}", session: "sid-1"), task: "Do it. {resume_note}", resumeNote: "Back on {pr_number}").promptText,
+                       "xDo it. Back on 12")
         // None of them may pick the folder.
         var a = automation()
         a.workingDirectory = "~/Code/{scenario}"

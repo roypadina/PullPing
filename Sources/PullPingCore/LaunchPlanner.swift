@@ -168,7 +168,7 @@ public enum LaunchPlanner {
             "event_url": eventURL(event, pr: pr), "reviewed_sha": pr.myReview?.commitOID.flatMap { $0.wholeMatch(of: #/[0-9a-f]{40}/#) == nil ? nil : $0 } ?? "",
         ]
         // Config into config first: GitHub values below are inserted once and never expanded again.
-        let template = PromptTemplate.render(a.prompt, ["task": task ?? scenario.builtIn, "resume_note": note])
+        let template = PromptTemplate.render(a.prompt, ["task": PromptTemplate.render(task ?? scenario.builtIn, ["resume_note": note]), "resume_note": note])
         let folderKeys = ["repo_dir", "repo_root", "main_dir", "worktree_dir"]
         var location: RepoLocation?
         if folderKeys.contains(where: { a.workingDirectory.contains("{\($0)}") || template.contains("{\($0)}") }) {
