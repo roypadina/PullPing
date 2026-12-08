@@ -113,7 +113,7 @@ final class SupportPrompt {
         // Not now: our own UI up (the panel, a window, Sparkle, a notification panel), no longer calm, Ko-fi just opened by hand,
         // nobody settled at the desk (input in the last 10 s, but not mid-typing), a menu open or a mouse button down, the
         // screen locked, or a call (mic in use). Skipped, not queued: the next merge or approval tries again.
-        guard !showing, !StatusItem.shared.popoverShown, NotificationPanels.shared.isEmpty,
+        guard !showing, !StatusItem.shared.popoverShown, NotificationPanels.shared.isEmpty, !GuideWindow.isShowing, !GuideLauncher.quietForSupport(now: now),
               !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }),
               isCalm(now), now.timeIntervalSince(kofiOpenedAt) > 600,
               Self.idleSeconds() < 10, Self.idleSeconds(.keyDown) > 2,
