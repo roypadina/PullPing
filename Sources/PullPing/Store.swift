@@ -1140,7 +1140,7 @@ final class Store {
             var plan = try LaunchPlanner.plan(a, pr: pr, event: event, account: login, runID: UUID().uuidString,
                                               runsDir: AgentLauncher.runsDir, home: NSHomeDirectory(), newSessionID: newID,
                                               folders: file.repoFolders, index: index, hints: hints, installed: { $0.isInstalled }, target: opens,
-                                              prompt: prompt, scenario: scenario, task: file.task(scenario))
+                                              prompt: prompt, scenario: scenario, task: file.task(scenario), resumeNote: file.resumeNote)
             if auto { plan.focusRunning = nil }  // the user may be typing in it: `handle` turned a live one into an ask already
             let link = newID.map { SessionLink(pr: PRRef(repo: pr.repo, number: pr.number), agent: .claude, sessionID: $0, cwd: plan.cwd, setAt: t, source: "app", by: "") }
             Task {

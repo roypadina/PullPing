@@ -331,9 +331,9 @@ final class LaunchPlannerTests: XCTestCase {
     // MARK: Open With targets, Resume Without Prompt, scenario prompts (0.7.0)
 
     func plan(_ a: Automation, target: LaunchTarget? = nil, prompt: Bool = true, scenario: Scenario = .general, task: String? = nil,
-              pr: TrackedPR? = nil, event: PREvent? = nil) throws -> LaunchPlan {
+              resumeNote: String? = nil, pr: TrackedPR? = nil, event: PREvent? = nil) throws -> LaunchPlan {
         try LaunchPlanner.plan(a, pr: pr ?? self.pr, event: event ?? self.event, account: "dana", runID: "RUN", runsDir: runs, home: home.path,
-                               target: target, prompt: prompt, scenario: scenario, task: task)
+                               target: target, prompt: prompt, scenario: scenario, task: task, resumeNote: resumeNote)
     }
 
     /// The target, not the automation's own app, decides where it opens.
@@ -408,6 +408,12 @@ final class LaunchPlannerTests: XCTestCase {
             XCTAssertEqual(try plan(automation(tokens, session: "sid-1"), pr: p, event: e).promptText,
                            "\ngeneral|Anything else|\(Scenario.resumeNote)|https://github.com/octo-org/widgets/pull/12|")
         }
+        // A custom resume note: only on a resume, its placeholders filled, GitHub text inside it not expanded again.
+        var titled = pr
+        titled.title = "{pr_url}"
+        XCTAssertEqual(try plan(automation("{resume_note}", session: "sid-1"), resumeNote: "Back on {pr_number}: {title}", pr: titled).promptText,
+                       "Back on 12: {pr_url}")
+        XCTAssertEqual(try plan(automation("x{resume_note}"), resumeNote: "Back on {pr_number}").promptText, "x")
         // None of them may pick the folder.
         var a = automation()
         a.workingDirectory = "~/Code/{scenario}"

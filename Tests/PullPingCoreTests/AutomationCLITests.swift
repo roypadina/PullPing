@@ -1207,7 +1207,8 @@ final class AutomationCLITests: XCTestCase {
 
     func testPrompts() throws {
         let list = run(["prompts", "list"]).output.split(separator: "\n").map(String.init)
-        XCTAssertEqual(list.count, Scenario.allCases.count)
+        XCTAssertEqual(list.count, Scenario.allCases.count + 1)
+        XCTAssertTrue(list.last!.hasPrefix("resume            Resume note               built-in  You are resumed"), list.last!)
         XCTAssertTrue(list[0].hasPrefix("review            Review requested          built-in  I was asked to review"), list[0])
         try Data("Review it with my checklist.\nThen wait.".utf8).write(to: dir.appendingPathComponent("review.md"))
         XCTAssertEqual(run(["prompts", "set", "review", "--file", "review.md"]).output, "Set the Review requested prompt.")
@@ -1233,6 +1234,12 @@ final class AutomationCLITests: XCTestCase {
         for line in bad { XCTAssertEqual(run(line).status, 2, "\(line)") }
         XCTAssertEqual(run(["prompts", "set", "review", "--text", String(repeating: "x", count: 4000)]).status, 0)
         XCTAssertTrue(run(["prompts", "--help"]).output.contains("readyToMerge      Ready to merge"))
+        // `resume` is the {resume_note} sentence, kept with the task texts.
+        XCTAssertEqual(run(["prompts", "set", "resume", "--text", "Pick up where you left off."]).output, "Set the Resume note prompt.")
+        XCTAssertEqual(store.load().resumeNote, "Pick up where you left off.")
+        XCTAssertEqual(store.load().scenarioPrompts["resume"], "Pick up where you left off.")
+        XCTAssertEqual(run(["prompts", "reset", "resume"]).output, "Reset the Resume note prompt to the built-in.")
+        XCTAssertEqual(store.load().resumeNote, Scenario.resumeNote)
     }
 
     func testSetupAndVersion() throws {

@@ -141,11 +141,12 @@ public enum LaunchPlanner {
     /// uses one of its placeholders (nil `index`: scanned here). `installed`: the app checks the launcher's app.
     /// `target`: where it opens (app, custom line, Ghostex reuse); nil = the automation's own `launcher` / `customCommand`.
     /// `prompt` false (Resume Without Prompt): no prompt file and no prompt argument; Ghostex reuse focuses only.
-    /// `scenario` and `task` (nil = its built-in text) fill `{task}` first, then the values fill everything in one pass.
+    /// `scenario` and `task` (nil = its built-in text) fill `{task}` first, with `resumeNote` (nil = `Scenario.resumeNote`, only on a
+    /// resume) in `{resume_note}`, then the values fill everything in one pass.
     public static func plan(_ a: Automation, pr: TrackedPR, event: PREvent?, account: String, runID: String, runsDir: URL,
                             home: String, newSessionID: String? = nil, folders: RepoFolders = RepoFolders(), index: RepoIndex? = nil,
                             hints: [String] = [], installed: (Launcher) -> Bool = { _ in true }, target: LaunchTarget? = nil,
-                            prompt: Bool = true, scenario: Scenario = .general, task: String? = nil) throws -> LaunchPlan {
+                            prompt: Bool = true, scenario: Scenario = .general, task: String? = nil, resumeNote: String? = nil) throws -> LaunchPlan {
         let launcher = target?.launcher ?? a.launcher, customCommand = target?.customCommand ?? a.customCommand
         guard isValidRepo(pr.repo) else { throw LaunchError.badRepository(pr.repo) }
         guard installed(launcher) else { throw LaunchError.notInstalled(launcher.title) }
@@ -154,6 +155,7 @@ public enum LaunchPlanner {
         let newSession = session == nil && a.agent == .claude ? newSessionID : nil
         if let newSession, UUID(uuidString: newSession) == nil { throw LaunchError.badSessionID }
         let parts = pr.repo.split(separator: "/").map(String.init)
+        let note = session == nil ? "" : resumeNote ?? Scenario.resumeNote
         var values = [
             "pr_url": pr.url.absoluteString, "pr_number": "\(pr.number)", "repo": pr.repo, "repo_owner": parts[0], "repo_name": parts[1],
             "is_issue": pr.isIssue ? "true" : "false", "head_sha": pr.headOID,
@@ -162,11 +164,11 @@ public enum LaunchPlanner {
             "title": PromptTemplate.clean(pr.title, max: 200), "author": PromptTemplate.clean(pr.authorLogin, max: 64),
             "actor": PromptTemplate.clean(event?.actor ?? account, max: 64), "summary": PromptTemplate.clean(event?.summary ?? "", max: 120),
             "branch": pr.isIssue ? "" : PromptTemplate.clean(pr.headRef ?? "", max: 255),
-            "scenario": scenario.rawValue, "scenario_label": scenario.label, "resume_note": session == nil ? "" : Scenario.resumeNote,
+            "scenario": scenario.rawValue, "scenario_label": scenario.label, "resume_note": note,
             "event_url": eventURL(event, pr: pr), "reviewed_sha": pr.myReview?.commitOID.flatMap { $0.wholeMatch(of: #/[0-9a-f]{40}/#) == nil ? nil : $0 } ?? "",
         ]
         // Config into config first: GitHub values below are inserted once and never expanded again.
-        let template = PromptTemplate.render(a.prompt, ["task": task ?? scenario.builtIn])
+        let template = PromptTemplate.render(a.prompt, ["task": task ?? scenario.builtIn, "resume_note": note])
         let folderKeys = ["repo_dir", "repo_root", "main_dir", "worktree_dir"]
         var location: RepoLocation?
         if folderKeys.contains(where: { a.workingDirectory.contains("{\($0)}") || template.contains("{\($0)}") }) {
