@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-08
+
+### Added
+- **PullPing Guide.** A short paged tour of the menu-bar panel, accounts, Needs Me, notifications, the window, Remind Me and Handle with Agent. It opens once on a fresh install, after the Welcome window; open it any time with PullPing Guide in the icon's right-click menu, the Help menu, About or Settings → General. Skip closes it on any page.
+- **What's New after updates.** When an update brings new features, a short What's New window shows them, once. A launch at login opens nothing; the icon's right-click menu marks "What's New in PullPing" as New until you open it. Turn it off in Settings → General → Show What's New after updates.
+
+### Changed
+- The Ko-fi card waits while the Guide is open and for a day after the Guide or What's New opened by itself.
+
 ## [0.7.6] - 2026-12-08
 
 ### Added

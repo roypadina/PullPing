@@ -90,6 +90,9 @@ xattr -dr com.apple.quarantine /Applications/PullPing.app
 A **Welcome** window then explains where PullPing lives and offers to open it at login (you can change it later in
 Settings → General); PullPing never adds itself silently. **Settings → General → About → Welcome Guide…** opens it again.
 
+New to PullPing? **PullPing Guide** in the icon's right-click menu (also in the Help menu, About and Settings → General)
+opens a short tour. After an update with new features, a short What's New window shows them once.
+
 ### Updating
 
 PullPing checks for a new version once a day and asks before installing it (**Check for Updates…** in the About

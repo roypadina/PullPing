@@ -31,6 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var store: Store?
 
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
+        let quietLaunch = GuideLauncher.launchedAtLogin  // guide: read while launching (Open at Login = SMAppService)
+        // Ran before: the first GUI launch of every version since 0.1.0 sets it (below). Read before that.
+        let existingInstall = UserDefaults.standard.bool(forKey: DefaultsKey.didShowWelcome)
         if let store = Self.store { StatusItem.shared.install(store: store) }
         SupportPrompt.shared.start()
         _ = Updates.controller  // starts the daily update check
@@ -42,10 +45,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { Self.store?.setPaused(false) }
         }
         // First launch only (MBX-18); smoke mode never gets here.
-        guard !UserDefaults.standard.bool(forKey: DefaultsKey.didShowWelcome) else { return WelcomeWindow.showWhatsNewOnce() }
-        UserDefaults.standard.set(true, forKey: DefaultsKey.didShowWelcome)
-        UserDefaults.standard.set(true, forKey: DefaultsKey.didShowWhatsNew070)  // the welcome already describes 0.7
-        WelcomeWindow.show()
+        if existingInstall {
+            WelcomeWindow.showWhatsNewOnce()
+        } else {
+            UserDefaults.standard.set(true, forKey: DefaultsKey.didShowWelcome)
+            UserDefaults.standard.set(true, forKey: DefaultsKey.didShowWhatsNew070)  // the welcome already describes 0.7
+            WelcomeWindow.show()
+        }
+        // Waits for Welcome. Tests and the `pullping` CLI never get here; the demo never opens the guide by itself (opening it by hand still writes the real guide state).
+        if ProcessInfo.processInfo.environment["PULLPING_DEMO"] != "1" {
+            GuideLauncher.start(existingInstall: existingInstall, quietLaunch: quietLaunch)
+        }
     }
 
     /// Automation surface (STR-6): pullping://open, pullping://open?pr=<nodeID>, pullping://refresh, pullping://settings.
@@ -67,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opening PullPing again (Finder, Raycast) shows the main window: the way in when the icon is hidden (MBX-8).
     @MainActor func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { MainWindow.shared.show() }
+        if ProcessInfo.processInfo.environment["PULLPING_DEMO"] != "1" { GuideLauncher.userOpenedApp() }  // opens what a login launch held back
         return false  // handled; `true` lets SwiftUI open a window of its own
     }
 
@@ -137,6 +148,8 @@ struct AppCommands: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("PullPing Help") { NSWorkspace.shared.open(URL(string: "https://github.com/roypadina/PullPing#readme")!) }
+            Button("PullPing Guide") { GuideWindow.showTour() }
+            if GuideLauncher.hasNews { Button("What's New in PullPing") { GuideWindow.showNews() } }
         }
     }
 }

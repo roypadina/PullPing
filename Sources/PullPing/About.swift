@@ -66,6 +66,10 @@ struct AboutView: View {
 
             Link("Report an issue", destination: AboutInfo.github.appendingPathComponent("issues"))
                 .font(.callout)
+            Button("PullPing Guide") { GuideWindow.showTour() }
+                .buttonStyle(.link)
+                .font(.callout)
+                .help("A short tour of the panel, accounts, notifications, the window, reminders and agents")
 
             Divider()
 

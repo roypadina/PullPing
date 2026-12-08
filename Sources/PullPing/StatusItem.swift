@@ -207,6 +207,18 @@ final class StatusItem: NSObject, NSPopoverDelegate {
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem(title: "Settings…", key: ",") { SettingsWindow.shared.show() })
         menu.addItem(ClosureMenuItem(title: "About PullPing") { AboutWindow.show() })
+        let guide = ClosureMenuItem(title: "PullPing Guide") { GuideWindow.showTour() }
+        guide.keyEquivalentModifierMask = []  // no modifier, so ⌥ swaps in the alternate below
+        menu.addItem(guide)
+        let allNews = ClosureMenuItem(title: "Show All What's New Pages") { GuideWindow.showAllNews() }  // unreleased ones too, for review
+        allNews.keyEquivalentModifierMask = .option
+        allNews.isAlternate = true
+        menu.addItem(allNews)
+        if GuideLauncher.hasNews {
+            let news = ClosureMenuItem(title: "What's New in PullPing") { GuideWindow.showNews() }
+            if GuideLauncher.hasPendingNews { news.badge = NSMenuItemBadge(string: "New") }
+            menu.addItem(news)
+        }
         let kofi = ClosureMenuItem(title: "Support on Ko-fi ☕") { SupportPrompt.shared.openKofi() }
         kofi.keyEquivalentModifierMask = []  // no modifier, so ⌥ swaps in the alternate below
         menu.addItem(kofi)

@@ -581,6 +581,30 @@ final class ScreenshotRenderTests: XCTestCase {
         }
     }
 
+    /// Every Guide and What's New page, light and dark, as the guide window shows it (560 × 520), into RENDER_GUIDE
+    /// (default: $TMPDIR/guide-renders/PullPing).
+    func test_renderGuide() throws {
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["RENDER_GUIDE"] ?? NSTemporaryDirectory() + "guide-renders/PullPing")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let size = NSSize(width: 560, height: 520)
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            for (i, page) in GuideApp.tour.enumerated() {
+                let model = GuideModel(pages: GuideApp.tour)
+                model.page = i
+                try render(GuideView(model: model, close: {}), size: size, dark: dark,
+                           to: dir.appendingPathComponent("tour-\(page.id)\(suffix).png"))
+            }
+            let labels = GuideApp.news.map { GuidePageLabel(badge: GuideSchedule.badge($0, seen: "0").text) }
+            for (i, page) in GuideApp.news.enumerated() {
+                let model = GuideModel(pages: GuideApp.news, labels: labels, isNews: true)
+                model.page = i
+                try render(GuideView(model: model, close: {}), size: size, dark: dark,
+                           to: dir.appendingPathComponent("news-\(page.id)\(suffix).png"))
+            }
+        }
+    }
+
     /// The panel on a plain backdrop with room for its edge.
     private func panel(_ model: PanelModel) -> some View {
         NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
