@@ -143,9 +143,9 @@ struct GuidePicture: View {
         PRRow(pr: pr, account: nil, now: Self.now)
     }
 
-    /// A list section's header as the lists write it: "To Review (1)".
-    private func header(_ title: String, _ count: Int) -> some View {
-        Text(verbatim: "\(title) (\(count))").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+    /// A list section's header as the window writes it, "To Review (1)"; the panel's has no count.
+    private func header(_ title: String, _ count: Int? = nil) -> some View {
+        Text(verbatim: count.map { "\(title) (\($0))" } ?? title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -176,9 +176,9 @@ struct GuidePicture: View {
                         Label("Needs Me \(prs.count)", systemImage: Filter.needsMe.symbol).font(.callout)
                     }
                     Text(Attention.breakdown(prs)).font(.caption).foregroundStyle(Theme.needsYou).padding(.bottom, 3)
-                    header("To Review", 1)
+                    header("To Review")
                     row(Self.review)
-                    header("Your Pull Requests", 2)
+                    header("Your Pull Requests")
                     row(Self.fix)
                 }
                 .padding(8)
@@ -307,7 +307,7 @@ struct GuidePicture: View {
             menu([("Open in Browser", false, false), ("Mark as Read", false, false), ("Remind Me", true, true),
                   ("Mute", false, false), ("Mute acme/web-app", false, false), ("Hide", false, false),
                   ("Snooze Notifications", true, false), ("Run Automation", true, false), ("—", false, false),
-                  ("Stop Tracking", false, false)])
+                  ("Stop Tracking", false, false)], dimmed: ["Run Automation"])  // dimmed without rules
                 .frame(width: 190)
                 .offset(x: 120, y: 40)
             menu([("In 1 Hour", false, false), ("In 3 Hours", false, false), ("Tomorrow at 9:00", false, true),
@@ -319,14 +319,15 @@ struct GuidePicture: View {
     }
 
     /// A drawn menu: (title, submenu, highlighted); "—" is a separator.
-    private func menu(_ items: [(String, Bool, Bool)]) -> some View {
+    private func menu(_ items: [(String, Bool, Bool)], dimmed: Set<String> = []) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 if item.0 == "—" {
                     Divider().padding(.vertical, 3)
                 } else {
                     HStack {
-                        Text(item.0).foregroundStyle(item.2 ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).lineLimit(1)
+                        Text(item.0).foregroundStyle(item.2 ? AnyShapeStyle(.white) : dimmed.contains(item.0) ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                            .lineLimit(1)
                         Spacer(minLength: 4)
                         if item.1 { Image(systemName: "chevron.right").font(.caption).foregroundStyle(item.2 ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)) }
                     }
@@ -357,8 +358,7 @@ struct GuidePicture: View {
             .frame(width: Theme.panelWidth)
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-            panel(Self.fix, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent") {},
-                                      PanelAction(id: Automation.handlerMenuActionID, title: "More agent options", run: {}) { NSMenu() }])
+            panel(Self.fix, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent") {}])  // one target: no chevron
         }
     }
 }

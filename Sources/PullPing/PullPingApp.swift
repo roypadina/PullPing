@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opening PullPing again (Finder, Raycast) shows the main window: the way in when the icon is hidden (MBX-8).
     @MainActor func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { MainWindow.shared.show() }
-        GuideLauncher.userOpenedApp()  // opens what a login launch held back
+        if ProcessInfo.processInfo.environment["PULLPING_DEMO"] != "1" { GuideLauncher.userOpenedApp() }  // opens what a login launch held back
         return false  // handled; `true` lets SwiftUI open a window of its own
     }
 
