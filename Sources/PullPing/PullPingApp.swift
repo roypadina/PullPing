@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             UserDefaults.standard.set(true, forKey: DefaultsKey.didShowWhatsNew070)  // the welcome already describes 0.7
             WelcomeWindow.show()
         }
-        // Waits for Welcome. Tests and the `pullping` CLI never get here; the demo leaves the real guide state alone.
+        // Waits for Welcome. Tests and the `pullping` CLI never get here; the demo never opens the guide by itself (opening it by hand still writes the real guide state).
         if ProcessInfo.processInfo.environment["PULLPING_DEMO"] != "1" {
             GuideLauncher.start(existingInstall: existingInstall, quietLaunch: quietLaunch)
         }
