@@ -125,7 +125,8 @@ text of the scenario, what the pull request needs from the user (a review, chang
 built-in texts explain and propose, then wait for the user's OK.
 
 For each scenario ask: "Keep the built-in task for <label>, or tell me how you want it (a review checklist, a
-language, how far the agent may go)? (default: keep)". For a change, write the new text and pass it on stdin:
+language, how far the agent may go)? (default: keep)". The last row, `resume`, is not a task: it is the `{resume_note}`
+sentence a resumed session gets; ask about it once the same way. For a change, write the new text and pass it on stdin:
 
 ```bash
 pullping prompts set <scenario> --file - <<'EOF'

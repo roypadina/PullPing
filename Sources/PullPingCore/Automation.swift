@@ -510,6 +510,14 @@ public struct AutomationFile: Codable, Sendable, Equatable {
         scenarioPrompts[scenario.rawValue].flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? scenario.builtIn
     }
 
+    /// `scenarioPrompts` key of the resume note (not a `Scenario`, like Background's "summarize").
+    public static let resumeKey = "resume"
+
+    /// `{resume_note}` on a resume: the user's when set and not blank, else the built-in (`Scenario.resumeNote`).
+    public var resumeNote: String {
+        scenarioPrompts[Self.resumeKey].flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? Scenario.resumeNote
+    }
+
     public func link(for repo: String, number: Int) -> SessionLink? { sessions.first { $0.pr.matches(repo, number) } }
 
     /// Replaces the pull request's link (any case of the repository name) or adds it.

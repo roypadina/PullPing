@@ -695,6 +695,7 @@ struct AutomationsTab: View {
     @State private var removingTarget: LaunchTarget?
     @State private var removingRule: Automation?
     @State private var editingScenario: Scenario?
+    @State private var editingResume = false
     @State private var copied = false
 
     /// Homebrew links `pullping` itself; from source the user makes the link.
@@ -884,6 +885,7 @@ struct AutomationsTab: View {
         .sheet(item: $editing) { RuleEditorSheet(store: store, rule: $0, handler: $0.id == Automation.handlerID).frame(width: 560, height: 640) }
         .sheet(item: $editingTarget) { TargetEditorSheet(store: store, target: $0).frame(width: 460) }
         .sheet(item: $editingScenario) { ScenarioPromptSheet(store: store, scenario: $0).frame(width: 560, height: 600) }
+        .sheet(isPresented: $editingResume) { ScenarioPromptSheet(store: store, scenario: nil).frame(width: 560, height: 600) }
         .confirmationDialog(removingRule.map { "Remove \($0.name.isEmpty ? "this rule" : "\u{201C}\($0.name)\u{201D}")?" } ?? "",
                             isPresented: Binding(get: { removingRule != nil }, set: { if !$0 { removingRule = nil } })) {
             Button("Remove", role: .destructive) { if let r = removingRule { store.removeAutomation(r.id) } }
@@ -952,14 +954,21 @@ struct AutomationsTab: View {
                         Button("Edit…") { editingScenario = s }
                     }
                 }
+                HStack {
+                    Text("Resume note")
+                    Spacer(minLength: 8)
+                    Text(store.automationFile.resumeNote == Scenario.resumeNote ? "Built-in" : "Custom").font(.caption).foregroundStyle(.secondary)
+                    Button("Edit…") { editingResume = true }
+                }
             } label: {
                 let custom = Scenario.allCases.filter { store.automationFile.task($0) != $0.builtIn }.count
+                    + (store.automationFile.resumeNote == Scenario.resumeNote ? 0 : 1)
                 LabeledContent("Scenario prompts", value: custom == 0 ? "All built-in" : "\(custom) custom")
             }
         } header: {
             Text("Prompts")
         } footer: {
-            Text("`{task}` in the Handle with Agent prompt (and in a rule's) becomes the task of the run's scenario: what the pull request needs from you. The built-in tasks explain and propose, then wait for your OK.").formFooter()
+            Text("`{task}` in the Handle with Agent prompt (and in a rule's) becomes the task of the run's scenario: what the pull request needs from you. The built-in tasks explain and propose, then wait for your OK. The resume note fills `{resume_note}` when an earlier session is resumed.").formFooter()
         }
         .disabled(!store.automationsEnabled)
     }
@@ -1333,18 +1342,20 @@ struct TargetEditorSheet: View {
     }
 }
 
-/// Prompts › Edit…: one scenario's task text, the placeholders, Reset to Built-in, and the whole prompt it makes.
+/// Prompts › Edit…: one scenario's task text (nil: the resume note), the placeholders, Reset to Built-in, and the whole prompt it makes.
 struct ScenarioPromptSheet: View {
     let store: Store
-    let scenario: Scenario
+    let scenario: Scenario?
     @State private var text: String
     @Environment(\.dismiss) private var dismiss
 
-    init(store: Store, scenario: Scenario) {
+    init(store: Store, scenario: Scenario?) {
         self.store = store
         self.scenario = scenario
-        _text = State(initialValue: store.automationFile.task(scenario))
+        _text = State(initialValue: scenario.map(store.automationFile.task) ?? store.automationFile.resumeNote)
     }
+
+    private var builtIn: String { scenario?.builtIn ?? Scenario.resumeNote }
 
     private var blank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -1354,7 +1365,7 @@ struct ScenarioPromptSheet: View {
                 Section {
                     TextEditor(text: $text).font(.body.monospaced()).frame(height: 130)
                 } header: {
-                    Text(scenario.label)
+                    Text(scenario?.label ?? "Resume note")
                 } footer: {
                     Text("Placeholders as in the prompt, for example {pr_url} {head_sha} {event_url} (the comment or review) {reviewed_sha} (the commit of your last review). At most \(Scenario.maxTaskLength) characters\(text.count > Scenario.maxTaskLength ? " (now \(text.count))" : "").").formFooter()
                 }
@@ -1363,18 +1374,18 @@ struct ScenarioPromptSheet: View {
                 } header: {
                     Text("Preview")
                 } footer: {
-                    if !store.handler.prompt.contains("{task}") {
-                        Text("The Handle with Agent prompt has no `{task}`, so it doesn't use this text yet.").formFooter()
+                    if !store.handler.prompt.contains(scenario == nil ? "{resume_note}" : "{task}") {
+                        Text("The Handle with Agent prompt has no `\(scenario == nil ? "{resume_note}" : "{task}")`, so it doesn't use this text yet.").formFooter()
                     }
                 }
             }
             .formStyle(.grouped)
             HStack {
-                Button("Reset to Built-in") { text = scenario.builtIn }.disabled(text == scenario.builtIn)
+                Button("Reset to Built-in") { text = builtIn }.disabled(text == builtIn)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
-                    store.mutateAutomationFile { $0.scenarioPrompts[scenario.rawValue] = text == scenario.builtIn ? nil : text }
+                    store.mutateAutomationFile { $0.scenarioPrompts[scenario?.rawValue ?? AutomationFile.resumeKey] = text == builtIn ? nil : text }
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction).disabled(blank || text.count > Scenario.maxTaskLength)
@@ -1388,6 +1399,7 @@ struct ScenarioPromptSheet: View {
         let file = store.automationFile
         var handler = file.handler
         handler.workingDirectory = "~"  // the preview is about the prompt; the folder is checked when it runs
+        if scenario == nil { handler.sessionID = "preview" }  // the resume note shows only on a resume
         let pr = store.prs.first ?? {
             var pr = TrackedPR(id: "PREVIEW", accountID: UUID(), firstTrackedAt: Date())
             (pr.repo, pr.number, pr.title, pr.url) = ("octo-org/widgets", 12, "Add a widget cache", URL(string: "https://github.com/octo-org/widgets/pull/12")!)
@@ -1396,7 +1408,8 @@ struct ScenarioPromptSheet: View {
         do {
             return try LaunchPlanner.plan(handler, pr: pr, event: nil, account: store.account(pr.accountID)?.login ?? "", runID: "preview",
                                           runsDir: FileManager.default.temporaryDirectory, home: NSHomeDirectory(), folders: file.repoFolders,
-                                          index: store.index(file.repoFolders), scenario: scenario, task: blank ? nil : text).promptText
+                                          index: store.index(file.repoFolders), scenario: scenario ?? .general,
+                                          task: scenario == nil ? file.task(.general) : blank ? nil : text, resumeNote: scenario == nil && !blank ? text : nil).promptText
                 .trimmingCharacters(in: .newlines)
         } catch {
             return error.localizedDescription

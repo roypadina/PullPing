@@ -29,7 +29,7 @@ enum RunCLI {
             let plan = try LaunchPlanner.plan(request.automation, pr: request.pr, event: nil, account: login(request.pr.accountID), runID: runID,
                                               runsDir: AgentLauncher.runsDir, home: NSHomeDirectory(), newSessionID: request.newSessionID,
                                               folders: request.folders, hints: request.hints, installed: { $0.isInstalled }, target: request.target,
-                                              prompt: request.prompt, scenario: request.scenario, task: request.task)
+                                              prompt: request.prompt, scenario: request.scenario, task: request.task, resumeNote: request.resumeNote)
             if request.dryRun { return (AutomationCLI.dryRun(plan, json: request.json, request: request), "", 0) }
             let launched = request.focused ? AgentLauncher.draft(plan) : await AgentLauncher.launch(plan)
             request.note += launched.note

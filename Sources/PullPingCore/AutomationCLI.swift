@@ -29,6 +29,8 @@ public struct RunRequest: Sendable {
     /// Fills `{task}` (`Scenario.derive`, `--scenario`) with `task`, the text in use.
     public var scenario = Scenario.general
     public var task: String? = nil
+    /// `{resume_note}` (`AutomationFile.resumeNote`); nil = the built-in.
+    public var resumeNote: String? = nil
 }
 
 public enum AutomationCLI {
@@ -50,7 +52,7 @@ public enum AutomationCLI {
           session set|show|list|rm|find|resume        The agent session linked to a pull request (Resume Session).
           handler show|set|on|off|run                 The Handle with Agent button on notifications.
           targets list|add|edit|default|rm            Open With: where agent sessions open; the first is the default.
-          prompts list|show|set|reset                 The task text of each scenario (review, CI failed, …).
+          prompts list|show|set|reset                 The task text of each scenario (review, CI failed, …) and the resume note.
           background status|on|off|set|run|list|cancel  Headless reviews and summaries that end in a draft.
           drafts list|show|discard                    Background run results; you post them in the app, never from here.
           run <id> [--pr <ref>] [--dry-run]           Run a rule or hook now, like the Run Automation menu.
@@ -112,7 +114,7 @@ public enum AutomationCLI {
         {worktree_dir} {is_issue} {head_sha} {event} {event_label} {account} {session_id} {cwd} {automation}. Text
         written by others on GitHub (cleaned, shortened; never in --cwd): {title} {author} {actor} {summary} {branch}.
         Prompt only: {task} the scenario's task text (pullping prompts; a prompt without it is used exactly as
-        written), {scenario} {scenario_label}, {resume_note} (a sentence on a resume, else empty), {event_url} (the
+        written), {scenario} {scenario_label}, {resume_note} (a sentence on a resume, else empty; pullping prompts set resume), {event_url} (the
         comment or review, else {pr_url}), {reviewed_sha} (the commit of your last review).
         {repo_dir}: the clone of the repository, found by its git remote under the repository folders (pullping
         automations folders, 3 levels deep; pullping automations repos overrides it), else the first <folder>/<repo
@@ -341,10 +343,11 @@ public enum AutomationCLI {
         of the run's scenario: what the pull request needs from you (a review, changes requested, CI failed, …). The
         built-in texts explain and propose, then wait for your OK; set replaces one with yours (at most
         \(Scenario.maxTaskLength) characters; the frame keeps the safety line), reset goes back to the built-in. Task texts
-        take the prompt placeholders too.
+        take the prompt placeholders too. `resume` is the {resume_note} sentence, which only a resumed session gets.
 
         Scenarios:
         \(Scenario.allCases.map { "  " + $0.rawValue.padding(toLength: 18, withPad: " ", startingAt: 0) + $0.label }.joined(separator: "\n"))
+          resume            Resume note
         """
 
     public static let setupHelp = """
@@ -905,7 +908,7 @@ public enum AutomationCLI {
         return RunRequest(automation: resolved.automation, pr: pr, eventID: eventID, dryRun: flags.contains("dry-run"), json: flags.contains("json"),
                           newSessionID: LaunchPlanner.newSessionID(for: resolved.automation), folders: file.repoFolders,
                           hints: file.link(for: pr.repo, number: pr.number).map { [$0.cwd] } ?? [], note: resolved.note,
-                          target: resolved.target, scenario: scenario, task: file.task(scenario))
+                          target: resolved.target, scenario: scenario, task: file.task(scenario), resumeNote: file.resumeNote)
     }
 
     /// `--scenario <id>`: a `Scenario` raw value.
@@ -970,7 +973,7 @@ public enum AutomationCLI {
         let scenario = picked ?? Scenario.derive(events: [], pr: pr)
         return RunRequest(automation: resolved.automation, pr: pr, eventID: "manual:\(now.ISO8601Format())", dryRun: false, json: flags.contains("json"),
                           newSessionID: nil, folders: file.repoFolders, hints: [link.cwd], note: resolved.note + (by.isEmpty ? "" : " · by \(by)"), handoff: true,
-                          focused: focused, target: resolved.target, prompt: !flags.contains("no-prompt"), scenario: scenario, task: file.task(scenario))
+                          focused: focused, target: resolved.target, prompt: !flags.contains("no-prompt"), scenario: scenario, task: file.task(scenario), resumeNote: file.resumeNote)
     }
 
     /// `handler run` (args after it): what a Handle with Agent click would start, as a dry run only (a real run from the shell is
@@ -1001,7 +1004,7 @@ public enum AutomationCLI {
         return RunRequest(automation: resolved.automation, pr: pr, eventID: "manual:\(now.ISO8601Format())", dryRun: true, json: flags.contains("json"),
                           newSessionID: LaunchPlanner.newSessionID(for: resolved.automation), folders: file.repoFolders,
                           hints: link.map { [$0.cwd] } ?? [], note: resolved.note, target: resolved.target, prompt: !flags.contains("no-prompt"),
-                          scenario: scenario, task: file.task(scenario))
+                          scenario: scenario, task: file.task(scenario), resumeNote: file.resumeNote)
     }
 
     /// Records the run as the app's Run menu does (Recent Runs, runs per pull request and the failure cap count it) and reports it.
@@ -1439,43 +1442,48 @@ public enum AutomationCLI {
     /// `prompts list|show|set|reset`: Settings → Automations → Prompts.
     private static func prompts(_ command: String, _ args: [String], store: AutomationStore, env: [String: String]) throws -> String {
         let (values, flags, positional) = try parse(args, options: command == "set" ? ["text", "file"] : [], flags: ["json"])
-        func one() throws -> Scenario {
+        // The scenarios' task texts, then `resume` ({resume_note}); all live in `scenarioPrompts`.
+        typealias Entry = (key: String, label: String, builtIn: String)
+        let entries: [Entry] = Scenario.allCases.map { ($0.rawValue, $0.label, $0.builtIn) } + [(AutomationFile.resumeKey, "Resume note", Scenario.resumeNote)]
+        func text(_ e: Entry, _ file: AutomationFile) -> String { Scenario(rawValue: e.key).map(file.task) ?? file.resumeNote }
+        func one() throws -> Entry {
             guard positional.count == 1 else { throw Usage(message: "\(command) takes one scenario (pullping prompts list)") }
-            return try scenario(positional[0])
+            guard let e = entries.first(where: { $0.key == positional[0] }) else { throw Usage(message: "unknown scenario \(positional[0]) (pullping prompts list)") }
+            return e
         }
-        func object(_ s: Scenario, _ file: AutomationFile) -> [String: Any] {
-            ["scenario": s.rawValue, "label": s.label, "custom": file.task(s) != s.builtIn, "text": file.task(s), "builtIn": s.builtIn]
+        func object(_ e: Entry, _ file: AutomationFile) -> [String: Any] {
+            ["scenario": e.key, "label": e.label, "custom": text(e, file) != e.builtIn, "text": text(e, file), "builtIn": e.builtIn]
         }
         switch command {
         case "list":
             try noArguments(positional)
             let file = store.load()
-            if flags.contains("json") { return json(Scenario.allCases.map { object($0, file) }) }
-            return Scenario.allCases.map { s in
-                let first = file.task(s).split(separator: "\n").first.map(String.init) ?? ""
-                return [s.rawValue.padding(toLength: 18, withPad: " ", startingAt: 0), s.label.padding(toLength: 26, withPad: " ", startingAt: 0),
-                        (file.task(s) == s.builtIn ? "built-in" : "custom").padding(toLength: 10, withPad: " ", startingAt: 0),
+            if flags.contains("json") { return json(entries.map { object($0, file) }) }
+            return entries.map { e in
+                let first = text(e, file).split(separator: "\n").first.map(String.init) ?? ""
+                return [e.key.padding(toLength: 18, withPad: " ", startingAt: 0), e.label.padding(toLength: 26, withPad: " ", startingAt: 0),
+                        (text(e, file) == e.builtIn ? "built-in" : "custom").padding(toLength: 10, withPad: " ", startingAt: 0),
                         first.count > 60 ? first.prefix(59) + "…" : first].joined(separator: "")
             }.joined(separator: "\n")
         case "show":
-            let s = try one(), file = store.load()
-            if flags.contains("json") { return json(object(s, file)) }
-            let custom = file.task(s) != s.builtIn
-            return "\(s.rawValue) — \(s.label) (\(custom ? "custom" : "built-in"))\n\(file.task(s))" + (custom ? "\n\nBuilt-in:\n\(s.builtIn)" : "")
+            let e = try one(), file = store.load()
+            if flags.contains("json") { return json(object(e, file)) }
+            let custom = text(e, file) != e.builtIn
+            return "\(e.key) — \(e.label) (\(custom ? "custom" : "built-in"))\n\(text(e, file))" + (custom ? "\n\nBuilt-in:\n\(e.builtIn)" : "")
         case "set":
-            let s = try one()
+            let e = try one()
             guard (values["text"] == nil) != (values["file"] == nil) else { throw Usage(message: "set needs --text <text> or --file <path | ->") }
             let text = try values["text"] ?? contents(values["file"]!, option: "--file", env: env)
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw Usage(message: "the text is empty; pullping prompts reset \(s.rawValue) goes back to the built-in")
+                throw Usage(message: "the text is empty; pullping prompts reset \(e.key) goes back to the built-in")
             }
             guard text.count <= Scenario.maxTaskLength else { throw Usage(message: "a task text has at most \(Scenario.maxTaskLength) characters (this one \(text.count))") }
-            let file = store.mutate { file -> AutomationFile in file.scenarioPrompts[s.rawValue] = text; return file }
-            return flags.contains("json") ? json(object(s, file)) : "Set the \(s.label) prompt."
+            let file = store.mutate { file -> AutomationFile in file.scenarioPrompts[e.key] = text; return file }
+            return flags.contains("json") ? json(object(e, file)) : "Set the \(e.label) prompt."
         case "reset":
-            let s = try one()
-            let had = store.mutate { $0.scenarioPrompts.removeValue(forKey: s.rawValue) != nil }
-            return had ? "Reset the \(s.label) prompt to the built-in." : "The \(s.label) prompt is already the built-in."
+            let e = try one()
+            let had = store.mutate { $0.scenarioPrompts.removeValue(forKey: e.key) != nil }
+            return had ? "Reset the \(e.label) prompt to the built-in." : "The \(e.label) prompt is already the built-in."
         case "--help", "help": throw HelpRequested()
         default: throw Usage(message: "unknown prompts command \(command)")
         }
@@ -1495,6 +1503,7 @@ public enum AutomationCLI {
             let h = file.handler, rules = file.automations.filter { !$0.isHook }
             let automatic = rules.filter { $0.enabled && $0.mode == .auto }
             let custom = Scenario.allCases.filter { file.task($0) != $0.builtIn }.map(\.rawValue)
+                + (file.resumeNote != Scenario.resumeNote ? [AutomationFile.resumeKey] : [])
             let prompt = h.prompt == Automation.defaultHandlerPrompt ? "default" : h.prompt.contains("{task}") ? "custom" : "custom, no {task}"
             if flags.contains("json") {
                 let targets = (try? JSONSerialization.jsonObject(with: AutomationStore.encoder.encode(file.targets))) ?? []
