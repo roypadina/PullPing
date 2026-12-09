@@ -25,7 +25,7 @@ enum GuideApp {
     }
 
     /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
-    static let reviewedFor = "0.8.1"
+    static let reviewedFor = "0.9.0"
 
     static let tour: [GuidePage] = [
         GuidePage(tour: "menu-bar", introduced: "0.8.0",
@@ -40,11 +40,11 @@ enum GuideApp {
                   title: "Needs Me shows whose turn it is",
                   text: "Needs Me lists what waits on you: reviews asked of you, your pull requests to fix or merge, mentions and assignments. Each row's chip says why it is there, and a dot marks what you haven't opened yet.",
                   picture: "Needs Me: a review request, a pull request with changes requested and one ready to merge.", art: .needsMe),
-        GuidePage(tour: "notifications", introduced: "0.8.0", updated: "NEXT", changed: "Panels use the new pop-up styles.",
+        GuidePage(tour: "notifications", introduced: "0.8.0", updated: "0.9.0", changed: "Panels use the new pop-up styles.",
                   title: "A notification means it needs you",
                   text: "A panel appears at the top right when something needs you, and it never takes the keyboard. Settings › Notifications sets Off, Banner or Alert for each reason. Merges, passing CI and the rest go to Activity.",
                   picture: "A notification panel: a review request.", art: .notifications),
-        GuidePage(tour: "pop-up-style", introduced: "NEXT",
+        GuidePage(tour: "pop-up-style", introduced: "0.9.0",
                   title: "Choose how notifications look",
                   text: "Reviews and fixes get a Hairline card, the rest a Capsule or Island pill that opens when you point at it. Two or more at once share one Digest card. Change them in Settings › Pop-ups, with Preview.",
                   picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and the Group bursts into a Digest switch.", art: .popupLadder),
@@ -69,17 +69,17 @@ enum GuideApp {
                   title: "New: the PullPing Guide",
                   text: "A short guide walks through the panel, accounts, notifications, the window, reminders and agents. Open it any time from PullPing Guide in the icon's menu, the Help menu, About or Settings › General.",
                   picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar"),
-        GuidePage(news: "pop-up-styles", introduced: "NEXT",
+        GuidePage(news: "pop-up-styles", introduced: "0.9.0",
                   title: "New pop-up styles",
                   text: "Notifications now come in three styles: Hairline is a full card, Capsule a one-line pill and Island a dark pill. Point at a pill to open it, or pin it open. Two or more at once share one Digest card, newest first.",
                   picture: "A review request as a Hairline card, a mention as a Capsule and a new comment as an Island.", art: .popupStyles,
                   guide: "pop-up-style"),
-        GuidePage(news: "digest", introduced: "NEXT",
+        GuidePage(news: "digest", introduced: "0.9.0",
                   title: "Bursts arrive as one Digest",
                   text: "When two or more notifications arrive together, one card lists them, newest first, each with its own button. More than five wait in the window. Turn it off in Settings › Pop-ups › Group bursts into a Digest.",
                   picture: "A Digest of six pull request updates: five rows, each with an Open or Run button, and \"+1 more in the window\" beside Open PullPing.",
                   art: .popupDigest, guide: "pop-up-style"),
-        GuidePage(news: "style-per-case", introduced: "NEXT",
+        GuidePage(news: "style-per-case", introduced: "0.9.0",
                   title: "A style for each case",
                   text: "Reviews and fixes open as a Hairline card, mentions and ready-to-merge as a Capsule, quieter ones as an Island. Bursts group into a Digest. Change it all in Settings › Pop-ups, with Preview and Restore Defaults.",
                   picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and the Group bursts into a Digest switch.", art: .popupLadder,

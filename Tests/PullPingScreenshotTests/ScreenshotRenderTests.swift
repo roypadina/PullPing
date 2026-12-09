@@ -32,13 +32,16 @@ final class ScreenshotRenderTests: XCTestCase {
                      NSSize(width: Theme.panelWidth + 40, height: Theme.panelHeight + 40))
             try save("notification-issue", panel(PanelModel(pr: pr("I_1"), events: pr("I_1").events, alert: false, account: "@dana")),
                      NSSize(width: Theme.panelWidth + 40, height: Theme.panelHeight + 40))
-            try save("settings-accounts", AccountsTab(store: store), NSSize(width: 580, height: AccountsTab.height))
-            try save("settings-notifications", NotificationsTab(store: store), NSSize(width: 580, height: NotificationsTab.height))
-            try save("settings-phone", PhoneTab(store: store), NSSize(width: 580, height: PhoneTab.height))
-            try save("settings-general", GeneralTab(store: store), NSSize(width: 580, height: GeneralTab.height))
-            try save("settings-repositories", RepositoriesTab(store: store), NSSize(width: 580, height: RepositoriesTab.height))
-            try save("settings-menu-bar", MenuBarTab(store: store), NSSize(width: 580, height: MenuBarTab.height))
-            try save("settings-shortcuts", ShortcutsTab(store: store), NSSize(width: 580, height: ShortcutsTab.height))
+            try save("settings-accounts", AccountsTab(store: store), NSSize(width: 650, height: AccountsTab.height))
+            try save("settings-notifications", NotificationsTab(store: store), NSSize(width: 650, height: NotificationsTab.height))
+            try save("settings-phone", PhoneTab(store: store), NSSize(width: 650, height: PhoneTab.height))
+            try save("settings-general", GeneralTab(store: store), NSSize(width: 650, height: GeneralTab.height))
+            try save("settings-repositories", RepositoriesTab(store: store), NSSize(width: 650, height: RepositoriesTab.height))
+            try save("settings-menu-bar", MenuBarTab(store: store), NSSize(width: 650, height: MenuBarTab.height))
+            try save("settings-shortcuts", ShortcutsTab(store: store), NSSize(width: 650, height: ShortcutsTab.height))
+            try save("settings-popups", PopupStyleTab(store: store), NSSize(width: 650, height: PopupStyleTab.height))
+            let digest = PanelModel.sampleDigest(5)  // five rows fill the panel's fixed frame
+            try save("notification-digest", panel(digest), NSSize(width: digest.style.panelSize.width + 40, height: digest.style.panelSize.height + 40))
         }
     }
 
@@ -81,7 +84,7 @@ final class ScreenshotRenderTests: XCTestCase {
         }
         store.setFindSessions(false)  // reloads the store's copy
         store.mutateRepoFolders { $0.roots = ["~/Code", "~/src"] }  // also reloads the store's copy
-        try save("settings-automations", AutomationsTab(store: store), NSSize(width: 580, height: 1070))  // down to the rules, Open With and the Background Runs group
+        try save("settings-automations", AutomationsTab(store: store), NSSize(width: 650, height: 1070))  // down to the rules, Open With and the Background Runs group
         // From the top (title, events, scope) down to the agent and session rows; the bottom edge falls before Prompt.
         try render(RuleEditorSheet(store: store, rule: review), size: NSSize(width: 560, height: 960), dark: false,
                    to: URL(fileURLWithPath: dir).appendingPathComponent("rule-editor.png"))

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
+### Added
+- **Pop-up styles.** Notifications come in three styles: **Hairline** (a full card), **Capsule** (a one-line pill) and **Island** (a dark pill). Point at a pill to open it, or click its pin to keep it open. Each kind of notification has its own style: reviews and fixes as a Hairline card, mentions and ready-to-merge as a Capsule, quieter updates as an Island. Change any of them in Settings → Pop-ups, with Preview and Restore Defaults.
+- **Digest.** When two or more notifications are on screen together, they share one card: newest first, one row per pull request or issue with its own Open or Run button, and "+N more in the window" past five. A single notification keeps its own style. Turn it off in Settings → Pop-ups → Group bursts into a Digest.
+
+### Changed
+- Notification panels use the new styles. State is always shown with a symbol and a word, never colour alone; Increase Contrast, Reduce Transparency and Reduce Motion are honoured.
+- The Settings window is wider (650 pt) to fit the new Pop-ups tab.
+
 ## [0.8.1] - 2026-12-09
 
 ### Fixed
