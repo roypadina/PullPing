@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-09
+
+### Fixed
+- Resume Session on a session already open in Ghostex works again with newer Ghostex versions, which answer with a "switch to session" notice instead of focusing it. PullPing took that as "not running" and started a second copy, which failed with "session … is open in another process".
+
 ## [0.8.0] - 2026-12-08
 
 ### Added
