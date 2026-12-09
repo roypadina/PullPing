@@ -44,23 +44,8 @@ struct PanelAction {
 /// SwiftUI shadow); the shape opens inside it. The window server passes clicks through fully transparent pixels (MeetAlert
 /// spike 2026-12-09), so the empty area never blocks what is below. Never set `ignoresMouseEvents`: even `false` turns that off.
 extension AlertStyle {
-    var expanded: CGSize {
-        switch self {
-        case .hairline: CGSize(width: Theme.panelWidth, height: Theme.panelHeight)
-        case .capsule: CGSize(width: Theme.panelWidth, height: 116)
-        case .island: CGSize(width: Theme.panelWidth, height: 128)
-        }
-    }
-
-    var collapsed: CGSize? {
-        switch self {
-        case .hairline: nil
-        case .capsule: CGSize(width: Theme.panelWidth, height: 44)
-        case .island: CGSize(width: Theme.panelWidth, height: 36)
-        }
-    }
-
-    var inset: CGFloat { collapsed == nil ? 0 : 24 }  // sides and bottom; the top edge stays put
+    var expanded: CGSize { CGSize(width: Theme.panelWidth, height: expandedHeight) }
+    var collapsed: CGSize? { collapsedHeight.map { CGSize(width: Theme.panelWidth, height: $0) } }
     var panelSize: CGSize { CGSize(width: expanded.width + 2 * inset, height: expanded.height + inset) }
 }
 
@@ -377,8 +362,10 @@ final class ClosureMenuItem: NSMenuItem {
 }
 
 
-/// A notification panel in its style (`NotificationStyles.swift` draws the three cards). Every symbol is `Text(Image(…))` and every
-/// hue goes through `signal`, so an always-dark Island tints right in light mode too.
+/// The app's style enum is the pop-up kit's shape (PopupStyles.swift).
+typealias PopupShape = AlertStyle
+
+/// A notification panel: the pop-up kit's view (PopupStyles.swift) with this panel's content.
 struct NotificationContent: View {
     let model: PanelModel
     let onOpen: () -> Void
@@ -390,231 +377,65 @@ struct NotificationContent: View {
     /// Review renders and Guide pictures: a Capsule or Island drawn open, without hover.
     var forceExpanded = false
 
-    @Environment(\.colorSchemeContrast) var contrast
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @Environment(\.self) var environment  // Island resolves its hues as dark
-    @State var hovering = false
-    @State var hoverGeneration = 0
-
     var body: some View {
-        Group {
-            switch model.style {
-            case .hairline: hairlineCard
-            case .capsule: capsuleCard
-            case .island: islandCard
-            }
+        PopupView(shape: model.style, content: content, width: Theme.panelWidth, pinned: model.pinned, forceExpanded: forceExpanded,
+                  onTap: model.note == nil && model.moreCount == nil ? onOpen : nil, onDismiss: onDismiss, onPin: onPin, onHover: onHover)
+    }
+
+    /// The event that asks the most of me (`Notify.lead`): the panel's title, symbol and level.
+    private var lead: (event: PREvent, reason: NeedReason?)? { Notify.lead(model.events, pr: model.pr) }
+    private var noun: String { model.pr.isIssue ? "issue" : "pull request" }
+
+    var content: PopupContent {
+        if let note = model.note {
+            return PopupContent(level: .needsYou, symbol: "bolt.fill", state: note.title, detail: note.text, detailLines: 3,
+                                actions: model.actions.enumerated().map { i, action in
+                                    PopupAction(title: action.title, symbol: action.symbol ?? "gearshape", prominent: i == 0,
+                                                run: { action.run(); onDismiss() })
+                                },
+                                behavior: .alwaysOpen)
         }
-        .frame(width: model.style.panelSize.width, height: model.style.panelSize.height, alignment: .top)
-        .onChange(of: hovering) { _, inside in onHover(inside) }
-    }
-
-    /// Capsule and Island: open while hovered or pinned; a note is always open, the "+N more" summary never.
-    var isOpen: Bool { model.moreCount == nil && (forceExpanded || hovering || model.pinned || model.note != nil) }
-    /// The pin is only on what can collapse.
-    var pinnable: Bool { model.style.collapsed != nil && model.note == nil && model.moreCount == nil }
-    var isPR: Bool { model.note == nil && model.moreCount == nil }
-
-    var latest: PREvent? { model.events.last }
-    /// The event that asks the most of me (`Notify.lead`): the panel's title, symbol and hue.
-    var lead: (event: PREvent, reason: NeedReason?)? { Notify.lead(model.events, pr: model.pr) }
-    var hue: Color {
-        model.moreCount != nil || model.note != nil ? Theme.needsYou : lead.map { $0.reason?.look.hue ?? $0.event.kind.hue } ?? Theme.neutral
-    }
-    /// `hue` and the filled button's text, resolved as dark on an Island (dynamic colours follow the window, not the view).
-    var signal: Color { model.style == .island ? dark(hue) : hue }
-    var ink: Color { model.style == .island ? dark(Theme.onSignal) : Theme.onSignal }
-    private func dark(_ color: Color) -> Color {
-        var env = environment
-        env.colorScheme = .dark
-        return Color(color.resolve(in: env))
-    }
-
-    var symbol: String {
-        model.note != nil ? "bolt.fill" : model.moreCount != nil ? "tray.full" : lead.map { $0.reason?.look.symbol ?? $0.event.kind.symbol } ?? "bell"
-    }
-    /// The reason ("Re-review needed"), not the event kind; an offer on an event that asks nothing keeps the kind's label.
-    var title: String {
-        if let note = model.note { return note.title }
-        if let more = model.moreCount { return "\(more) more need attention" }
-        return lead.map { $0.reason?.panelTitle ?? $0.event.kind.label } ?? "Update"
-    }
-    var kindLine: String { model.events.count > 1 ? "\(title) · \(model.events.count) updates" : title }
-    var repoLine: String { "\(model.pr.repo) #\(model.pr.number)" }
-    var eventLine: String? { latest.map { $0.summary.isEmpty ? $0.line : "\($0.actor): \($0.summary)" } }
-    var noun: String { model.pr.isIssue ? "issue" : "pull request" }
-    var openAnimation: Animation? { reduceMotion ? nil : .spring(duration: 0.3) }
-
-    /// Symbol and word in the hue: the state never rests on colour.
-    func kindLabel(_ text: String, size: CGFloat) -> some View {
-        HStack(spacing: 5) {
-            Text(Image(systemName: symbol)).accessibilityHidden(true)
-            Text(verbatim: text)
+        if let more = model.moreCount {
+            return PopupContent(level: .needsYou, symbol: "tray.full", state: "\(more) more need attention",
+                                detail: "Open the window to see them all.",
+                                primary: PopupAction(title: "Open Window", symbol: "arrow.up.right.square", prominent: true,
+                                                     help: "Open the PullPing window", run: onOpen),
+                                behavior: .neverOpens)
         }
-        .font(.system(size: size, weight: .semibold))
-        .foregroundStyle(signal)
-        .lineLimit(1)
-    }
-
-    func iconButton(_ name: String, label: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(Image(systemName: name)).font(.system(size: 11, weight: .semibold)).frame(width: 22, height: 22).contentShape(Rectangle())
+        // Run buttons need the room: the other buttons go icon-only (help and VoiceOver keep their words), the account goes.
+        let compact = !model.actions.isEmpty
+        let latest = model.events.last
+        var actions: [PopupAction] = []
+        let runs = model.actions.filter { $0.menu == nil }
+        for (index, action) in runs.prefix(2).enumerated() {
+            actions.append(PopupAction(title: action.title, symbol: "play.fill", prominent: index == 0, priority: 1,
+                                       help: "\(action.title): start the agent in a terminal", run: { action.run(); onDismiss() }))
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .help(help)
-        .accessibilityLabel(label)
-    }
-
-    var closeButton: some View { iconButton("xmark", label: "Dismiss", help: "Dismiss this notification", action: onDismiss) }
-
-    var pinButton: some View {
-        iconButton(model.pinned ? "pin.fill" : "pin", label: model.pinned ? "Collapse" : "Keep Open",
-                   help: model.pinned ? "Let it collapse when the pointer leaves" : "Keep this notification open", action: onPin)
-    }
-
-    /// Run buttons need the room: the other buttons go icon-only (help and VoiceOver keep their words), the account goes.
-    var compact: Bool { !model.actions.isEmpty && model.moreCount == nil }
-
-    func openButton(plain: Bool) -> some View {
-        Button(action: onOpen) {
-            Label { Text(model.moreCount == nil ? "Open" : "Open Window") } icon: { Text(Image(systemName: "arrow.up.right.square")) }
+        if runs.count > 2 {
+            actions.append(PopupAction(title: "+\(runs.count - 2)", help: "\(runs.count - 2) more in the pull request's menu"))
         }
-        .labelStyle(CompactLabelStyle(compact: compact))
-        .buttonStyle(SignalButtonStyle(signal: signal, ink: ink, prominent: !compact, plain: plain, padding: compact ? 7 : 10))
-        .help(model.moreCount == nil ? "Open the \(noun) in the browser" : "Open the PullPing window")
-    }
-
-    var account: some View {
-        HStack(spacing: 3) {
-            Text(Image(systemName: "person.crop.circle")).accessibilityHidden(true)
-            Text(verbatim: model.account ?? "")
+        if let more = model.actions.first(where: { $0.menu != nil }) {
+            // An AppKit menu at the mouse (a SwiftUI Menu doesn't open reliably in a panel that is never key).
+            actions.append(PopupAction(title: more.title, symbol: "chevron.down", display: .icon, padding: 4, run: {
+                if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true { onDismiss() }
+            }))
         }
-        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-    }
-
-    /// The button row: a note's buttons (the first filled), or Open, Run ×2 (+N), Handle with Agent's chevron, Snooze… and Mute.
-    /// `skipOpen`: the Capsule keeps Open in its top row, so it never moves when the pill opens.
-    @ViewBuilder func actionRow(plain: Bool, skipOpen: Bool = false, showAccount: Bool = true) -> some View {
-        HStack(spacing: 6) {
-            if model.note != nil {
-                ForEach(Array(model.actions.enumerated()), id: \.offset) { i, action in
-                    Button { action.run(); onDismiss() } label: {
-                        Label { Text(action.title) } icon: { Text(Image(systemName: action.symbol ?? "gearshape")) }
-                    }
-                    .buttonStyle(SignalButtonStyle(signal: signal, ink: ink, prominent: i == 0, plain: plain))  // one main action
-                }
-            } else {
-                if !skipOpen { openButton(plain: plain) }
-                if model.moreCount == nil {
-                    let buttons = model.actions.filter { $0.menu == nil }
-                    ForEach(Array(buttons.prefix(2).enumerated()), id: \.offset) { index, action in
-                        Button { action.run(); onDismiss() } label: {
-                            Label { Text(action.title).lineLimit(1) } icon: { Text(Image(systemName: "play.fill")) }
-                        }
-                        .buttonStyle(SignalButtonStyle(signal: signal, ink: ink, prominent: index == 0, plain: plain))
-                        .help("\(action.title): start the agent in a terminal")
-                        .layoutPriority(1)  // room first, so they truncate only when the row is really full
-                    }
-                    if buttons.count > 2 {
-                        Text(verbatim: "+\(buttons.count - 2)").font(.callout).foregroundStyle(.secondary).fixedSize()
-                            .help("More in the pull request's menu")
-                            .accessibilityLabel("\(buttons.count - 2) more in the pull request's menu")
-                    }
-                    if let more = model.actions.first(where: { $0.menu != nil }) {
-                        // An AppKit menu at the mouse (a SwiftUI Menu doesn't open reliably in a panel that is never key).
-                        Button { if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true { onDismiss() } } label: {
-                            Label { Text(more.title) } icon: { Text(Image(systemName: "chevron.down")) }
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(SignalButtonStyle(signal: signal, ink: ink, plain: plain, padding: 4))
-                        .help(more.title)
-                    }
-                    Button(action: onSnooze) { Label { Text("Snooze…") } icon: { Text(Image(systemName: "moon.zzz")) } }
-                        .labelStyle(CompactLabelStyle(compact: compact, icon: false))
-                        .buttonStyle(SignalButtonStyle(signal: signal, ink: ink, plain: plain, padding: compact ? 7 : 10))
-                        .help("Snooze this \(noun)")
-                    Button(action: onMute) {
-                        Label { Text(model.pr.isIssue ? "Mute Issue" : "Mute PR") } icon: { Text(Image(systemName: "bell.slash")) }
-                    }
-                    .labelStyle(CompactLabelStyle(compact: compact, icon: false))
-                    .buttonStyle(SignalButtonStyle(signal: signal, ink: ink, plain: plain, padding: compact ? 7 : 10))
-                    .help("Stop notifications and reminders for this \(noun)")
-                }
-            }
-            if showAccount && !compact && model.account != nil {
-                Spacer(minLength: 4)
-                account
-            }
-        }
-    }
-
-    /// Glass card with a neutral 1 pt edge (never the hue); opaque with a 2 pt edge under Increase Contrast (A11Y-12). The system
-    /// makes the material opaque under Reduce Transparency.
-    func surface<S: InsettableShape>(_ shape: S) -> some View {
-        ZStack {
-            if contrast == .increased { shape.fill(Color(nsColor: .windowBackgroundColor)) } else { shape.fill(.regularMaterial) }
-        }
-        .overlay(shape.strokeBorder(contrast == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.primary.opacity(0.15)),
-                                    lineWidth: contrast == .increased ? 2 : 1))
-    }
-}
-
-/// Icon only when `compact`; otherwise the title, with the icon when `icon`.
-private struct CompactLabelStyle: LabelStyle {
-    var compact: Bool
-    var icon = true
-
-    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
-        if compact {
-            Label(configuration).labelStyle(.iconOnly)
-        } else if icon {
-            Label(configuration)
-        } else {
-            Label(configuration).labelStyle(.titleOnly)
-        }
-    }
-}
-
-/// From MeetAlert: the app is never active and the panel never key, so system `.borderedProminent` buttons would draw in their
-/// grey inactive look and lose the hue. `prominent` fills with the hue (one per panel); the rest have a soft fill and no outline
-/// (an edge only under Increase Contrast). `plain` (Hairline): flat text buttons, a fill on hover.
-struct SignalButtonStyle: ButtonStyle {
-    var signal: Color
-    /// Text on the filled button (`Theme.onSignal`, resolved as dark on an Island).
-    var ink = Theme.onSignal
-    var prominent = false
-    var plain = false
-    /// Horizontal; icon-only buttons next to agent buttons go narrower.
-    var padding: CGFloat = 10
-
-    func makeBody(configuration: Configuration) -> some View {
-        SignalButtonBody(cfg: configuration, signal: signal, ink: ink, prominent: prominent, plain: plain, padding: padding)
-    }
-
-    private struct SignalButtonBody: View {
-        let cfg: Configuration
-        let signal: Color
-        let ink: Color
-        let prominent: Bool
-        let plain: Bool
-        let padding: CGFloat
-        @State private var hover = false
-        @Environment(\.colorSchemeContrast) private var contrast
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-            let rest: Double = plain ? 0 : 0.08
-            cfg.label
-                .font(.callout.weight(.semibold))
-                .padding(.horizontal, padding)
-                .padding(.vertical, 4)
-                .foregroundStyle(prominent ? AnyShapeStyle(ink) : AnyShapeStyle(.primary))
-                .background(shape.fill(prominent ? AnyShapeStyle(signal) : AnyShapeStyle(Color.primary.opacity(hover ? rest + 0.06 : rest))))
-                .overlay(shape.strokeBorder(contrast == .increased && !prominent ? Color.primary : .clear, lineWidth: 1.5))
-                .opacity(prominent && hover ? 0.92 : 1)  // never brighten the fill: the text would lose contrast
-                .scaleEffect(cfg.isPressed ? 0.97 : 1)
-                .contentShape(shape)
-                .onHover { hover = $0 }
-        }
+        actions.append(PopupAction(title: "Snooze…", symbol: "moon.zzz", display: compact ? .icon : .title, padding: compact ? 7 : 10,
+                                   help: "Snooze this \(noun)", run: onSnooze))
+        actions.append(PopupAction(title: model.pr.isIssue ? "Mute Issue" : "Mute PR", symbol: "bell.slash", display: compact ? .icon : .title,
+                                   padding: compact ? 7 : 10, help: "Stop notifications and reminders for this \(noun)", run: onMute))
+        let title = lead.map { $0.reason?.panelTitle ?? $0.event.kind.label } ?? "Update"
+        return PopupContent(
+            level: lead.map { $0.reason?.look.level ?? $0.event.kind.level } ?? .neutral,
+            symbol: lead.map { $0.reason?.look.symbol ?? $0.event.kind.symbol } ?? "bell",
+            state: title,
+            stateDetail: model.events.count > 1 ? "\(model.events.count) updates" : nil,
+            title: model.pr.title,
+            meta: "\(model.pr.repo) #\(model.pr.number)",
+            detail: latest.map { $0.summary.isEmpty ? $0.line : "\($0.actor): \($0.summary)" },
+            badge: compact ? nil : model.account.map { ($0, "person.crop.circle") },
+            primary: PopupAction(title: "Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
+                                 prominent: !compact, padding: compact ? 7 : 10, help: "Open the \(noun) in the browser", run: onOpen),
+            actions: actions)
     }
 }
