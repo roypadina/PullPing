@@ -257,7 +257,7 @@ extension ScreenshotRenderTests {
         // The Guide and What's New pages this change adds or updates, as the guide window shows them.
         var guide: [String] = []
         for (mode, dark) in modes {
-            for (list, ids) in [(GuideApp.tour, ["notifications", "pop-up-style"]), (GuideApp.news, ["pop-up-styles", "style-per-case"])] {
+            for (list, ids) in [(GuideApp.tour, ["notifications", "pop-up-style"]), (GuideApp.news, ["pop-up-styles", "digest", "style-per-case"])] {
                 let isNews = list.first?.list == .news
                 // As a user updating from 0.8.1 sees them: What's New badges, tour capsules for new and updated pages.
                 let labels = isNews ? list.map { GuidePageLabel(badge: GuideSchedule.badge($0, seen: "0.8.1").text) }

@@ -46,8 +46,8 @@ enum GuideApp {
                   picture: "Two notification panels: a review request and changes requested on your pull request.", art: .notifications),
         GuidePage(tour: "pop-up-style", introduced: "NEXT",
                   title: "Choose how notifications look",
-                  text: "Each kind of notification has its own style: a Hairline card for reviews and fixes, a Capsule or Island pill for the rest. Point at a pill to open it. Settings › Pop-ups changes each one, with Preview.",
-                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case.", art: .popupLadder),
+                  text: "Reviews and fixes get a Hairline card, the rest a Capsule or Island pill that opens when you point at it. Two or more at once share one Digest card. Change them in Settings › Pop-ups, with Preview.",
+                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and the Group bursts into a Digest switch.", art: .popupLadder),
         GuidePage(tour: "window", introduced: "0.8.0",
                   title: "Every list in one window",
                   text: "Open Window at the bottom of the panel shows Needs Me, My Pull Requests, Reviews, Issues, Watching and Closed, for all accounts and for each one. Activity lists everything PullPing saw and did.",
@@ -71,19 +71,24 @@ enum GuideApp {
                   picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar"),
         GuidePage(news: "pop-up-styles", introduced: "NEXT",
                   title: "New pop-up styles",
-                  text: "Notifications now come in three styles. Hairline is a full card, Capsule a one-line pill and Island a dark pill. Point at a Capsule or Island to open it, or click its pin to keep it open.",
+                  text: "Notifications now come in three styles: Hairline is a full card, Capsule a one-line pill and Island a dark pill. Point at a pill to open it, or pin it open. Two or more at once share one Digest card, newest first.",
                   picture: "A review request as a Hairline card, a mention as a Capsule and a new comment as an Island.", art: .popupStyles,
                   guide: "pop-up-style"),
+        GuidePage(news: "digest", introduced: "NEXT",
+                  title: "Bursts arrive as one Digest",
+                  text: "When two or more notifications arrive together, one card lists them, newest first, each with its own button. More than five wait in the window. Turn it off in Settings › Pop-ups › Group bursts into a Digest.",
+                  picture: "A Digest of six pull request updates: five rows, each with an Open or Run button, and \"+1 more in the window\" beside Open PullPing.",
+                  art: .popupDigest, guide: "pop-up-style"),
         GuidePage(news: "style-per-case", introduced: "NEXT",
                   title: "A style for each case",
-                  text: "Reviews and fixes open as a Hairline card, mentions and ready-to-merge as a Capsule, quieter ones as an Island. Change each case in Settings › Pop-ups, with Preview and Restore Defaults.",
-                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case.", art: .popupLadder,
+                  text: "Reviews and fixes open as a Hairline card, mentions and ready-to-merge as a Capsule, quieter ones as an Island. Bursts group into a Digest. Change it all in Settings › Pop-ups, with Preview and Restore Defaults.",
+                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and the Group bursts into a Digest switch.", art: .popupLadder,
                   guide: "pop-up-style"),
     ]
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupStyles, popupLadder }
+enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupStyles, popupLadder, popupDigest }
 
 /// One page's picture: PullPing's own rows and notification panels with made-up pull requests, or a drawn copy of a
 /// menu, the sidebar or a form with the app's real labels. Never the user's accounts or pull requests, inert, fits 512 × 250.
@@ -101,6 +106,7 @@ struct GuidePicture: View {
         case .agents: agents
         case .popupStyles: popupStyles
         case .popupLadder: popupLadder
+        case .popupDigest: popup(.review, .digest, scale: 0.72, rows: 6)
         }
     }
 
@@ -360,10 +366,11 @@ struct GuidePicture: View {
     }
 
     /// A real panel of `c` in `style`, as it first appears (Capsule and Island collapsed), without its transparent inset.
-    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat) -> some View {
-        let model = PanelModel.sample(c)
+    /// The Digest: a burst of `rows` items.
+    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat, rows: Int = 2) -> some View {
+        let model = style == .digest ? PanelModel.sampleDigest(rows) : PanelModel.sample(c)
         model.style = style
-        let height = style.collapsed?.height ?? style.expanded.height
+        let height = style == .digest ? model.visualHeight : style.collapsed?.height ?? style.expanded.height
         return NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
             .frame(width: Theme.panelWidth, height: height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
@@ -402,14 +409,14 @@ struct GuidePicture: View {
             .padding(.top, 22)  // level with the form's first row
             Form {
                 Section { PopupStyleRows(styles: .constant([:])) }
-                Section { HStack { Spacer(); Button("Restore Defaults") {}.disabled(true) } }
+                Section { DigestToggle(on: .constant(true)) }
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
             .scrollContentBackground(.hidden)
-            .frame(width: 560, height: 420)
+            .frame(width: 560, height: 450)
             .scaleEffect(0.54, anchor: .topLeading)
-            .frame(width: 560 * 0.54, height: 420 * 0.54, alignment: .topLeading)
+            .frame(width: 560 * 0.54, height: 450 * 0.54, alignment: .topLeading)
         }
     }
 
