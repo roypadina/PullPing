@@ -5,7 +5,7 @@ import SwiftUI
 // A new theme is one more `static let` below, added to `all`; the shapes (PopupStyles.swift) read only these tokens.
 
 /// How much a pop-up asks of the user; the theme gives each level its hue. Always shown with a symbol and a word too.
-enum PopupLevel: CaseIterable, Sendable { case needsYou, good, bad, merged, neutral }
+enum PopupLevel: CaseIterable, Sendable { case needsYou, good, bad, merged, neutral, info }
 
 /// Every colour, font, radius and stroke a pop-up shape draws with. Colours are dynamic (light/dark, and Increase Contrast where
 /// a theme gives it); the Island resolves them as dark.
@@ -36,6 +36,8 @@ struct PopupTheme: Identifiable {
     var bad: Color
     var merged: Color
     var neutral: Color
+    /// News that asks nothing of its own (a Digest's header and its Open button).
+    var info: Color
 
     // Buttons: a soft fill of `ink` at these opacities (no outline; an edge only under Increase Contrast).
     var buttonFill: Double
@@ -64,6 +66,7 @@ struct PopupTheme: Identifiable {
         case .bad: bad
         case .merged: merged
         case .neutral: neutral
+        case .info: info
         }
     }
 
@@ -80,6 +83,7 @@ struct PopupTheme: Identifiable {
         bad: dyn(light: rgb(0xA40E26), dark: rgb(0xFF6B61)),       // red
         merged: dyn(light: rgb(0x6639BA), dark: rgb(0xB48CFA)),    // purple
         neutral: Color.primary.opacity(0.65),
+        info: dyn(light: rgb(0x006A85), dark: rgb(0x3DE1FF)),     // teal
         buttonFill: 0.08, buttonHoverFill: 0.14,
         stateFont: .system(size: 12, weight: .semibold), titleFont: .system(size: 14, weight: .semibold),
         rowTitleFont: .system(size: 13, weight: .semibold), metaFont: .system(size: 12), smallFont: .system(size: 11),

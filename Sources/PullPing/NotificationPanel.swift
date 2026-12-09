@@ -28,9 +28,12 @@ struct PanelAction {
     var style = AlertStyle.hairline
     /// A Capsule or Island kept open: the pin, or an automation offer to answer.
     var pinned = false
+    /// A Digest's items, newest first (each a pull request's model, as its own panel would have it).
+    var rows: [PanelModel] = []
 
     /// Height the stack reserves: a compact style's row unless it stays open (pinned, a note); the summary never opens.
     var visualHeight: CGFloat {
+        if style == .digest { return style.height(rows: rows.count) }
         guard let collapsed = style.collapsed else { return style.expanded.height }
         return moreCount == nil && (pinned || note != nil) ? style.expanded.height : collapsed.height
     }
@@ -82,13 +85,31 @@ final class NotificationPanels {
     private static let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
     /// Settings › Pop-ups' Preview panel.
     static let previewID = "preview"
+    static let digestID = "digest"
+
+    /// Where a new pull request's notification goes: with grouping on, a second one on screen folds them all into a Digest,
+    /// and later ones join it. Notes, the preview and the summary never count or fold.
+    enum Placement: Equatable { case own, newDigest, intoDigest }
+    static func placement(itemPanels: Int, digestShowing: Bool, grouping: Bool) -> Placement {
+        guard grouping else { return .own }
+        return digestShowing ? .intoDigest : itemPanels > 0 ? .newDigest : .own
+    }
+
+    /// A panel about one pull request: not a note, the preview, the "+N more" summary or the Digest.
+    static func isItemPanel(_ prID: String?, note: Bool) -> Bool { prID != nil && prID != previewID && prID != digestID && !note }
+
+    private var digestIndex: Int? { active.firstIndex { $0.prID == Self.digestID } }
+
+    /// The model showing `prID`: its own panel or a Digest row.
+    private func model(showing prID: String) -> PanelModel? {
+        active.first { $0.prID == prID }?.model ?? digestIndex.flatMap { active[$0].model.rows.first { $0.pr.id == prID } }
+    }
     private(set) var lastPreviewCase = PopupCase.review
     var isPreviewShowing: Bool { active.contains { $0.prID == Self.previewID } }
 
     /// `actions`: Run and Handle with Agent buttons, offers first.
     func show(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, autoHide: Int, actions: [PanelAction] = []) {
-        if let index = active.firstIndex(where: { $0.prID == pr.id }) {
-            let model = active[index].model
+        if let model = model(showing: pr.id) {
             model.pr = pr
             // A new reminder replaces the old one: "still waiting" once, not a line per interval.
             if events.contains(where: { $0.kind == .reviewReminder }) { model.events.removeAll { $0.kind == .reviewReminder } }
@@ -101,15 +122,45 @@ final class NotificationPanels {
             }
             model.actions = model.actions.filter { !handlerIDs.contains($0.id) } + model.actions.filter { handlerIDs.contains($0.id) }
             model.alert = model.alert || alert
-            if !model.pinned, model.actions.contains(where: { !Self.handlerIDs.contains($0.id) }) {  // an offer to answer opens it
-                model.pinned = true
-                reflow()
+            if let d = digestIndex, let row = active[d].model.rows.firstIndex(where: { $0 === model }) {
+                let digest = active[d].model
+                digest.rows.insert(digest.rows.remove(at: row), at: 0)  // newest first
+                digest.alert = digest.alert || alert
+                scheduleHide(d, seconds: autoHide)
+            } else if let index = active.firstIndex(where: { $0.prID == pr.id }) {
+                if !model.pinned, model.actions.contains(where: { !Self.handlerIDs.contains($0.id) }) {  // an offer to answer opens it
+                    model.pinned = true
+                    reflow()
+                }
+                scheduleHide(index, seconds: autoHide)
             }
-            scheduleHide(index, seconds: autoHide)
             announce(model)
             return
         }
         if overflow.contains(pr.id) { return }
+        let model = PanelModel(pr: pr, events: events, alert: alert, account: account, actions: actions)
+        let items = active.filter { Self.isItemPanel($0.prID, note: $0.model.note != nil) }
+        switch Self.placement(itemPanels: items.count, digestShowing: digestIndex != nil, grouping: store?.settings.groupBursts ?? true) {
+        case .intoDigest:
+            let d = digestIndex!
+            active[d].model.rows.insert(model, at: 0)
+            active[d].model.alert = active[d].model.alert || alert
+            reflow()
+            scheduleHide(d, seconds: autoHide)
+            announce(model)
+            return
+        case .newDigest:
+            // A single notification keeps its own style; the second folds every pull request panel into one Digest.
+            let digest = PanelModel(pr: TrackedPR(id: Self.digestID, accountID: pr.accountID, firstTrackedAt: Date()), events: [],
+                                    alert: alert || items.contains { $0.model.alert }, account: nil)
+            digest.rows = [model] + items.reversed().map(\.model)
+            for item in items { if let i = active.firstIndex(where: { $0.panel === item.panel }) { remove(at: i, reflow: false) } }
+            add(prID: Self.digestID, digest, autoHide: autoHide, style: .digest)
+            reflow()
+            return
+        case .own:
+            break
+        }
         if active.count >= Self.maxSlots, isPreviewShowing { dismiss(prID: Self.previewID) }  // a preview never takes a real slot
         if active.count >= Self.maxSlots {
             overflow.insert(pr.id)
@@ -122,7 +173,7 @@ final class NotificationPanels {
             }
             return
         }
-        add(prID: pr.id, PanelModel(pr: pr, events: events, alert: alert, account: account, actions: actions), autoHide: autoHide)
+        add(prID: pr.id, model, autoHide: autoHide)
     }
 
     /// An alert that is not about a pull request, with its buttons (e.g. "a CLI change made this automation automatic"); a
@@ -144,17 +195,30 @@ final class NotificationPanels {
         add(prID: Self.previewID, PanelModel.sample(c), autoHide: 0, style: style)
     }
 
+    /// Settings › Pop-ups: a made-up Digest, like `showPreview`.
+    func showDigestPreview() {
+        dismiss(prID: Self.previewID)
+        add(prID: Self.previewID, PanelModel.sampleDigest(), autoHide: 0, style: .digest)
+    }
+
     /// Handle with Agent's buttons on an open panel, swapped in place (a found session arrived); no panel, nothing.
     func replaceHandlerActions(prID: String, _ actions: [PanelAction]) {
         // Only on a panel whose events show the handler (its kinds), as `Store.show` decides.
-        guard let model = active.first(where: { $0.prID == prID })?.model, store?.handler.handlerEvent(in: model.events) != nil else { return }
+        guard let model = model(showing: prID), store?.handler.handlerEvent(in: model.events) != nil else { return }
         let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
         model.actions = model.actions.filter { !handlerIDs.contains($0.id) } + actions
     }
 
     func dismiss(prID: String) {
         overflow.remove(prID)
-        if let index = active.firstIndex(where: { $0.prID == prID }) { remove(at: index) }
+        if let index = active.firstIndex(where: { $0.prID == prID }) {
+            remove(at: index)
+        } else if let d = digestIndex, let row = active[d].model.rows.firstIndex(where: { $0.pr.id == prID }) {
+            // shortcut: a Digest down to one row stays a Digest (no shape change under the pointer) until it hides or is closed.
+            let digest = active[d].model
+            digest.rows.remove(at: row)
+            if digest.rows.isEmpty { remove(at: d) } else { digest.alert = digest.rows.contains { $0.alert }; reflow() }
+        }
     }
 
     func dismissAll() {
@@ -168,10 +232,11 @@ final class NotificationPanels {
     func dropStaleReviews(_ prs: [String: TrackedPR]) {
         let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
         let reviewKinds: Set<EventKind> = [.reviewRequested, .reviewReminder, .newCommits, .reviewDismissed, .readyForReview]
-        for entry in active.reversed() {
+        let digestRows = digestIndex.map { active[$0].model.rows.map { (prID: Optional($0.pr.id), model: $0) } } ?? []
+        for entry in (active.map { (prID: $0.prID, model: $0.model) } + digestRows).reversed() {
             // Review asks only; a draft keeps its panel (it never waits on me, so the check would close it unread), and so does
             // one with an automation offer (its Run button would go before it can be used).
-            guard let prID = entry.prID, prID != Self.previewID, entry.model.note == nil, prs[prID]?.isDraft != true,
+            guard let prID = entry.prID, Self.isItemPanel(prID, note: entry.model.note != nil), prs[prID]?.isDraft != true,
                   entry.model.actions.allSatisfy({ handlerIDs.contains($0.id) }),
                   entry.model.events.contains(where: { reviewKinds.contains($0.kind) }) else { continue }
             let left = prs[prID].map { Notify.stillAsking(entry.model.events, pr: $0) } ?? []
@@ -218,7 +283,7 @@ final class NotificationPanels {
             model: model,
             onOpen: { [weak self] in
                 guard let store = self?.store, !preview else { return close() }
-                if let prID { store.open(prID) } else { close(); MainWindow.shared.show() }
+                if let prID, prID != Self.digestID { store.open(prID) } else { close(); MainWindow.shared.show() }
             },
             onSnooze: { [weak self] in
                 guard let prID, !preview else { return close() }
@@ -226,6 +291,8 @@ final class NotificationPanels {
             },
             onMute: { [weak self] in if preview { close() } else if let prID { self?.store?.setMuted([prID], true) } },
             onDismiss: close,
+            openPR: { [weak self] id in if preview { close() } else { self?.store?.open(id) } },
+            dismissPR: { [weak self] id in if preview { close() } else { self?.dismiss(prID: id) } },
             onHover: { [weak self, weak panel] hovering in
                 guard let self, let index = self.active.firstIndex(where: { $0.panel === panel }) else { return }
                 if hovering {
@@ -295,6 +362,7 @@ final class NotificationPanels {
 
     /// The panel is never key and the app never active, so VoiceOver gets an announcement (A11Y-6), ≤ 1 per 0.5 s.
     private func announce(_ model: PanelModel) {
+        let model = model.rows.first ?? model  // a Digest: its newest row
         let text = model.note.map { "\($0.title). \($0.text)" } ?? model.moreCount.map { "\($0) more need attention" }
             ?? "\(model.events.last.map { Notify.reason($0, pr: model.pr)?.panelTitle ?? $0.kind.label } ?? "Update"): \(model.pr.repo) number \(model.pr.number), \(model.pr.title)"
         let at = max(Date(), nextAnnouncement)
@@ -372,6 +440,9 @@ struct NotificationContent: View {
     let onSnooze: () -> Void
     let onMute: () -> Void
     let onDismiss: () -> Void
+    /// A Digest row: open its pull request, or drop the row (after a Run).
+    var openPR: (String) -> Void = { _ in }
+    var dismissPR: (String) -> Void = { _ in }
     let onHover: (Bool) -> Void
     var onPin: () -> Void = {}
     /// Review renders and Guide pictures: a Capsule or Island drawn open, without hover.
@@ -379,14 +450,38 @@ struct NotificationContent: View {
 
     var body: some View {
         PopupView(shape: model.style, content: content, width: Theme.panelWidth, pinned: model.pinned, forceExpanded: forceExpanded,
-                  onTap: model.note == nil && model.moreCount == nil ? onOpen : nil, onDismiss: onDismiss, onPin: onPin, onHover: onHover)
+                  onTap: model.note == nil && model.moreCount == nil && model.rows.isEmpty ? onOpen : nil, onDismiss: onDismiss, onPin: onPin, onHover: onHover)
     }
 
     /// The event that asks the most of me (`Notify.lead`): the panel's title, symbol and level.
     private var lead: (event: PREvent, reason: NeedReason?)? { Notify.lead(model.events, pr: model.pr) }
+    /// "now", "4 min", "2 h", "3 d".
+    // shortcut: set when the row is built, it doesn't tick; use a TimelineView if Digests stay up for long.
+    static func ago(_ date: Date, now: Date = Date()) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        return minutes < 1 ? "now" : minutes < 60 ? "\(minutes) min" : minutes < 1440 ? "\(minutes / 60) h" : "\(minutes / 1440) d"
+    }
+
     private var noun: String { model.pr.isIssue ? "issue" : "pull request" }
 
     var content: PopupContent {
+        if !model.rows.isEmpty {
+            let more = model.rows.count - PopupShape.digestRows
+            return PopupContent(
+                level: .info, symbol: "tray",
+                state: "\(model.rows.count) \(model.rows.contains { $0.pr.isIssue } ? "updates" : "pull request updates")",
+                stateDetail: "newest first",
+                detail: more > 0 ? "+\(more) more in the window" : nil,
+                primary: PopupAction(title: "Open PullPing", symbol: "arrow.up.right.square", prominent: true,
+                                     help: "Open the PullPing window", run: onOpen),
+                behavior: .alwaysOpen,
+                rows: model.rows.map { row in
+                    var line = NotificationContent(model: row, onOpen: { openPR(row.pr.id) }, onSnooze: {}, onMute: {},
+                                                   onDismiss: { dismissPR(row.pr.id) }, onHover: { _ in }).content
+                    line.meta = [line.meta, row.events.last.map { Self.ago($0.at) }].compactMap { $0 }.joined(separator: " · ")
+                    return line
+                })
+        }
         if let note = model.note {
             return PopupContent(level: .needsYou, symbol: "bolt.fill", state: note.title, detail: note.text, detailLines: 3,
                                 actions: model.actions.enumerated().map { i, action in

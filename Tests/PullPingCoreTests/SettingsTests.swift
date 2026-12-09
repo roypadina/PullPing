@@ -46,6 +46,7 @@ final class SettingsTests: XCTestCase {
         settings.singleKeyShortcuts = false
         settings.menuBarDot = false
         settings.alertStyles[.more] = .capsule
+        settings.groupBursts = false
         XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)), settings)
     }
 
@@ -61,10 +62,12 @@ final class SettingsTests: XCTestCase {
     /// Unknown cases and styles drop to the default; a wrong type never throws (that would reset every setting).
     func testAlertStylesLenientDecode() throws {
         func decode(_ json: String) throws -> AppSettings { try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8)) }
-        let s = try decode(#"{"alertStyles":{"review":"island","fix":"classic","bogus":"capsule"}}"#)
+        let s = try decode(#"{"alertStyles":{"review":"island","fix":"classic","bogus":"capsule","ready":"digest"}}"#)
         XCTAssertEqual(s.alertStyle(for: .review), .island)
         XCTAssertEqual(s.alertStyle(for: .fix), .hairline)
+        XCTAssertEqual(s.alertStyle(for: .ready), .capsule, "Digest is never a per-case style")
         XCTAssertEqual(s.alertStyles.count, 1)
+        XCTAssertTrue(s.groupBursts, "saved before Digest: grouping starts on")
         for json in [#"{"alertStyles":"island","pollIntervalMinutes":10}"#, #"{"alertStyles":{"review":3},"pollIntervalMinutes":10}"#] {
             let t = try decode(json)
             XCTAssertEqual(t.alertStyle(for: .review), .hairline, json)

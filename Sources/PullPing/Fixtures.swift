@@ -248,6 +248,27 @@ enum Fixtures {
 }
 
 extension PanelModel {
+    /// A made-up burst for the Digest's Preview, the Guide's pictures and the review renders: `count` items (≤ 6), newest first.
+    static func sampleDigest(_ count: Int = 6, now: Date = Date()) -> PanelModel {
+        let items: [(PopupCase, String, Int, String, Double)] = [
+            (.review, "acme/api", 214, "Add rate limits to the export endpoint", 0),
+            (.fix, "acme/web", 88, "Cache the avatar images", 1),
+            (.direct, "acme/cli", 131, "Retry uploads on timeout", 4),
+            (.ready, "acme/docs", 57, "Explain the new rate limits", 9),
+            (.update, "acme/web", 92, "Lock the session on sleep", 15),
+            (.comments, "acme/api", 40, "Log slow queries", 22)]
+        let digest = PanelModel(pr: TrackedPR(id: NotificationPanels.digestID, accountID: Fixtures.personal.id, firstTrackedAt: now),
+                                events: [], alert: true, account: nil)
+        digest.style = .digest
+        digest.rows = items.prefix(count).map { c, repo, number, title, minutes in
+            let row = sample(c)
+            (row.pr.repo, row.pr.number, row.pr.title) = (repo, number, title)
+            row.events = row.events.map { var event = $0; event.at = now.addingTimeInterval(-minutes * 60); return event }
+            return row
+        }
+        return digest
+    }
+
     /// A made-up notification of each case for Settings › Pop-ups' Preview, the Guide's pictures and the review renders. Fixed,
     /// public-clean data; never saved, its buttons do nothing.
     static func sample(_ c: PopupCase) -> PanelModel {

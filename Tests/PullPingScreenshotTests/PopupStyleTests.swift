@@ -29,6 +29,38 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertEqual(card.visualHeight, 120)
     }
 
+    /// Bursts: one item keeps its own style, a second folds them into a Digest, later ones join it; grouping off stacks.
+    func test_digestPlacement() {
+        typealias P = NotificationPanels
+        XCTAssertEqual(P.placement(itemPanels: 0, digestShowing: false, grouping: true), .own)
+        XCTAssertEqual(P.placement(itemPanels: 1, digestShowing: false, grouping: true), .newDigest)
+        XCTAssertEqual(P.placement(itemPanels: 3, digestShowing: false, grouping: true), .newDigest)
+        XCTAssertEqual(P.placement(itemPanels: 0, digestShowing: true, grouping: true), .intoDigest)
+        XCTAssertEqual(P.placement(itemPanels: 1, digestShowing: false, grouping: false), .own)
+        XCTAssertEqual(P.placement(itemPanels: 0, digestShowing: true, grouping: false), .own)
+        XCTAssertTrue(P.isItemPanel("PR_1", note: false))
+        for (id, note) in [(nil, false), (P.previewID, false), (P.digestID, false), ("note:x", true)] as [(String?, Bool)] {
+            XCTAssertFalse(P.isItemPanel(id, note: note), id ?? "summary")
+        }
+    }
+
+    /// The Digest grows a row at a time up to five; more go to the footer, which the app words.
+    func test_digestContent() {
+        XCTAssertEqual(PanelModel.sampleDigest(2).visualHeight, 36 + 2 * 50 + 44)
+        XCTAssertEqual(PanelModel.sampleDigest(6).visualHeight, AlertStyle.digest.expandedHeight, "capped at five rows")
+        func content(_ model: PanelModel) -> PopupContent {
+            NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in }).content
+        }
+        let six = content(PanelModel.sampleDigest(6))
+        XCTAssertEqual(six.rows.count, 6)
+        XCTAssertEqual(six.detail, "+1 more in the window")
+        XCTAssertEqual(six.state, "6 pull request updates")
+        XCTAssertEqual(six.rows.first?.meta, "acme/api #214 · now")
+        XCTAssertEqual(six.rows[2].meta, "acme/cli #131 · 4 min")
+        XCTAssertNil(content(PanelModel.sampleDigest(5)).detail)
+        XCTAssertEqual(NotificationContent.ago(Date(timeIntervalSince1970: 0), now: Date(timeIntervalSince1970: 3 * 3600)), "3 h")
+    }
+
     /// Every sample really is its case, so Preview and the pictures show what they say.
     func test_samplesMatchTheirCase() {
         for c in PopupCase.allCases where c != .note && c != .more {
@@ -145,11 +177,11 @@ extension ScreenshotRenderTests {
                 stack.append(name)
             }
         }
-        sections.append(("Stack", "Review (Hairline), mention (Capsule), comment (Island) and the \"3 more\" summary (Island) in slot 4. -hover: the Capsule opened by the pointer, over the panels below.", stack))
+        sections.append(("Stack (grouping off)", "With Group bursts off: review (Hairline), mention (Capsule), comment (Island) and the \"3 more\" summary (Island) in slot 4. -hover: the Capsule opened by the pointer, over the panels below.", stack))
 
         // Every theme × style × case, collapsed (c) and open (x): a new theme or shape is rendered here without edits.
         for theme in PopupTheme.all {
-        for style in AlertStyle.allCases {
+        for style in AlertStyle.perCase {
             var images: [String] = []
             for c in PopupCase.allCases {
                 let states: [(String, Bool)] = style == .hairline || c == .note ? [("x", true)] : c == .more ? [("c", false)] : [("c", false), ("x", true)]
@@ -182,13 +214,27 @@ extension ScreenshotRenderTests {
 
         }
 
+        // The Digest: 2 rows, 5 rows, and 6 (five shown, "+1 more" in the footer).
+        var digests: [String] = []
+        for theme in PopupTheme.all {
+            for count in [2, 5, 6] {
+                for (mode, dark) in modes {
+                    let name = "\(theme.id)-digest-\(count)-\(mode)"
+                    try shot(name, PanelModel.sampleDigest(count), open: true, dark: dark, theme: theme)
+                    digests.append(name)
+                }
+            }
+        }
+        sections.insert(("Digest", "The default when two or more notifications are on screen together (Settings › Pop-ups › Group bursts into a Digest). Newest first; each row has its own button; the footer holds the one filled button.", digests), at: 0)
+
         // Click-through guard: a collapsed compact panel's frame is transparent where only the open card would draw.
-        for style in [AlertStyle.capsule, .island] {
-            let model = styled(.comments, style)
+        for style in [AlertStyle.capsule, .island, .digest] {
+            let model = style == .digest ? PanelModel.sampleDigest(2) : styled(.comments, style)
             let size = style.panelSize
             let bitmap = try render(content(model, open: false), size: NSSize(width: size.width, height: size.height), dark: false,
                                     transparent: true, to: file("alpha-\(style.rawValue)"))
-            XCTAssertEqual(bitmap.colorAt(x: Int(size.width), y: 100 * 2)?.alphaComponent, 0, "\(style) collapsed: empty below the row")
+            let below = style == .digest ? Int(model.visualHeight) + 40 : 100  // the Digest: past its last row
+            XCTAssertEqual(bitmap.colorAt(x: Int(size.width), y: below * 2)?.alphaComponent, 0, "\(style) collapsed: empty below the row")
             XCTAssertGreaterThan(bitmap.colorAt(x: Int(size.width), y: 10 * 2)?.alphaComponent ?? 0, 0.9, "\(style) collapsed: the row is opaque")
             try? FileManager.default.removeItem(at: file("alpha-\(style.rawValue)"))
         }

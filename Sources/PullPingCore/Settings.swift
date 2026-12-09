@@ -9,7 +9,14 @@ public enum InboxLayout: String, Codable, Sendable, CaseIterable { case unified,
 public enum BadgeMode: String, Codable, Sendable, CaseIterable { case needsMe, allUnread, off }
 
 /// How a notification panel looks (Settings › Pop-ups), one per `PopupCase`. Shared vocabulary with MeetAlert.
-public enum AlertStyle: String, Codable, Sendable, CaseIterable { case hairline, capsule, island }
+public enum AlertStyle: String, Codable, Sendable, CaseIterable {
+    case hairline, capsule, island
+    /// Two or more notifications at once, as one card (`AppSettings.groupBursts`); never a per-case choice.
+    case digest
+
+    /// The styles a case can take (Settings › Pop-ups).
+    public static let perCase: [AlertStyle] = [.hairline, .capsule, .island]
+}
 
 /// Which kind of notification a panel is, for its style. Precedence: `more` > `note` > the lead reason's case > `update`.
 public enum PopupCase: String, Codable, Sendable, CaseIterable, CodingKeyRepresentable {
@@ -104,6 +111,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var singleKeyShortcuts = true
     /// Settings › Pop-ups: the user's choices only; a missing case uses its default (`alertStyle(for:)`).
     public var alertStyles: [PopupCase: AlertStyle] = [:]
+    /// Settings › Pop-ups › Group bursts into a Digest: two or more notifications on screen show as one Digest card.
+    public var groupBursts = true
 
     public init() {}
 
@@ -143,8 +152,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
         // shortcut: one non-string value drops the whole map (all defaults); per-entry decode if it ever matters.
         let raw = (try? c.decodeIfPresent([String: String].self, forKey: .alertStyles)) ?? nil
         alertStyles = Dictionary(uniqueKeysWithValues: (raw ?? [:]).compactMap { key, value in
-            PopupCase(rawValue: key).flatMap { c in AlertStyle(rawValue: value).map { (c, $0) } }
+            PopupCase(rawValue: key).flatMap { c in AlertStyle(rawValue: value).flatMap { AlertStyle.perCase.contains($0) ? (c, $0) : nil } }
         })
+        groupBursts = try value(.groupBursts, groupBursts)
         // Saved before issue tracking (no trackIssues key): the newer `assigned` reason starts on, like the rest.
         if !c.contains(.trackIssues) { badgeReasons.insert(.assigned) }
         // Saved before issues in my repositories: the new `toTriage` reason starts counted.

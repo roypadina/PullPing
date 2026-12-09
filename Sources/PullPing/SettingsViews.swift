@@ -233,7 +233,7 @@ struct AddAccountSheet: View {
 struct PopupStyleTab: View {
     @Bindable var store: Store
     static let label = "Pop-ups"  // the tab, and the Guide's "Settings › Pop-ups"
-    static let height: CGFloat = 520
+    static let height: CGFloat = 660
 
     var body: some View {
         Form {
@@ -247,10 +247,18 @@ struct PopupStyleTab: View {
                 Text("Hairline is a full card. Capsule is a one-line pill and Island a dark pill: both open when you point at them, and the pin keeps one open. Notifications with a Run button and PullPing's own messages open fully. A change applies to the next notification.").formFooter()
             }
             Section {
+                DigestToggle(on: $store.settings.groupBursts) { NotificationPanels.shared.showDigestPreview() }
+            } footer: {
+                Text("Two or more notifications at once show as one card, newest first, each with its own button. Off: they stack, up to three, then a \"N more\" summary.").formFooter()
+            }
+            Section {
                 HStack {
                     Spacer()
-                    Button("Restore Defaults") { store.settings.alertStyles = [:] }
-                        .disabled(PopupCase.allCases.allSatisfy { store.settings.alertStyle(for: $0) == $0.defaultStyle })
+                    Button("Restore Defaults") {
+                        store.settings.alertStyles = [:]
+                        store.settings.groupBursts = true
+                    }
+                    .disabled(store.settings.groupBursts && PopupCase.allCases.allSatisfy { store.settings.alertStyle(for: $0) == $0.defaultStyle })
                 }
             }
         }
@@ -273,13 +281,29 @@ struct PopupStyleRows: View {
             LabeledContent(c.label) {
                 HStack(spacing: 8) {
                     Picker(c.label, selection: Binding(get: { styles[c] ?? c.defaultStyle }, set: { styles[c] = $0 })) {
-                        ForEach(AlertStyle.allCases, id: \.self) { Text($0.name).tag($0) }
+                        ForEach(AlertStyle.perCase, id: \.self) { Text($0.name).tag($0) }
                     }
                     .labelsHidden()
                     .fixedSize()
                     Button("Preview") { preview?(c) }
                         .help("Show an example \(c.label.lowercased()) notification in this style")
                 }
+            }
+        }
+    }
+}
+
+/// Settings › Pop-ups › Group bursts into a Digest, with its Preview. Also in the Guide's picture.
+struct DigestToggle: View {
+    @Binding var on: Bool
+    var preview: (() -> Void)?
+
+    var body: some View {
+        LabeledContent("Group bursts into a Digest") {
+            HStack(spacing: 8) {
+                Toggle("Group bursts into a Digest", isOn: $on).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                Button("Preview") { preview?() }
+                    .help("Show an example Digest")
             }
         }
     }
@@ -307,6 +331,7 @@ extension AlertStyle {
         case .hairline: "Hairline"
         case .capsule: "Capsule"
         case .island: "Island"
+        case .digest: "Digest"
         }
     }
 }
