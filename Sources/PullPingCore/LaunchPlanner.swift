@@ -57,9 +57,12 @@ public enum GhostexSessions {
         return ref
     }
 
-    /// `focus … --if-running --json`: `{"focused": true, …}` when it focused a running session (`notRunning` is `false`).
+    /// `focus … --if-running --json` found the session running: `{"focused": true, …}`, or (newer Ghostex, seen on 12.14: session in
+    /// another window) `{"ok": true, "toastShown": true, "session": {…}, …}` — a switch toast instead of a focus. Not
+    /// running is `{"focused": false, "reason": "notRunning"}` with no `session`.
     public static func focused(_ json: Data) -> Bool {
-        ((try? JSONSerialization.jsonObject(with: json)) as? [String: Any])?["focused"] as? Bool == true
+        let raw = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any]
+        return raw?["focused"] as? Bool == true || (raw?["ok"] as? Bool == true && raw?["session"] is [String: Any])
     }
 
     /// `sessions --json` (`{ok, sessions: [{agentSessionId, …}]}`) lists a session of this agent session. Looks, never focuses.

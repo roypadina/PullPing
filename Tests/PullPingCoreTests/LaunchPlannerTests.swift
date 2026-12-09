@@ -206,6 +206,7 @@ final class LaunchPlannerTests: XCTestCase {
         // `focus --if-running --json`: the miss case checked on a Mac with Ghostex 11.5 (2026-11-13); the hit is `focused: true`.
         XCTAssertFalse(GhostexSessions.focused(Data(#"{"focused": false, "ok": true, "reason": "notRunning"}"#.utf8)))
         XCTAssertTrue(GhostexSessions.focused(Data(#"{"focused": true, "ok": true}"#.utf8)))
+        XCTAssertTrue(GhostexSessions.focused(Data(#"{"ok": true, "shown": false, "toastShown": true, "reason": "switchRequestToast", "session": {"globalRef": "S1:P1:G1"}}"#.utf8)))
         XCTAssertFalse(GhostexSessions.focused(Data("".utf8)))
         let sessions = #"{"ok":true,"sessions":[{"globalRef":"S1:P1:G2","agentName":"claude","agentSessionId":"0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a"},{"globalRef":"S1:P1:G3"}]}"#
         XCTAssertTrue(GhostexSessions.running(Data(sessions.utf8), sessionID: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a"))
