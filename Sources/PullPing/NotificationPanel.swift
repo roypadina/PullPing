@@ -28,6 +28,8 @@ struct PanelAction {
     var style = AlertStyle.hairline
     /// A Capsule or Island kept open: the pin, or an automation offer to answer.
     var pinned = false
+    /// The pointer opened it: the stack makes room, so an open pill never covers the panels below.
+    var hovered = false
     /// A Digest's items, newest first (each a pull request's model, as its own panel would have it).
     var rows: [PanelModel] = []
 
@@ -35,7 +37,7 @@ struct PanelAction {
     var visualHeight: CGFloat {
         if style == .digest { return style.height(rows: rows.count) }
         guard let collapsed = style.collapsed else { return style.expanded.height }
-        return moreCount == nil && (pinned || note != nil) ? style.expanded.height : collapsed.height
+        return moreCount == nil && (pinned || hovered || note != nil) ? style.expanded.height : collapsed.height
     }
 
     init(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, moreCount: Int? = nil, actions: [PanelAction] = []) {
@@ -313,6 +315,11 @@ final class NotificationPanels {
             onHover: { [weak self, weak panel] hovering in
                 guard let self, let index = self.active.firstIndex(where: { $0.panel === panel }) else { return }
                 self.active[index].hovering = hovering
+                let model = self.active[index].model
+                if model.hovered != hovering {  // an opening pill pushes the panels below down; they come back when it closes
+                    model.hovered = hovering
+                    if model.style.collapsed != nil { self.reflow() }
+                }
                 if hovering {
                     self.active[index].hide?.cancel()
                     panel?.orderFrontRegardless()  // an open Capsule or Island overlaps the panels below it

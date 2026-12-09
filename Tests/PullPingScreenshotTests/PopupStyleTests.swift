@@ -12,6 +12,43 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertEqual(NotificationPanels.stackOffsets([120, 120], gap: 8, room: 100), [0, 0], "clamps to the last slot that fits")
     }
 
+    /// Every stack that can be on screen with grouping off, a style picked per case, a note or a Preview beside a pill: opening
+    /// any pill (hover or pin) pushes the panels below it down, never covers them; panels above it, and the open one, stay put;
+    /// "+N more" stays last; everything fits a small laptop screen (room = visibleFrame below the menu bar, minus the margin).
+    func test_stackNeverCovers() {
+        func model(_ c: PopupCase, _ style: AlertStyle) -> PanelModel {
+            let m = PanelModel.sample(c)
+            m.style = style
+            return m
+        }
+        let room: CGFloat = 640  // a 13" MacBook Air at its largest text size: ~670 pt visible
+        let stacks: [[PanelModel]] = [
+            [model(.review, .hairline), model(.direct, .capsule), model(.comments, .island), model(.more, .island)],  // default ladder, grouping off
+            [model(.comments, .island), model(.direct, .island), model(.ready, .capsule), model(.more, .capsule)],     // pills picked in Settings
+            [model(.review, .capsule), model(.fix, .capsule), model(.direct, .capsule), model(.more, .island)],
+            [model(.note, .hairline), model(.comments, .island)],                                                    // a note beside a pill
+            [model(.comments, .island), model(.update, .capsule)],                                                   // Preview beside a pill
+        ]
+        for (n, stack) in stacks.enumerated() {
+            let closed = NotificationPanels.stackOffsets(stack.map(\.visualHeight), gap: 8, room: room)
+            for (i, opened) in stack.enumerated() where opened.style.collapsed != nil && opened.moreCount == nil && opened.visualHeight < opened.style.expanded.height {
+                opened.hovered = true
+                let heights = stack.map(\.visualHeight)
+                let offsets = NotificationPanels.stackOffsets(heights, gap: 8, room: room)
+                XCTAssertEqual(offsets[i], closed[i], "stack \(n): the opened panel stays put")
+                XCTAssertEqual(Array(offsets[..<i]), Array(closed[..<i]), "stack \(n): panels above stay put")
+                var drawn = heights  // what is on screen: the opened pill at its full height, whatever the layout reserved
+                drawn[i] = opened.style.expanded.height
+                for k in 1..<stack.count {
+                    XCTAssertGreaterThanOrEqual(offsets[k], offsets[k - 1] + drawn[k - 1], "stack \(n), panel \(i) open: \(k) is not covered")
+                }
+                XCTAssertLessThanOrEqual(offsets.last! + drawn.last!, room, "stack \(n): inside the screen")
+                opened.hovered = false
+            }
+            XCTAssertEqual(NotificationPanels.stackOffsets(stack.map(\.visualHeight), gap: 8, room: room), closed, "stack \(n): back up when it closes")
+        }
+    }
+
     /// Hairline's height reserves the open card; a compact style its row, unless pinned or a note; the summary never opens.
     func test_visualHeight() {
         let model = PanelModel.sample(.comments)
@@ -177,10 +214,9 @@ extension ScreenshotRenderTests {
         for hover in [false, true] {
             for (mode, dark) in modes {
                 let models = [PopupCase.review, .direct, .comments, .more].map { styled($0, $0.defaultStyle) }
+                models[1].hovered = hover  // the open Capsule pushes the panels below it down
                 let offsets = NotificationPanels.stackOffsets(models.map(\.visualHeight), gap: 8, room: 900)
-                let height = zip(models, offsets).enumerated().map { i, pair in
-                    pair.1 + (hover && i == 1 ? pair.0.style.expanded.height : pair.0.visualHeight)
-                }.max()! + 32 + 18
+                let height = zip(models, offsets).map { $1 + $0.visualHeight }.max()! + 32 + 18
                 let view = ZStack(alignment: .topTrailing) {
                     ForEach(Array(models.enumerated()), id: \.offset) { i, model in
                         content(model, open: hover && i == 1)
@@ -196,7 +232,7 @@ extension ScreenshotRenderTests {
                 stack.append(name)
             }
         }
-        sections.append(("Stack (grouping off)", "With Group bursts off: review (Hairline), mention (Capsule), comment (Island) and the \"3 more\" summary (Island) in slot 4. -hover: the Capsule opened by the pointer, over the panels below.", stack))
+        sections.append(("Stack (grouping off)", "With Group bursts off: review (Hairline), mention (Capsule), comment (Island) and the \"3 more\" summary (Island) in slot 4. -hover: the Capsule opened by the pointer pushes the panels below it down.", stack))
 
         // Every theme × style × case, collapsed (c) and open (x): a new theme or shape is rendered here without edits.
         for theme in PopupTheme.all {
