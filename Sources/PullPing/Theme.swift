@@ -35,9 +35,8 @@ enum Theme {
     static let cardInk = dyn(light: NSColor(white: 1, alpha: 0.45), dark: NSColor(srgbRed: 0.05, green: 0.07, blue: 0.13, alpha: 0.55))
 
     static let panelWidth: CGFloat = 420
-    static let panelHeight: CGFloat = 112
-    static let panelRadius: CGFloat = 16
-    static let rimWidth: CGFloat = 4
+    /// Hairline's card; Capsule and Island have their own sizes (`AlertStyle.expanded`).
+    static let panelHeight: CGFloat = 120
 }
 
 extension EventKind {

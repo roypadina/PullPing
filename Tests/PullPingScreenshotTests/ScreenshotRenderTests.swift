@@ -613,13 +613,16 @@ final class ScreenshotRenderTests: XCTestCase {
     }
 
     /// `scrollToEnd`: the first scroll view (a grouped Form's) scrolled to its end before the capture.
-    private func render(_ view: some View, size: NSSize, dark: Bool, scrollToEnd: Bool = false, to url: URL) throws {
+    /// `transparent`: no window background behind the view (the click-through check reads alpha).
+    @discardableResult
+    func render(_ view: some View, size: NSSize, dark: Bool, scrollToEnd: Bool = false, transparent: Bool = false,
+                appearance: NSAppearance.Name? = nil, to url: URL) throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
-            .background(Color(nsColor: .windowBackgroundColor))  // cacheDisplay skips the window background
+            .background(transparent ? Color.clear : Color(nsColor: .windowBackgroundColor))  // cacheDisplay skips the window background
             .environment(\.controlActiveState, .key))
         host.frame = NSRect(origin: .zero, size: size)
         let win = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        win.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        win.appearance = NSAppearance(named: appearance ?? (dark ? .darkAqua : .aqua))
         win.contentView = host
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
@@ -640,6 +643,7 @@ final class ScreenshotRenderTests: XCTestCase {
         host.cacheDisplay(in: host.bounds, to: rep)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         try Self.stripMetadata(png).write(to: url)
+        return rep
     }
 
     /// Keeps only IHDR, IDAT and IEND (no ICC profile, gamma or timestamps).
