@@ -37,30 +37,44 @@ final class PopupStyleTests: XCTestCase {
         }
     }
 
-    /// The Island is black in both appearances: each hue (as dark) as text on it, and the filled button's text on each hue, ≥ 4.5:1.
-    func test_islandContrast() {
+    /// Every text token of every theme reaches 4.5:1, light and dark: ink, secondary ink and each level hue on the opaque card
+    /// surface and on the Island, and the filled button's text on each hue. A new theme is checked by adding it to `all`.
+    func test_themeContrast() {
         var dark = EnvironmentValues()
         dark.colorScheme = .dark
         var light = EnvironmentValues()
         light.colorScheme = .light
-        func rgb(_ color: Color, _ env: EnvironmentValues, over base: (Double, Double, Double) = (0, 0, 0)) -> (Double, Double, Double) {
-            let r = color.resolve(in: env)
+        typealias RGB = (Double, Double, Double)
+        func rgb(_ color: Color, _ env: EnvironmentValues, over base: RGB) -> RGB {
+            let r = color.resolve(in: env)  // red/green/blue are gamma-encoded sRGB; blend there, as the screen does
             let a = Double(r.opacity)
             return (Double(r.red) * a + base.0 * (1 - a), Double(r.green) * a + base.1 * (1 - a), Double(r.blue) * a + base.2 * (1 - a))
         }
-        func luminance(_ c: (Double, Double, Double)) -> Double {
-            func lin(_ v: Double) -> Double { v }  // `Color.Resolved` components are already linear
-            return 0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2)
-        }
-        func ratio(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
-            let (x, y) = (luminance(a), luminance(b))
+        func ratio(_ a: RGB, _ b: RGB) -> Double {
+            func lin(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            func lum(_ c: RGB) -> Double { 0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2) }
+            let (x, y) = (lum(a), lum(b))
             return (max(x, y) + 0.05) / (min(x, y) + 0.05)
         }
-        XCTAssertNotEqual(rgb(Theme.needsYou, dark).0, rgb(Theme.needsYou, light).0, accuracy: 0.01, "dynamic hues resolve per environment")
-        for (name, hue) in [("needsYou", Theme.needsYou), ("good", Theme.good), ("bad", Theme.bad), ("merged", Theme.merged), ("neutral", Theme.neutral)] {
-            let fill = rgb(hue, dark)
-            XCTAssertGreaterThanOrEqual(ratio(fill, (0, 0, 0)), 4.5, "\(name) on black")
-            XCTAssertGreaterThanOrEqual(ratio(rgb(Theme.onSignal, dark, over: fill), fill), 4.5, "ink on \(name)")
+        XCTAssertEqual(ratio((1, 1, 1), (0, 0, 0)), 21, accuracy: 0.01, "the formula: white on black is 21:1")
+        XCTAssertEqual(ratio(rgb(.white, light, over: (0, 0, 0)), rgb(.black, light, over: (1, 1, 1))), 21, accuracy: 0.01)
+        XCTAssertNotEqual(rgb(Theme.needsYou, dark, over: (0, 0, 0)).0, rgb(Theme.needsYou, light, over: (0, 0, 0)).0, accuracy: 0.01,
+                          "dynamic hues resolve per environment")
+        for theme in PopupTheme.all {
+            // (background, environment): the card in light and dark, and the Island (always dark).
+            for (place, background, env) in [("card light", theme.surfaceOpaque, light), ("card dark", theme.surfaceOpaque, dark),
+                                              ("island", theme.islandFill, dark)] {
+                let base = rgb(background, env, over: (1, 1, 1))
+                var texts: [(String, Color)] = [("ink", theme.ink), ("secondaryInk", theme.secondaryInk)]
+                texts += PopupLevel.allCases.map { ("\($0)", theme.hue($0)) }
+                for (name, color) in texts {
+                    XCTAssertGreaterThanOrEqual(ratio(rgb(color, env, over: base), base), 4.5, "\(theme.id) \(place): \(name)")
+                }
+                for level in PopupLevel.allCases {
+                    let fill = rgb(theme.hue(level), env, over: base)
+                    XCTAssertGreaterThanOrEqual(ratio(rgb(theme.onSignal, env, over: fill), fill), 4.5, "\(theme.id) \(place): onSignal on \(level)")
+                }
+            }
         }
     }
 }
@@ -81,9 +95,10 @@ extension ScreenshotRenderTests {
         }
         /// A panel on a desktop-like backdrop, `pad` around its whole (fixed) frame.
         @discardableResult
-        func shot(_ name: String, _ model: PanelModel, open: Bool, dark: Bool, appearance: NSAppearance.Name? = nil) throws -> NSBitmapImageRep {
+        func shot(_ name: String, _ model: PanelModel, open: Bool, dark: Bool, appearance: NSAppearance.Name? = nil,
+                  theme: PopupTheme = .nativeGlass) throws -> NSBitmapImageRep {
             let size = model.style.panelSize
-            return try render(content(model, open: open).padding(16).background(Self.backdrop(dark)),
+            return try render(content(model, open: open).environment(\.popupTheme, theme).padding(16).background(Self.backdrop(dark)),
                               size: NSSize(width: size.width + 32, height: size.height + 32), dark: dark, appearance: appearance, to: file(name))
         }
         func styled(_ c: PopupCase, _ style: AlertStyle, edit: (PanelModel) -> Void = { _ in }) -> PanelModel {
@@ -132,15 +147,16 @@ extension ScreenshotRenderTests {
         }
         sections.append(("Stack", "Review (Hairline), mention (Capsule), comment (Island) and the \"3 more\" summary (Island) in slot 4. -hover: the Capsule opened by the pointer, over the panels below.", stack))
 
-        // Every style × case, collapsed (c) and open (x).
+        // Every theme × style × case, collapsed (c) and open (x): a new theme or shape is rendered here without edits.
+        for theme in PopupTheme.all {
         for style in AlertStyle.allCases {
             var images: [String] = []
             for c in PopupCase.allCases {
                 let states: [(String, Bool)] = style == .hairline || c == .note ? [("x", true)] : c == .more ? [("c", false)] : [("c", false), ("x", true)]
                 for (state, open) in states {
                     for (mode, dark) in modes {
-                        let name = "\(style.rawValue)-\(c.rawValue)-\(state)-\(mode)"
-                        let bitmap = try shot(name, styled(c, style), open: open, dark: dark)
+                        let name = "\(theme.id)-\(style.rawValue)-\(c.rawValue)-\(state)-\(mode)"
+                        let bitmap = try shot(name, styled(c, style), open: open, dark: dark, theme: theme)
                         images.append(name)
                         if style == .island, dark, let light = NSBitmapImageRep(data: try Data(contentsOf: file(name.replacingOccurrences(of: "-dark", with: "-light")))) {
                             // The Island is the same in both appearances, minus the backdrop: compare its middle row.
@@ -155,13 +171,15 @@ extension ScreenshotRenderTests {
             for extra in ["offer", "long"] {
                 for (state, open) in style == .hairline || extra == "offer" ? [("x", true)] : [("c", false), ("x", true)] {
                     for (mode, dark) in modes {
-                        let name = "\(style.rawValue)-\(extra)-\(state)-\(mode)"
-                        try shot(name, extra == "offer" ? Self.offer(style) : Self.long(style), open: open, dark: dark)
+                        let name = "\(theme.id)-\(style.rawValue)-\(extra)-\(state)-\(mode)"
+                        try shot(name, extra == "offer" ? Self.offer(style) : Self.long(style), open: open, dark: dark, theme: theme)
                         images.append(name)
                     }
                 }
             }
-            sections.append((style.rawValue.capitalized, "c = collapsed, x = open (forced; live it opens on hover or the pin). offer = Run buttons + Handle with Agent; long = long title, repo and \"Team review requested · 3 updates\".", images))
+            sections.append(("\(theme.name) · \(style.rawValue.capitalized)", "c = collapsed, x = open (forced; live it opens on hover or the pin). offer = Run buttons + Handle with Agent; long = long title, repo and \"Team review requested · 3 updates\".", images))
+        }
+
         }
 
         // Click-through guard: a collapsed compact panel's frame is transparent where only the open card would draw.

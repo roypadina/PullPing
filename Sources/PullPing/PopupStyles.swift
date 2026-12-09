@@ -307,7 +307,7 @@ struct PopupView: View {
         if let run = action.run {
             Button(action: run) {
                 switch (action.display, action.symbol) {
-                case (.icon, let symbol?): Text(Image(systemName: symbol))
+                case (.icon, let symbol?): Text(Image(systemName: symbol)).fixedSize()  // never squeezed away by long titles
                 case (.titleAndIcon, let symbol?): HStack(spacing: 5) { Text(Image(systemName: symbol)); Text(verbatim: action.title).lineLimit(1) }
                 default: Text(verbatim: action.title).lineLimit(1)
                 }
