@@ -44,6 +44,24 @@ final class PopupStyleTests: XCTestCase {
         }
     }
 
+    /// The hide timer leaves alerts, pinned panels and a Digest with an alert or an offer row; a Digest of banners hides.
+    func test_staysUp() {
+        let digest = PanelModel.sampleDigest(6)
+        digest.alert = false
+        digest.rows.forEach { $0.alert = false }
+        XCTAssertTrue(NotificationPanels.staysUp(digest), "the update row offers Run Deploy Preview")
+        digest.rows.removeAll { !$0.actions.isEmpty }
+        XCTAssertFalse(NotificationPanels.staysUp(digest), "banners only")
+        digest.rows[0].alert = true
+        XCTAssertTrue(NotificationPanels.staysUp(digest))
+        let offer = PanelModel.sample(.update)
+        offer.alert = false
+        XCTAssertFalse(NotificationPanels.staysUp(offer), "a single panel relies on its pin")
+        offer.pinned = true
+        XCTAssertTrue(NotificationPanels.staysUp(offer))
+        XCTAssertEqual(AlertStyle.perCase, [.hairline, .capsule, .island])
+    }
+
     /// The Digest grows a row at a time up to five; more go to the footer, which the app words.
     func test_digestContent() {
         XCTAssertEqual(PanelModel.sampleDigest(2).visualHeight, 36 + 2 * 50 + 44)

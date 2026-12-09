@@ -297,7 +297,7 @@ struct PopupView: View {
         var action = ([row.primary].compactMap { $0 } + row.actions).first { $0.prominent } ?? row.primary
         action?.prominent = false
         return HStack(spacing: 8) {
-            Text(Image(systemName: row.symbol)).font(.system(size: 13, weight: .semibold)).foregroundStyle(hue).frame(width: 18)
+            Text(Image(systemName: row.symbol)).font(theme.rowTitleFont).foregroundStyle(hue).frame(width: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {

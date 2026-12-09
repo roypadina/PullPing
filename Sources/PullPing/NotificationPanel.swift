@@ -73,6 +73,7 @@ final class NotificationPanels {
         let prID: String?  // nil = summary
         let panel: NSPanel
         let model: PanelModel
+        var autoHide = 0
         var hide: Task<Void, Never>?
     }
 
@@ -98,6 +99,12 @@ final class NotificationPanels {
     /// A panel about one pull request: not a note, the preview, the "+N more" summary or the Digest.
     static func isItemPanel(_ prID: String?, note: Bool) -> Bool { prID != nil && prID != previewID && prID != digestID && !note }
 
+    /// A panel the hide timer leaves alone: an alert, a pinned one, or a Digest holding an alert or an offer to answer (its Run
+    /// button would go before it can be used; a single panel with an offer starts pinned).
+    static func staysUp(_ model: PanelModel) -> Bool {
+        model.alert || model.pinned || model.rows.contains { $0.alert || $0.actions.contains { !handlerIDs.contains($0.id) } }
+    }
+
     private var digestIndex: Int? { active.firstIndex { $0.prID == Self.digestID } }
 
     /// The model showing `prID`: its own panel or a Digest row.
@@ -105,6 +112,7 @@ final class NotificationPanels {
         active.first { $0.prID == prID }?.model ?? digestIndex.flatMap { active[$0].model.rows.first { $0.pr.id == prID } }
     }
     private(set) var lastPreviewCase = PopupCase.review
+    private(set) var isDigestPreview = false
     var isPreviewShowing: Bool { active.contains { $0.prID == Self.previewID } }
 
     /// `actions`: Run and Handle with Agent buttons, offers first.
@@ -191,13 +199,14 @@ final class NotificationPanels {
     /// through Store (no sound, phone push or Activity entry) or the 4-slot limit.
     func showPreview(_ c: PopupCase, style: AlertStyle) {
         dismiss(prID: Self.previewID)
-        lastPreviewCase = c
+        (lastPreviewCase, isDigestPreview) = (c, false)
         add(prID: Self.previewID, PanelModel.sample(c), autoHide: 0, style: style)
     }
 
     /// Settings › Pop-ups: a made-up Digest, like `showPreview`.
     func showDigestPreview() {
         dismiss(prID: Self.previewID)
+        isDigestPreview = true
         add(prID: Self.previewID, PanelModel.sampleDigest(), autoHide: 0, style: .digest)
     }
 
@@ -217,7 +226,13 @@ final class NotificationPanels {
             // shortcut: a Digest down to one row stays a Digest (no shape change under the pointer) until it hides or is closed.
             let digest = active[d].model
             digest.rows.remove(at: row)
-            if digest.rows.isEmpty { remove(at: d) } else { digest.alert = digest.rows.contains { $0.alert }; reflow() }
+            if digest.rows.isEmpty {
+                remove(at: d)
+            } else {
+                digest.alert = digest.rows.contains { $0.alert }
+                scheduleHide(d, seconds: active[d].autoHide)
+                reflow()
+            }
         }
     }
 
@@ -317,7 +332,7 @@ final class NotificationPanels {
         panel.setFrame(Self.frames(active.map(\.model) + [model], screen: screen).last!, display: false)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
-        active.append(Entry(prID: prID, panel: panel, model: model))
+        active.append(Entry(prID: prID, panel: panel, model: model, autoHide: autoHide))
         scheduleHide(active.count - 1, seconds: autoHide)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.25  // a fade only: no slide, so Reduce Motion needs no special case
@@ -329,7 +344,7 @@ final class NotificationPanels {
     /// Banners hide after `seconds`; alerts and the summary stay. Hover cancels (see `onHover`).
     private func scheduleHide(_ index: Int, seconds: Int) {
         active[index].hide?.cancel()
-        guard !active[index].model.alert, !active[index].model.pinned, let prID = active[index].prID else { return }
+        guard !Self.staysUp(active[index].model), let prID = active[index].prID else { return }
         active[index].hide = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self, let index = self.active.firstIndex(where: { $0.prID == prID }) else { return }

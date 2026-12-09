@@ -15,7 +15,7 @@ public enum AlertStyle: String, Codable, Sendable, CaseIterable {
     case digest
 
     /// The styles a case can take (Settings › Pop-ups).
-    public static let perCase: [AlertStyle] = [.hairline, .capsule, .island]
+    public static var perCase: [AlertStyle] { allCases.filter { $0 != .digest } }
 }
 
 /// Which kind of notification a panel is, for its style. Precedence: `more` > `note` > the lead reason's case > `update`.

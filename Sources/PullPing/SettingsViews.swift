@@ -266,7 +266,7 @@ struct PopupStyleTab: View {
         // An open preview follows the new choice, in the case it was showing.
         .onChange(of: store.settings.alertStyles) { _, _ in
             let panels = NotificationPanels.shared
-            if panels.isPreviewShowing { panels.showPreview(panels.lastPreviewCase, style: store.settings.alertStyle(for: panels.lastPreviewCase)) }
+            if panels.isPreviewShowing, !panels.isDigestPreview { panels.showPreview(panels.lastPreviewCase, style: store.settings.alertStyle(for: panels.lastPreviewCase)) }
         }
     }
 }
