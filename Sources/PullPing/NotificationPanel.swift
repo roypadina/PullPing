@@ -322,7 +322,7 @@ final class NotificationPanels {
                 }
                 if hovering {
                     self.active[index].hide?.cancel()
-                    panel?.orderFrontRegardless()  // an open Capsule or Island overlaps the panels below it
+                    panel?.orderFrontRegardless()  // its shadow falls on the panel below
                 } else {
                     self.scheduleHide(index, seconds: autoHide)
                     self.active.forEach { $0.panel.orderFrontRegardless() }  // stack order again: no shadow band over the next panel
@@ -404,7 +404,7 @@ final class NotificationPanels {
     }
 
     /// Top-right stack, each panel `gap` below the visible height of the one above (`PanelModel.visualHeight`). A hovered
-    /// Capsule or Island opens over the panels below instead of moving them.
+    /// Capsule or Island counts at its open height, so the panels below move down to make room.
     private static func frames(_ models: [PanelModel], screen: NSScreen) -> [NSRect] {
         let visible = screen.visibleFrame
         let top = visible.maxY - margin
@@ -418,6 +418,8 @@ final class NotificationPanels {
 
     /// Distance from the stack top for each panel (MeetAlert's). Clamps to the last slot that fits: beyond that, panels overlap
     /// it instead of going below the screen.
+    // shortcut: when the room runs out (two or more notes on top of a full stack on a small screen) an opening pill can clamp
+    // onto the slot above and cover it; cap the stack (fold into "N more") if that is ever reached.
     static func stackOffsets(_ heights: [CGFloat], gap: CGFloat, room: CGFloat) -> [CGFloat] {
         var next: CGFloat = 0
         var lastFit: CGFloat = 0
