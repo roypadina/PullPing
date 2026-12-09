@@ -256,7 +256,7 @@ struct PopupView: View {
     var digestCard: some View {
         let shapeView = RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
         let rows = content.rows.isEmpty ? [content] : Array(content.rows.prefix(PopupShape.digestRows))
-        let divider = Rectangle().fill(theme.stroke).frame(height: 1)
+        let divider = Rectangle().fill(contrast == .increased ? theme.ink : theme.stroke).frame(height: 1)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 Text(Image(systemName: content.symbol)).foregroundStyle(signal).accessibilityHidden(true)
@@ -315,6 +315,7 @@ struct PopupView: View {
         .onTapGesture { row.primary?.run?() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(row.accessibilityLabel)
+        .accessibilityAction { row.primary?.run?() }  // VoiceOver: open the row's item, like a click
     }
 
     // MARK: Shared parts

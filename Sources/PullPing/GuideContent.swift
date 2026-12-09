@@ -43,7 +43,7 @@ enum GuideApp {
         GuidePage(tour: "notifications", introduced: "0.8.0", updated: "NEXT", changed: "Panels use the new pop-up styles.",
                   title: "A notification means it needs you",
                   text: "A panel appears at the top right when something needs you, and it never takes the keyboard. Settings › Notifications sets Off, Banner or Alert for each reason. Merges, passing CI and the rest go to Activity.",
-                  picture: "Two notification panels: a review request and changes requested on your pull request.", art: .notifications),
+                  picture: "A notification panel: a review request.", art: .notifications),
         GuidePage(tour: "pop-up-style", introduced: "NEXT",
                   title: "Choose how notifications look",
                   text: "Reviews and fixes get a Hairline card, the rest a Capsule or Island pill that opens when you point at it. Two or more at once share one Digest card. Change them in Settings › Pop-ups, with Preview.",
@@ -106,7 +106,7 @@ struct GuidePicture: View {
         case .agents: agents
         case .popupStyles: popupStyles
         case .popupLadder: popupLadder
-        case .popupDigest: popup(.review, .digest, scale: 0.72, rows: 6)
+        case .popupDigest: popup(.review, .digest, scale: 0.66, rows: 6)
         }
     }
 
@@ -271,10 +271,7 @@ struct GuidePicture: View {
     }
 
     private var notifications: some View {
-        VStack(spacing: 8) {
-            panel(Self.review)
-            panel(Self.fix)
-        }
+        panel(Self.review)
     }
 
     private var window: some View {

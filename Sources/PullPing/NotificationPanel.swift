@@ -74,6 +74,8 @@ final class NotificationPanels {
         let panel: NSPanel
         let model: PanelModel
         var autoHide = 0
+        /// The pointer is on it: the hide timer waits for it to leave (a row dropped or joined mid-read restarts nothing).
+        var hovering = false
         var hide: Task<Void, Never>?
     }
 
@@ -174,7 +176,7 @@ final class NotificationPanels {
             overflow.insert(pr.id)
             if let summary = active.last, summary.prID == nil {
                 summary.model.moreCount = overflow.count
-            } else if let last = active.last?.prID {
+            } else if let last = active.last?.prID, last != Self.digestID {  // a Digest left from grouping on keeps its rows
                 overflow.insert(last)
                 remove(at: active.count - 1, reflow: false)
                 add(prID: nil, PanelModel(pr: pr, events: [], alert: true, account: nil, moreCount: overflow.count), autoHide: autoHide)
@@ -310,6 +312,7 @@ final class NotificationPanels {
             dismissPR: { [weak self] id in if preview { close() } else { self?.dismiss(prID: id) } },
             onHover: { [weak self, weak panel] hovering in
                 guard let self, let index = self.active.firstIndex(where: { $0.panel === panel }) else { return }
+                self.active[index].hovering = hovering
                 if hovering {
                     self.active[index].hide?.cancel()
                     panel?.orderFrontRegardless()  // an open Capsule or Island overlaps the panels below it
@@ -344,7 +347,7 @@ final class NotificationPanels {
     /// Banners hide after `seconds`; alerts and the summary stay. Hover cancels (see `onHover`).
     private func scheduleHide(_ index: Int, seconds: Int) {
         active[index].hide?.cancel()
-        guard !Self.staysUp(active[index].model), let prID = active[index].prID else { return }
+        guard !active[index].hovering, !Self.staysUp(active[index].model), let prID = active[index].prID else { return }
         active[index].hide = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self, let index = self.active.firstIndex(where: { $0.prID == prID }) else { return }
@@ -484,7 +487,7 @@ struct NotificationContent: View {
             let more = model.rows.count - PopupShape.digestRows
             return PopupContent(
                 level: .info, symbol: "tray",
-                state: "\(model.rows.count) \(model.rows.contains { $0.pr.isIssue } ? "updates" : "pull request updates")",
+                state: "\(model.rows.count) \(model.rows.contains { $0.pr.isIssue } ? "" : "pull request ")\(model.rows.count == 1 ? "update" : "updates")",
                 stateDetail: "newest first",
                 detail: more > 0 ? "+\(more) more in the window" : nil,
                 primary: PopupAction(title: "Open PullPing", symbol: "arrow.up.right.square", prominent: true,

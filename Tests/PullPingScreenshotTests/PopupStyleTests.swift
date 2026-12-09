@@ -76,6 +76,7 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertEqual(six.rows.first?.meta, "acme/api #214 · now")
         XCTAssertEqual(six.rows[2].meta, "acme/cli #131 · 4 min")
         XCTAssertNil(content(PanelModel.sampleDigest(5)).detail)
+        XCTAssertEqual(content(PanelModel.sampleDigest(1)).state, "1 pull request update")
         XCTAssertEqual(NotificationContent.ago(Date(timeIntervalSince1970: 0), now: Date(timeIntervalSince1970: 3 * 3600)), "3 h")
     }
 
