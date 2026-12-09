@@ -32,4 +32,14 @@ public enum Notify {
         let waiting = Reminders.reason(pr) != nil
         return events.filter { [.reviewRequested, .reviewReminder].contains($0.kind) ? waiting : reason($0, pr: pr) != nil }
     }
+
+    /// The event that asks the most of me (`reason`, `NeedReason` order; ties → the latest), else the latest: a panel's title,
+    /// symbol and hue.
+    public static func lead(_ events: [PREvent], pr: TrackedPR) -> (event: PREvent, reason: NeedReason?)? {
+        let rank = { (r: NeedReason?) in r.flatMap { NeedReason.allCases.firstIndex(of: $0) } ?? NeedReason.allCases.count }
+        return events.reversed().map { ($0, reason($0, pr: pr)) }.min { rank($0.1) < rank($1.1) }
+    }
+
+    /// A pull request panel's case for its style (the summary and notes are decided by the panel).
+    public static func popupCase(_ events: [PREvent], pr: TrackedPR) -> PopupCase { .of(lead(events, pr: pr)?.reason) }
 }

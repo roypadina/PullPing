@@ -297,10 +297,7 @@ struct NotificationContent: View {
 
     private var latest: PREvent? { model.events.last }
     /// The event that asks the most of me (`Notify.reason`, priority order), else the latest: the panel's title, symbol and hue.
-    private var lead: (event: PREvent, reason: NeedReason?)? {
-        let rank = { (r: NeedReason?) in r.flatMap { NeedReason.allCases.firstIndex(of: $0) } ?? NeedReason.allCases.count }
-        return model.events.reversed().map { ($0, Notify.reason($0, pr: model.pr)) }.min { rank($0.1) < rank($1.1) }
-    }
+    private var lead: (event: PREvent, reason: NeedReason?)? { Notify.lead(model.events, pr: model.pr) }
     private var hue: Color {
         model.moreCount != nil || model.note != nil ? Theme.needsYou : lead.map { $0.reason?.look.hue ?? $0.event.kind.hue } ?? Theme.neutral
     }

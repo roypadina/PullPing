@@ -31,6 +31,13 @@ final class NotifyTests: XCTestCase {
 
     func reason(_ e: PREvent, _ pr: TrackedPR) -> NeedReason? { Notify.reason(e, pr: pr) }
 
+    /// The lead (most asking) event picks the case, not the latest one.
+    func testPopupCaseUsesTheLead() {
+        let ci = PREvent(id: "E2", prID: "P", kind: .ciFailed, actor: "CI", at: t0, summary: "", url: nil, isOwn: false)
+        XCTAssertEqual(Notify.popupCase([event(.comment), ci], pr: mine()), .fix)
+        XCTAssertEqual(Notify.popupCase([event(.merged)], pr: mine()), .update)
+    }
+
     func testReviewRequests() {
         XCTAssertEqual(reason(event(.reviewRequested), theirs([.reviewRequested])), .toReview)
         XCTAssertEqual(reason(event(.reviewRequested), theirs([.reviewRequested], review: "APPROVED", on: "h2")), .reReview)
