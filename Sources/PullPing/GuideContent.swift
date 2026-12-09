@@ -25,7 +25,7 @@ enum GuideApp {
     }
 
     /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
-    static let reviewedFor = "0.8.1"
+    static let reviewedFor = "0.9.0"
 
     static let tour: [GuidePage] = [
         GuidePage(tour: "menu-bar", introduced: "0.8.0",
@@ -40,10 +40,14 @@ enum GuideApp {
                   title: "Needs Me shows whose turn it is",
                   text: "Needs Me lists what waits on you: reviews asked of you, your pull requests to fix or merge, mentions and assignments. Each row's chip says why it is there, and a dot marks what you haven't opened yet.",
                   picture: "Needs Me: a review request, a pull request with changes requested and one ready to merge.", art: .needsMe),
-        GuidePage(tour: "notifications", introduced: "0.8.0",
+        GuidePage(tour: "notifications", introduced: "0.8.0", updated: "0.9.0", changed: "Panels use the new pop-up styles.",
                   title: "A notification means it needs you",
                   text: "A panel appears at the top right when something needs you, and it never takes the keyboard. Settings › Notifications sets Off, Banner or Alert for each reason. Merges, passing CI and the rest go to Activity.",
-                  picture: "Two notification panels: a review request and changes requested on your pull request.", art: .notifications),
+                  picture: "A notification panel: a review request.", art: .notifications),
+        GuidePage(tour: "pop-up-style", introduced: "0.9.0",
+                  title: "Choose how notifications look",
+                  text: "Reviews and fixes get a Hairline card, the rest a Capsule or Island pill that opens when you point at it. Two or more at once share one Digest card. Change them in Settings › Pop-ups, with Preview.",
+                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and the Group bursts into a Digest switch.", art: .popupLadder),
         GuidePage(tour: "window", introduced: "0.8.0",
                   title: "Every list in one window",
                   text: "Open Window at the bottom of the panel shows Needs Me, My Pull Requests, Reviews, Issues, Watching and Closed, for all accounts and for each one. Activity lists everything PullPing saw and did.",
@@ -64,12 +68,27 @@ enum GuideApp {
         GuidePage(news: "guide", introduced: "0.8.0",
                   title: "New: the PullPing Guide",
                   text: "A short guide walks through the panel, accounts, notifications, the window, reminders and agents. Open it any time from PullPing Guide in the icon's menu, the Help menu, About or Settings › General.",
-                  picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar")
+                  picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar"),
+        GuidePage(news: "pop-up-styles", introduced: "0.9.0",
+                  title: "New pop-up styles",
+                  text: "Notifications now come in three styles: Hairline is a full card, Capsule a one-line pill and Island a dark pill. Point at a pill to open it, or pin it open. Two or more at once share one Digest card, newest first.",
+                  picture: "A review request as a Hairline card, a mention as a Capsule and a new comment as an Island.", art: .popupStyles,
+                  guide: "pop-up-style"),
+        GuidePage(news: "digest", introduced: "0.9.0",
+                  title: "Bursts arrive as one Digest",
+                  text: "When two or more notifications arrive together, one card lists them, newest first, each with its own button. More than five wait in the window. Turn it off in Settings › Pop-ups › Group bursts into a Digest.",
+                  picture: "A Digest of six pull request updates: five rows, each with an Open or Run button, and \"+1 more in the window\" beside Open PullPing.",
+                  art: .popupDigest, guide: "pop-up-style"),
+        GuidePage(news: "style-per-case", introduced: "0.9.0",
+                  title: "A style for each case",
+                  text: "Reviews and fixes open as a Hairline card, mentions and ready-to-merge as a Capsule, quieter ones as an Island. Bursts group into a Digest. Change it all in Settings › Pop-ups, with Preview and Restore Defaults.",
+                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and the Group bursts into a Digest switch.", art: .popupLadder,
+                  guide: "pop-up-style"),
     ]
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents }
+enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupStyles, popupLadder, popupDigest }
 
 /// One page's picture: PullPing's own rows and notification panels with made-up pull requests, or a drawn copy of a
 /// menu, the sidebar or a form with the app's real labels. Never the user's accounts or pull requests, inert, fits 512 × 250.
@@ -85,6 +104,9 @@ struct GuidePicture: View {
         case .window: window
         case .remindMe: remindMe
         case .agents: agents
+        case .popupStyles: popupStyles
+        case .popupLadder: popupLadder
+        case .popupDigest: popup(.review, .digest, scale: 0.66, rows: 6)
         }
     }
 
@@ -249,10 +271,7 @@ struct GuidePicture: View {
     }
 
     private var notifications: some View {
-        VStack(spacing: 8) {
-            panel(Self.review)
-            panel(Self.fix)
-        }
+        panel(Self.review)
     }
 
     private var window: some View {
@@ -341,6 +360,61 @@ struct GuidePicture: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
         .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+    }
+
+    /// A real panel of `c` in `style`, as it first appears (Capsule and Island collapsed), without its transparent inset.
+    /// The Digest: a burst of `rows` items.
+    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat, rows: Int = 2) -> some View {
+        let model = style == .digest ? PanelModel.sampleDigest(rows) : PanelModel.sample(c)
+        model.style = style
+        let height = style == .digest ? model.visualHeight : style.collapsed?.height ?? style.expanded.height
+        return NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+            .frame(width: Theme.panelWidth, height: height, alignment: .top)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: Theme.panelWidth * scale, height: height * scale, alignment: .topLeading)
+    }
+
+    /// What's New hero: the three styles, each with its name and one line.
+    private var popupStyles: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 16) {
+            ForEach([(AlertStyle.hairline, PopupCase.review, "A full card, always open"), (.capsule, .direct, "A one-line pill that opens up"),
+                     (.island, .comments, "A dark pill that opens up")], id: \.0) { style, c, line in
+                GridRow {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(style.name).font(.callout.weight(.semibold))
+                        Text(line).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(width: 130, alignment: .leading)
+                    popup(c, style, scale: 0.82)
+                }
+            }
+        }
+    }
+
+    /// The default ladder (each style with the cases it covers) beside the real rows of Settings › Pop-ups.
+    private var popupLadder: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach([(AlertStyle.hairline, PopupCase.review, "reviews, fixes"), (.capsule, .direct, "mentions, ready"),
+                         (.island, .comments, "comments, updates")], id: \.0) { style, c, cases in
+                    VStack(alignment: .leading, spacing: 3) {
+                        (Text(style.name).fontWeight(.semibold) + Text(verbatim: " · \(cases)").foregroundStyle(.secondary)).font(.caption)
+                        popup(c, style, scale: 0.45)
+                    }
+                }
+            }
+            .padding(.top, 22)  // level with the form's first row
+            Form {
+                Section { PopupStyleRows(styles: .constant([:])) }
+                Section { DigestToggle(on: .constant(true)) }
+            }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .scrollContentBackground(.hidden)
+            .frame(width: 560, height: 450)
+            .scaleEffect(0.54, anchor: .topLeading)
+            .frame(width: 560 * 0.54, height: 450 * 0.54, alignment: .topLeading)
+        }
     }
 
     private var agents: some View {

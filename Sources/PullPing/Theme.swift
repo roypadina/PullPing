@@ -22,57 +22,58 @@ private func rgb(_ hex: UInt32) -> NSColor {
 /// Signal hues. Light variants are deep (≥ 6:1 on #ECECEC), dark variants bright (≥ 5:1 on dark material),
 /// so they pass as text at caption size. State is never carried by colour alone: every use has a symbol and a word.
 enum Theme {
-    static let needsYou = dyn(light: rgb(0x7D4E00), dark: rgb(0xE3A93A))  // amber
-    static let good = dyn(light: rgb(0x116329), dark: rgb(0x46C35A))      // green
-    static let bad = dyn(light: rgb(0xA40E26), dark: rgb(0xFF6B61))       // red
-    static let merged = dyn(light: rgb(0x6639BA), dark: rgb(0xB48CFA))    // purple
+    static let needsYou = PopupTheme.nativeGlass.needsYou  // amber
+    static let good = PopupTheme.nativeGlass.good          // green
+    static let bad = PopupTheme.nativeGlass.bad            // red
+    static let merged = PopupTheme.nativeGlass.merged      // purple
     static let neutral = Color.secondary
     /// Text on a filled signal button: white on the deep light fills, ink on the bright dark fills.
-    static let onSignal = dyn(light: .white, dark: rgb(0x0D1117))
+    static let onSignal = PopupTheme.nativeGlass.onSignal
     /// Ko-fi red, the support card's Tip button (MeetAlert's values).
     static let kofi = dyn(light: rgb(0xC8302D), dark: rgb(0xFF5E5B), hcLight: rgb(0xA32320), hcDark: rgb(0xFF8783))
     /// The support card's base tint over `.regularMaterial`: navy ink, not neutral black.
     static let cardInk = dyn(light: NSColor(white: 1, alpha: 0.45), dark: NSColor(srgbRed: 0.05, green: 0.07, blue: 0.13, alpha: 0.55))
 
     static let panelWidth: CGFloat = 420
-    static let panelHeight: CGFloat = 112
-    static let panelRadius: CGFloat = 16
-    static let rimWidth: CGFloat = 4
+    /// Hairline's card; Capsule and Island have their own sizes (`AlertStyle.expanded`).
+    static let panelHeight: CGFloat = 120
 }
 
 extension EventKind {
     /// (Row verb, symbol, hue). The Settings label and panel kind word, `label`, is in Core.
-    private var look: (verb: String, symbol: String, hue: Color) {
+    private var look: (verb: String, symbol: String, level: PopupLevel) {
         switch self {
-        case .comment: ("commented", "bubble.left", Theme.neutral)
-        case .mentioned: ("mentioned you", "at", Theme.needsYou)
-        case .reviewApproved: ("approved", "checkmark.circle", Theme.good)
-        case .reviewChangesRequested: ("requested changes", "exclamationmark.bubble", Theme.bad)
-        case .reviewCommented: ("reviewed", "text.bubble", Theme.neutral)
-        case .reviewRequested: ("requested your review", "person.crop.circle.badge.exclamationmark", Theme.needsYou)
-        case .assigned: ("assigned you", "person.crop.circle.badge.checkmark", Theme.needsYou)
-        case .newCommits: ("pushed commits", "arrow.triangle.branch", Theme.neutral)
-        case .ciPassed: ("CI passed", "checkmark.seal", Theme.good)
-        case .ciFailed: ("CI failed", "xmark.octagon", Theme.bad)
-        case .readyForReview: ("marked ready", "eye", Theme.neutral)
-        case .convertedToDraft: ("converted to draft", "pencil.circle", Theme.neutral)
-        case .merged: ("merged", "arrow.triangle.merge", Theme.merged)
-        case .closed: ("closed", "xmark.circle", Theme.neutral)
-        case .reopened: ("reopened", "arrow.uturn.left.circle", Theme.neutral)
-        case .reviewDismissed: ("dismissed a review", "hand.raised.slash", Theme.neutral)
-        case .retitled: ("renamed", "pencil", Theme.neutral)
-        case .labeled: ("changed labels", "tag", Theme.neutral)
-        case .reviewReminder: ("reminder", "bell.badge", Theme.needsYou)
-        case .conflicts: ("Conflicts with base", "exclamationmark.triangle", Theme.bad)
-        case .readyToMerge: ("Ready to merge", "checkmark.circle", Theme.good)
-        case .reminder: ("reminded you", "alarm", Theme.needsYou)
-        case .issueOpened: ("opened this issue", "plus.circle", Theme.needsYou)
+        case .comment: ("commented", "bubble.left", .neutral)
+        case .mentioned: ("mentioned you", "at", .needsYou)
+        case .reviewApproved: ("approved", "checkmark.circle", .good)
+        case .reviewChangesRequested: ("requested changes", "exclamationmark.bubble", .bad)
+        case .reviewCommented: ("reviewed", "text.bubble", .neutral)
+        case .reviewRequested: ("requested your review", "person.crop.circle.badge.exclamationmark", .needsYou)
+        case .assigned: ("assigned you", "person.crop.circle.badge.checkmark", .needsYou)
+        case .newCommits: ("pushed commits", "arrow.triangle.branch", .neutral)
+        case .ciPassed: ("CI passed", "checkmark.seal", .good)
+        case .ciFailed: ("CI failed", "xmark.octagon", .bad)
+        case .readyForReview: ("marked ready", "eye", .neutral)
+        case .convertedToDraft: ("converted to draft", "pencil.circle", .neutral)
+        case .merged: ("merged", "arrow.triangle.merge", .merged)
+        case .closed: ("closed", "xmark.circle", .neutral)
+        case .reopened: ("reopened", "arrow.uturn.left.circle", .neutral)
+        case .reviewDismissed: ("dismissed a review", "hand.raised.slash", .neutral)
+        case .retitled: ("renamed", "pencil", .neutral)
+        case .labeled: ("changed labels", "tag", .neutral)
+        case .reviewReminder: ("reminder", "bell.badge", .needsYou)
+        case .conflicts: ("Conflicts with base", "exclamationmark.triangle", .bad)
+        case .readyToMerge: ("Ready to merge", "checkmark.circle", .good)
+        case .reminder: ("reminded you", "alarm", .needsYou)
+        case .issueOpened: ("opened this issue", "plus.circle", .needsYou)
         }
     }
 
     var verb: String { look.verb }
     var symbol: String { look.symbol }
-    var hue: Color { look.hue }
+    var level: PopupLevel { look.level }
+    /// Lists and chips keep the system's secondary for neutral; the panels use the theme's.
+    var hue: Color { look.level == .neutral ? Theme.neutral : PopupTheme.nativeGlass.hue(look.level) }
 }
 
 /// Small capsule: symbol in the hue plus a word, so the state never rests on colour.
@@ -163,20 +164,20 @@ extension NeedReason {
     }
 
     /// A notification panel's symbol and hue: amber for a turn, red for something broken, green for ready.
-    var look: (symbol: String, hue: Color) {
+    var look: (symbol: String, level: PopupLevel) {
         switch self {
-        case .toReview: ("eye", Theme.needsYou)
-        case .reReview: ("arrow.triangle.2.circlepath", Theme.needsYou)
-        case .teamToReview: ("person.3", Theme.needsYou)
-        case .changesRequested: ("exclamationmark.bubble", Theme.bad)
-        case .ciFailed: ("xmark.octagon", Theme.bad)
-        case .conflicts: ("exclamationmark.triangle", Theme.bad)
-        case .toTriage: ("plus.circle", Theme.needsYou)
-        case .mentioned: ("at", Theme.needsYou)
-        case .assigned: ("person.crop.circle.badge.checkmark", Theme.needsYou)
-        case .newComments: ("bubble.left", Theme.needsYou)
-        case .readyToMerge: ("checkmark.circle", Theme.good)
-        case .reminder: ("alarm", Theme.needsYou)
+        case .toReview: ("eye", .needsYou)
+        case .reReview: ("arrow.triangle.2.circlepath", .needsYou)
+        case .teamToReview: ("person.3", .needsYou)
+        case .changesRequested: ("exclamationmark.bubble", .bad)
+        case .ciFailed: ("xmark.octagon", .bad)
+        case .conflicts: ("exclamationmark.triangle", .bad)
+        case .toTriage: ("plus.circle", .needsYou)
+        case .mentioned: ("at", .needsYou)
+        case .assigned: ("person.crop.circle.badge.checkmark", .needsYou)
+        case .newComments: ("bubble.left", .needsYou)
+        case .readyToMerge: ("checkmark.circle", .good)
+        case .reminder: ("alarm", .needsYou)
         }
     }
 }

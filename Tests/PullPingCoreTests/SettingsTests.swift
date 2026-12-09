@@ -45,7 +45,51 @@ final class SettingsTests: XCTestCase {
         settings.markReadSeconds = -1
         settings.singleKeyShortcuts = false
         settings.menuBarDot = false
+        settings.alertStyles[.more] = .capsule
+        settings.groupBursts = false
         XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)), settings)
+    }
+
+    /// Nobody chose: a full card for what needs action, a pill for the rest, a dark pill for the quiet ones.
+    func testAlertStyleLadder() {
+        let settings = AppSettings()
+        XCTAssertTrue(settings.alertStyles.isEmpty)
+        let expected: [PopupCase: AlertStyle] = [.review: .hairline, .fix: .hairline, .note: .hairline, .direct: .capsule,
+                                                 .ready: .capsule, .comments: .island, .update: .island, .more: .island]
+        for c in PopupCase.allCases { XCTAssertEqual(settings.alertStyle(for: c), expected[c], c.rawValue) }
+    }
+
+    /// Unknown cases and styles drop to the default; a wrong type never throws (that would reset every setting).
+    func testAlertStylesLenientDecode() throws {
+        func decode(_ json: String) throws -> AppSettings { try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8)) }
+        let s = try decode(#"{"alertStyles":{"review":"island","fix":"classic","bogus":"capsule","ready":"digest"}}"#)
+        XCTAssertEqual(s.alertStyle(for: .review), .island)
+        XCTAssertEqual(s.alertStyle(for: .fix), .hairline)
+        XCTAssertEqual(s.alertStyle(for: .ready), .capsule, "Digest is never a per-case style")
+        XCTAssertEqual(s.alertStyles.count, 1)
+        XCTAssertTrue(s.groupBursts, "saved before Digest: grouping starts on")
+        for json in [#"{"alertStyles":"island","pollIntervalMinutes":10}"#, #"{"alertStyles":{"review":3},"pollIntervalMinutes":10}"#] {
+            let t = try decode(json)
+            XCTAssertEqual(t.alertStyle(for: .review), .hairline, json)
+            XCTAssertEqual(t.pollIntervalMinutes, 10, json)
+        }
+    }
+
+    func testAlertStylesEncodeAsObject() throws {
+        var settings = AppSettings()
+        settings.alertStyles = [.comments: .hairline]
+        let json = String(decoding: try JSONEncoder().encode(settings), as: UTF8.self)
+        XCTAssertTrue(json.contains(#""alertStyles":{"comments":"hairline"}"#), json)
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8)), settings)
+    }
+
+    func testPopupCaseOfReason() {
+        let expected: [NeedReason: PopupCase] = [
+            .toReview: .review, .reReview: .review, .teamToReview: .review, .changesRequested: .fix, .ciFailed: .fix, .conflicts: .fix,
+            .mentioned: .direct, .assigned: .direct, .toTriage: .direct, .reminder: .direct, .readyToMerge: .ready, .newComments: .comments,
+        ]
+        for reason in NeedReason.allCases { XCTAssertEqual(PopupCase.of(reason), expected[reason], reason.rawValue) }
+        XCTAssertEqual(PopupCase.of(nil), .update)
     }
 
     func testNeedStyles() throws {

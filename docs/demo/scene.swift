@@ -193,7 +193,7 @@ private let glyphSize: CGFloat = 18  // menubar.png is 18x18 pt; NSStatusBarButt
         let c = Canvas()
         _ = drawBar(c, count: t >= arrive ? after : before)
         let a = ramp(t, arrive, arrive + 0.25) * (1 - ramp(t, click2, click2 + 0.15))
-        if a > 0 { c.panel(note, at: noteOrigin, radius: Theme.panelRadius, alpha: CGFloat(a)) }
+        if a > 0 { c.panel(note, at: noteOrigin, radius: PopupTheme.nativeGlass.cardRadius, alpha: CGFloat(a)) }
         let click = path2.click(t)
         c.cursor(at: path2.position(t), alpha: CGFloat(ramp(t, 1.30, 1.50)), press: click.press, pulse: click.pulse)
         return c.image

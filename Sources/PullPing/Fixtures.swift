@@ -246,3 +246,73 @@ enum Fixtures {
         ]
     }
 }
+
+extension PanelModel {
+    /// A made-up burst for the Digest's Preview, the Guide's pictures and the review renders: `count` items (≤ 6), newest first.
+    static func sampleDigest(_ count: Int = 6, now: Date = Date()) -> PanelModel {
+        let items: [(PopupCase, String, Int, String, Double)] = [
+            (.review, "acme/api", 214, "Add rate limits to the export endpoint", 0),
+            (.fix, "acme/web", 88, "Cache the avatar images", 1),
+            (.direct, "acme/cli", 131, "Retry uploads on timeout", 4),
+            (.ready, "acme/docs", 57, "Explain the new rate limits", 9),
+            (.update, "acme/web", 92, "Lock the session on sleep", 15),
+            (.comments, "acme/api", 40, "Log slow queries", 22)]
+        let digest = PanelModel(pr: TrackedPR(id: NotificationPanels.digestID, accountID: Fixtures.personal.id, firstTrackedAt: now),
+                                events: [], alert: true, account: nil)
+        digest.style = .digest
+        digest.rows = items.prefix(count).map { c, repo, number, title, minutes in
+            let row = sample(c)
+            (row.pr.repo, row.pr.number, row.pr.title) = (repo, number, title)
+            row.events = row.events.map { var event = $0; event.at = now.addingTimeInterval(-minutes * 60); return event }
+            return row
+        }
+        return digest
+    }
+
+    /// A made-up notification of each case for Settings › Pop-ups' Preview, the Guide's pictures and the review renders. Fixed,
+    /// public-clean data; never saved, its buttons do nothing.
+    static func sample(_ c: PopupCase) -> PanelModel {
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        var pr = TrackedPR(id: "SAMPLE", accountID: Fixtures.personal.id, firstTrackedAt: now)
+        pr.repo = "acme/api"
+        pr.number = 214
+        pr.title = "Add rate limits to the export endpoint"
+        pr.url = URL(string: "https://example.com/acme/api/pull/214")!
+        pr.authorLogin = "dana"
+        pr.roles = [.author]
+        pr.mergeState = "CLEAN"
+        func event(_ kind: EventKind, _ actor: String, _ summary: String = "") -> [PREvent] {
+            [PREvent(id: "SAMPLE-\(c.rawValue)", prID: pr.id, kind: kind, actor: actor, at: now, summary: summary, url: nil, isOwn: false)]
+        }
+        var events: [PREvent] = []
+        var actions: [PanelAction] = []
+        switch c {
+        case .review:
+            (pr.authorLogin, pr.roles) = ("riley", [.reviewRequested])
+            events = event(.reviewRequested, "riley")
+        case .fix:
+            pr.reviewDecision = "CHANGES_REQUESTED"
+            events = event(.reviewChangesRequested, "sam", "Handle the expired session case too.")
+        case .direct:
+            (pr.authorLogin, pr.roles) = ("riley", [.commenter])
+            events = event(.mentioned, "jordan", "Can you check the retry limit here?")
+        case .ready:
+            (pr.reviewDecision, pr.ci) = ("APPROVED", .success)
+            events = event(.reviewApproved, "jordan", "Looks good.")
+        case .comments:
+            events = event(.comment, "sam", "One nit on the error message.")
+        case .update:
+            pr.ci = .success
+            events = event(.ciPassed, "CI")
+            actions = [PanelAction(id: UUID(), title: "Run Deploy Preview") {}]
+        case .note, .more:
+            break
+        }
+        let model = PanelModel(pr: pr, events: events, alert: true, account: "@dana", moreCount: c == .more ? 3 : nil, actions: actions)
+        if c == .note {
+            model.note = ("Example message", "PullPing's own messages look like this, for example when an automation changed.")
+            model.actions = [PanelAction(id: UUID(), title: "Notification Settings") {}]
+        }
+        return model
+    }
+}

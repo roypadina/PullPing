@@ -24,10 +24,34 @@ struct PanelAction {
     var actions: [PanelAction]
     /// A note panel instead of a pull request's (`pr` is then a placeholder): its title, text and `actions`.
     var note: (title: String, text: String)?
+    /// Settings › Pop-ups, resolved once when the panel appears (`NotificationPanels.add`).
+    var style = AlertStyle.hairline
+    /// A Capsule or Island kept open: the pin, or an automation offer to answer.
+    var pinned = false
+    /// The pointer opened it: the stack makes room, so an open pill never covers the panels below.
+    var hovered = false
+    /// A Digest's items, newest first (each a pull request's model, as its own panel would have it).
+    var rows: [PanelModel] = []
+
+    /// Height the stack reserves: a compact style's row unless it stays open (pinned, a note); the summary never opens.
+    var visualHeight: CGFloat {
+        if style == .digest { return style.height(rows: rows.count) }
+        guard let collapsed = style.collapsed else { return style.expanded.height }
+        return moreCount == nil && (pinned || hovered || note != nil) ? style.expanded.height : collapsed.height
+    }
 
     init(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, moreCount: Int? = nil, actions: [PanelAction] = []) {
         self.pr = pr; self.events = events; self.alert = alert; self.account = account; self.moreCount = moreCount; self.actions = actions
     }
+}
+
+/// Per-style geometry. Capsule and Island keep a fixed panel frame (the open size plus a transparent inset for their
+/// SwiftUI shadow); the shape opens inside it. The window server passes clicks through fully transparent pixels (MeetAlert
+/// spike 2026-12-09), so the empty area never blocks what is below. Never set `ignoresMouseEvents`: even `false` turns that off.
+extension AlertStyle {
+    var expanded: CGSize { CGSize(width: Theme.panelWidth, height: expandedHeight) }
+    var collapsed: CGSize? { collapsedHeight.map { CGSize(width: Theme.panelWidth, height: $0) } }
+    var panelSize: CGSize { CGSize(width: expanded.width + 2 * inset, height: expanded.height + inset) }
 }
 
 /// Custom chrome on purpose (PRN-5): a notification must not take focus or activate the app, and
@@ -51,6 +75,9 @@ final class NotificationPanels {
         let prID: String?  // nil = summary
         let panel: NSPanel
         let model: PanelModel
+        var autoHide = 0
+        /// The pointer is on it: the hide timer waits for it to leave (a row dropped or joined mid-read restarts nothing).
+        var hovering = false
         var hide: Task<Void, Never>?
     }
 
@@ -60,11 +87,41 @@ final class NotificationPanels {
     private static let maxSlots = 4
     private static let gap: CGFloat = 8
     private static let margin: CGFloat = 12
+    private static let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
+    /// Settings › Pop-ups' Preview panel.
+    static let previewID = "preview"
+    static let digestID = "digest"
+
+    /// Where a new pull request's notification goes: with grouping on, a second one on screen folds them all into a Digest,
+    /// and later ones join it. Notes, the preview and the summary never count or fold.
+    enum Placement: Equatable { case own, newDigest, intoDigest }
+    static func placement(itemPanels: Int, digestShowing: Bool, grouping: Bool) -> Placement {
+        guard grouping else { return .own }
+        return digestShowing ? .intoDigest : itemPanels > 0 ? .newDigest : .own
+    }
+
+    /// A panel about one pull request: not a note, the preview, the "+N more" summary or the Digest.
+    static func isItemPanel(_ prID: String?, note: Bool) -> Bool { prID != nil && prID != previewID && prID != digestID && !note }
+
+    /// A panel the hide timer leaves alone: an alert, a pinned one, or a Digest holding an alert or an offer to answer (its Run
+    /// button would go before it can be used; a single panel with an offer starts pinned).
+    static func staysUp(_ model: PanelModel) -> Bool {
+        model.alert || model.pinned || model.rows.contains { $0.alert || $0.actions.contains { !handlerIDs.contains($0.id) } }
+    }
+
+    private var digestIndex: Int? { active.firstIndex { $0.prID == Self.digestID } }
+
+    /// The model showing `prID`: its own panel or a Digest row.
+    private func model(showing prID: String) -> PanelModel? {
+        active.first { $0.prID == prID }?.model ?? digestIndex.flatMap { active[$0].model.rows.first { $0.pr.id == prID } }
+    }
+    private(set) var lastPreviewCase = PopupCase.review
+    private(set) var isDigestPreview = false
+    var isPreviewShowing: Bool { active.contains { $0.prID == Self.previewID } }
 
     /// `actions`: Run and Handle with Agent buttons, offers first.
     func show(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, autoHide: Int, actions: [PanelAction] = []) {
-        if let index = active.firstIndex(where: { $0.prID == pr.id }) {
-            let model = active[index].model
+        if let model = model(showing: pr.id) {
             model.pr = pr
             // A new reminder replaces the old one: "still waiting" once, not a line per interval.
             if events.contains(where: { $0.kind == .reviewReminder }) { model.events.removeAll { $0.kind == .reviewReminder } }
@@ -77,23 +134,58 @@ final class NotificationPanels {
             }
             model.actions = model.actions.filter { !handlerIDs.contains($0.id) } + model.actions.filter { handlerIDs.contains($0.id) }
             model.alert = model.alert || alert
-            scheduleHide(index, seconds: autoHide)
+            if let d = digestIndex, let row = active[d].model.rows.firstIndex(where: { $0 === model }) {
+                let digest = active[d].model
+                digest.rows.insert(digest.rows.remove(at: row), at: 0)  // newest first
+                digest.alert = digest.alert || alert
+                scheduleHide(d, seconds: autoHide)
+            } else if let index = active.firstIndex(where: { $0.prID == pr.id }) {
+                if !model.pinned, model.actions.contains(where: { !Self.handlerIDs.contains($0.id) }) {  // an offer to answer opens it
+                    model.pinned = true
+                    reflow()
+                }
+                scheduleHide(index, seconds: autoHide)
+            }
             announce(model)
             return
         }
         if overflow.contains(pr.id) { return }
+        let model = PanelModel(pr: pr, events: events, alert: alert, account: account, actions: actions)
+        let items = active.filter { Self.isItemPanel($0.prID, note: $0.model.note != nil) }
+        switch Self.placement(itemPanels: items.count, digestShowing: digestIndex != nil, grouping: store?.settings.groupBursts ?? true) {
+        case .intoDigest:
+            let d = digestIndex!
+            active[d].model.rows.insert(model, at: 0)
+            active[d].model.alert = active[d].model.alert || alert
+            reflow()
+            scheduleHide(d, seconds: autoHide)
+            announce(model)
+            return
+        case .newDigest:
+            // A single notification keeps its own style; the second folds every pull request panel into one Digest.
+            let digest = PanelModel(pr: TrackedPR(id: Self.digestID, accountID: pr.accountID, firstTrackedAt: Date()), events: [],
+                                    alert: alert || items.contains { $0.model.alert }, account: nil)
+            digest.rows = [model] + items.reversed().map(\.model)
+            for item in items { if let i = active.firstIndex(where: { $0.panel === item.panel }) { remove(at: i, reflow: false) } }
+            add(prID: Self.digestID, digest, autoHide: autoHide, style: .digest)
+            reflow()
+            return
+        case .own:
+            break
+        }
+        if active.count >= Self.maxSlots, isPreviewShowing { dismiss(prID: Self.previewID) }  // a preview never takes a real slot
         if active.count >= Self.maxSlots {
             overflow.insert(pr.id)
             if let summary = active.last, summary.prID == nil {
                 summary.model.moreCount = overflow.count
-            } else if let last = active.last?.prID {
+            } else if let last = active.last?.prID, last != Self.digestID {  // a Digest left from grouping on keeps its rows
                 overflow.insert(last)
                 remove(at: active.count - 1, reflow: false)
                 add(prID: nil, PanelModel(pr: pr, events: [], alert: true, account: nil, moreCount: overflow.count), autoHide: autoHide)
             }
             return
         }
-        add(prID: pr.id, PanelModel(pr: pr, events: events, alert: alert, account: account, actions: actions), autoHide: autoHide)
+        add(prID: pr.id, model, autoHide: autoHide)
     }
 
     /// An alert that is not about a pull request, with its buttons (e.g. "a CLI change made this automation automatic"); a
@@ -107,17 +199,45 @@ final class NotificationPanels {
         add(prID: id, model, autoHide: 0)
     }
 
+    /// Settings › Pop-ups: a made-up notification of `c` in `style`. It stays until closed and its buttons only close it. Never goes
+    /// through Store (no sound, phone push or Activity entry) or the 4-slot limit.
+    func showPreview(_ c: PopupCase, style: AlertStyle) {
+        dismiss(prID: Self.previewID)
+        (lastPreviewCase, isDigestPreview) = (c, false)
+        add(prID: Self.previewID, PanelModel.sample(c), autoHide: 0, style: style)
+    }
+
+    /// Settings › Pop-ups: a made-up Digest, like `showPreview`.
+    func showDigestPreview() {
+        dismiss(prID: Self.previewID)
+        isDigestPreview = true
+        add(prID: Self.previewID, PanelModel.sampleDigest(), autoHide: 0, style: .digest)
+    }
+
     /// Handle with Agent's buttons on an open panel, swapped in place (a found session arrived); no panel, nothing.
     func replaceHandlerActions(prID: String, _ actions: [PanelAction]) {
         // Only on a panel whose events show the handler (its kinds), as `Store.show` decides.
-        guard let model = active.first(where: { $0.prID == prID })?.model, store?.handler.handlerEvent(in: model.events) != nil else { return }
+        guard let model = model(showing: prID), store?.handler.handlerEvent(in: model.events) != nil else { return }
         let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
         model.actions = model.actions.filter { !handlerIDs.contains($0.id) } + actions
     }
 
     func dismiss(prID: String) {
         overflow.remove(prID)
-        if let index = active.firstIndex(where: { $0.prID == prID }) { remove(at: index) }
+        if let index = active.firstIndex(where: { $0.prID == prID }) {
+            remove(at: index)
+        } else if let d = digestIndex, let row = active[d].model.rows.firstIndex(where: { $0.pr.id == prID }) {
+            // shortcut: a Digest down to one row stays a Digest (no shape change under the pointer) until it hides or is closed.
+            let digest = active[d].model
+            digest.rows.remove(at: row)
+            if digest.rows.isEmpty {
+                remove(at: d)
+            } else {
+                digest.alert = digest.rows.contains { $0.alert }
+                scheduleHide(d, seconds: active[d].autoHide)
+                reflow()
+            }
+        }
     }
 
     func dismissAll() {
@@ -131,10 +251,11 @@ final class NotificationPanels {
     func dropStaleReviews(_ prs: [String: TrackedPR]) {
         let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
         let reviewKinds: Set<EventKind> = [.reviewRequested, .reviewReminder, .newCommits, .reviewDismissed, .readyForReview]
-        for entry in active.reversed() {
+        let digestRows = digestIndex.map { active[$0].model.rows.map { (prID: Optional($0.pr.id), model: $0) } } ?? []
+        for entry in (active.map { (prID: $0.prID, model: $0.model) } + digestRows).reversed() {
             // Review asks only; a draft keeps its panel (it never waits on me, so the check would close it unread), and so does
             // one with an automation offer (its Run button would go before it can be used).
-            guard let prID = entry.prID, entry.model.note == nil, prs[prID]?.isDraft != true,
+            guard let prID = entry.prID, Self.isItemPanel(prID, note: entry.model.note != nil), prs[prID]?.isDraft != true,
                   entry.model.actions.allSatisfy({ handlerIDs.contains($0.id) }),
                   entry.model.events.contains(where: { reviewKinds.contains($0.kind) }) else { continue }
             let left = prs[prID].map { Notify.stillAsking(entry.model.events, pr: $0) } ?? []
@@ -152,17 +273,24 @@ final class NotificationPanels {
 
     var isEmpty: Bool { active.isEmpty }
 
-    private func add(prID: String?, _ model: PanelModel, autoHide: Int) {
-        SupportPrompt.shared.makeWay()  // a new panel comes first: a support card on screen counts as a snooze
+    /// `style`: the preview's; otherwise Settings › Pop-ups for the panel's case.
+    private func add(prID: String?, _ model: PanelModel, autoHide: Int, style: AlertStyle? = nil) {
+        let preview = prID == Self.previewID
+        if !preview { SupportPrompt.shared.makeWay() }  // a new panel comes first: a support card on screen counts as a snooze
         guard let screen = Self.screenUnderMouse() else { return }
-        let panel = NotificationNSPanel(contentRect: NSRect(x: 0, y: 0, width: Theme.panelWidth, height: Theme.panelHeight),
+        // shortcut: the style is resolved once; a stronger event coalescing in later changes the words, not the shape under the
+        // pointer. Restyle on coalesce if a quiet Island that turned into a CI failure should grow.
+        let c: PopupCase = model.moreCount != nil ? .more : model.note != nil ? .note : Notify.popupCase(model.events, pr: model.pr)
+        model.style = style ?? store?.settings.alertStyle(for: c) ?? c.defaultStyle
+        model.pinned = model.actions.contains { !Self.handlerIDs.contains($0.id) }  // an offer to answer starts open
+        let panel = NotificationNSPanel(contentRect: NSRect(origin: .zero, size: model.style.panelSize),
                                         styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false  // owned by `active`; avoids AppKit double release on close()
         panel.isFloatingPanel = true
         panel.level = .statusBar
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.hasShadow = true
+        panel.hasShadow = model.style.inset == 0  // Capsule and Island draw their own shadow inside the transparent inset
         panel.backgroundColor = .clear
         panel.isOpaque = false
         let close = { [weak self, weak panel] in
@@ -173,26 +301,48 @@ final class NotificationPanels {
         let content = NotificationContent(
             model: model,
             onOpen: { [weak self] in
-                guard let store = self?.store else { return }
-                if let prID { store.open(prID) } else { close(); MainWindow.shared.show() }
+                guard let store = self?.store, !preview else { return close() }
+                if let prID, prID != Self.digestID { store.open(prID) } else { close(); MainWindow.shared.show() }
             },
             onSnooze: { [weak self] in
-                guard let prID else { return }
+                guard let prID, !preview else { return close() }
                 Self.popUpSnoozeMenu { self?.store?.snooze([prID], $0) }
             },
-            onMute: { [weak self] in if let prID { self?.store?.setMuted([prID], true) } },
+            onMute: { [weak self] in if preview { close() } else if let prID { self?.store?.setMuted([prID], true) } },
             onDismiss: close,
+            openPR: { [weak self] id in if preview { close() } else { self?.store?.open(id) } },
+            dismissPR: { [weak self] id in if preview { close() } else { self?.dismiss(prID: id) } },
             onHover: { [weak self, weak panel] hovering in
                 guard let self, let index = self.active.firstIndex(where: { $0.panel === panel }) else { return }
-                if hovering { self.active[index].hide?.cancel() } else { self.scheduleHide(index, seconds: autoHide) }
+                self.active[index].hovering = hovering
+                let model = self.active[index].model
+                if model.hovered != hovering {  // an opening pill pushes the panels below down; they come back when it closes
+                    model.hovered = hovering
+                    if model.style.collapsed != nil { self.reflow() }
+                }
+                if hovering {
+                    self.active[index].hide?.cancel()
+                    panel?.orderFrontRegardless()  // its shadow falls on the panel below
+                } else {
+                    self.scheduleHide(index, seconds: autoHide)
+                    self.active.forEach { $0.panel.orderFrontRegardless() }  // stack order again: no shadow band over the next panel
+                }
+            },
+            onPin: { [weak self, weak panel] in
+                guard let self, let index = self.active.firstIndex(where: { $0.panel === panel }) else { return }
+                let model = self.active[index].model
+                model.pinned.toggle()
+                // Unpinned, the pointer is still on the pin: leaving the panel restarts the hide timer.
+                if model.pinned { self.active[index].hide?.cancel() }
+                self.reflow()
             })
         let host = FirstMouseHostingView(rootView: content)
         host.sizingOptions = []
         panel.contentView = host
-        panel.setFrame(Self.frame(slot: active.count, screen: screen), display: false)
+        panel.setFrame(Self.frames(active.map(\.model) + [model], screen: screen).last!, display: false)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
-        active.append(Entry(prID: prID, panel: panel, model: model))
+        active.append(Entry(prID: prID, panel: panel, model: model, autoHide: autoHide))
         scheduleHide(active.count - 1, seconds: autoHide)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.25  // a fade only: no slide, so Reduce Motion needs no special case
@@ -204,7 +354,7 @@ final class NotificationPanels {
     /// Banners hide after `seconds`; alerts and the summary stay. Hover cancels (see `onHover`).
     private func scheduleHide(_ index: Int, seconds: Int) {
         active[index].hide?.cancel()
-        guard !active[index].model.alert, let prID = active[index].prID else { return }
+        guard !active[index].hovering, !Self.staysUp(active[index].model), let prID = active[index].prID else { return }
         active[index].hide = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self, let index = self.active.firstIndex(where: { $0.prID == prID }) else { return }
@@ -231,12 +381,13 @@ final class NotificationPanels {
         guard let screen = Self.screenUnderMouse() else { return }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.2
-            for (i, entry) in active.enumerated() { entry.panel.animator().setFrame(Self.frame(slot: i, screen: screen), display: true) }
+            for (entry, rect) in zip(active, Self.frames(active.map(\.model), screen: screen)) { entry.panel.animator().setFrame(rect, display: true) }
         }
     }
 
     /// The panel is never key and the app never active, so VoiceOver gets an announcement (A11Y-6), ≤ 1 per 0.5 s.
     private func announce(_ model: PanelModel) {
+        let model = model.rows.first ?? model  // a Digest: its newest row
         let text = model.note.map { "\($0.title). \($0.text)" } ?? model.moreCount.map { "\($0) more need attention" }
             ?? "\(model.events.last.map { Notify.reason($0, pr: model.pr)?.panelTitle ?? $0.kind.label } ?? "Update"): \(model.pr.repo) number \(model.pr.number), \(model.pr.title)"
         let at = max(Date(), nextAnnouncement)
@@ -252,11 +403,31 @@ final class NotificationPanels {
         return NSScreen.screens.first { $0.frame.contains(location) } ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    private static func frame(slot: Int, screen: NSScreen) -> NSRect {
+    /// Top-right stack, each panel `gap` below the visible height of the one above (`PanelModel.visualHeight`). A hovered
+    /// Capsule or Island counts at its open height, so the panels below move down to make room.
+    private static func frames(_ models: [PanelModel], screen: NSScreen) -> [NSRect] {
         let visible = screen.visibleFrame
-        return NSRect(x: visible.maxX - Theme.panelWidth - margin,
-                      y: visible.maxY - margin - CGFloat(slot + 1) * (Theme.panelHeight + gap) + gap,
-                      width: Theme.panelWidth, height: Theme.panelHeight)
+        let top = visible.maxY - margin
+        let offsets = stackOffsets(models.map(\.visualHeight), gap: gap, room: top - visible.minY)
+        return zip(models, offsets).map { model, offset in
+            let size = model.style.panelSize
+            return NSRect(x: visible.maxX - margin - model.style.expanded.width - model.style.inset, y: top - offset - size.height,
+                          width: size.width, height: size.height)
+        }
+    }
+
+    /// Distance from the stack top for each panel (MeetAlert's). Clamps to the last slot that fits: beyond that, panels overlap
+    /// it instead of going below the screen.
+    // shortcut: when the room runs out (two or more notes on top of a full stack on a small screen) an opening pill can clamp
+    // onto the slot above and cover it; cap the stack (fold into "N more") if that is ever reached.
+    static func stackOffsets(_ heights: [CGFloat], gap: CGFloat, room: CGFloat) -> [CGFloat] {
+        var next: CGFloat = 0
+        var lastFit: CGFloat = 0
+        return heights.map { height in
+            if next == 0 || next + height + gap <= room { lastFit = next }
+            next += height + gap
+            return lastFit
+        }
     }
 
     /// AppKit menu at the mouse: a SwiftUI `Menu` does not open reliably in a panel that is never key.
@@ -285,221 +456,108 @@ final class ClosureMenuItem: NSMenuItem {
     @objc private func fire() { run() }
 }
 
+
+/// The app's style enum is the pop-up kit's shape (PopupStyles.swift).
+typealias PopupShape = AlertStyle
+
+/// A notification panel: the pop-up kit's view (PopupStyles.swift) with this panel's content.
 struct NotificationContent: View {
     let model: PanelModel
     let onOpen: () -> Void
     let onSnooze: () -> Void
     let onMute: () -> Void
     let onDismiss: () -> Void
+    /// A Digest row: open its pull request, or drop the row (after a Run).
+    var openPR: (String) -> Void = { _ in }
+    var dismissPR: (String) -> Void = { _ in }
     let onHover: (Bool) -> Void
-
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var latest: PREvent? { model.events.last }
-    /// The event that asks the most of me (`Notify.reason`, priority order), else the latest: the panel's title, symbol and hue.
-    private var lead: (event: PREvent, reason: NeedReason?)? {
-        let rank = { (r: NeedReason?) in r.flatMap { NeedReason.allCases.firstIndex(of: $0) } ?? NeedReason.allCases.count }
-        return model.events.reversed().map { ($0, Notify.reason($0, pr: model.pr)) }.min { rank($0.1) < rank($1.1) }
-    }
-    private var hue: Color {
-        model.moreCount != nil || model.note != nil ? Theme.needsYou : lead.map { $0.reason?.look.hue ?? $0.event.kind.hue } ?? Theme.neutral
-    }
+    var onPin: () -> Void = {}
+    /// Review renders and Guide pictures: a Capsule or Island drawn open, without hover.
+    var forceExpanded = false
 
     var body: some View {
-        if let note = model.note { noteBody(note) } else { prBody }
+        PopupView(shape: model.style, content: content, width: Theme.panelWidth, pinned: model.pinned, forceExpanded: forceExpanded,
+                  onTap: model.note == nil && model.moreCount == nil && model.rows.isEmpty ? onOpen : nil, onDismiss: onDismiss, onPin: onPin, onHover: onHover)
     }
 
-    /// A note: title, text, its button.
-    private func noteBody(_ note: (title: String, text: String)) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Label(note.title, systemImage: "bolt.fill").font(.callout.weight(.semibold)).foregroundStyle(hue).lineLimit(1)
-                Spacer(minLength: 4)
-                Button("Dismiss", systemImage: "xmark", action: onDismiss)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("Dismiss this notification")
-            }
-            Text(verbatim: note.text).font(.caption).foregroundStyle(.secondary).lineLimit(3).help(note.text)
-            Spacer(minLength: 0)
-            HStack(spacing: 6) {
-                ForEach(Array(model.actions.enumerated()), id: \.offset) { i, action in
-                    Button { action.run(); onDismiss() } label: { Label(action.title, systemImage: action.symbol ?? "gearshape") }
-                        .buttonStyle(SignalButtonStyle(signal: hue, prominent: i == 0))  // one main action
-                }
-            }
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .padding(.leading, Theme.rimWidth)
-        .frame(width: Theme.panelWidth, height: Theme.panelHeight, alignment: .topLeading)
-        .background(background)
-        .onHover(perform: onHover)
-    }
-
-    private var prBody: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                if let more = model.moreCount {
-                    Label("\(more) more need attention", systemImage: "tray.full")
-                        .font(.callout.weight(.semibold)).foregroundStyle(hue)
-                } else {
-                    Label(kindLine, systemImage: lead.map { $0.reason?.look.symbol ?? $0.event.kind.symbol } ?? "bell")
-                        .font(.callout.weight(.semibold)).foregroundStyle(hue).lineLimit(1).layoutPriority(1)
-                    Text(verbatim: "\(model.pr.repo) #\(model.pr.number)").font(.callout).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                Spacer(minLength: 4)
-                Button("Dismiss", systemImage: "xmark", action: onDismiss)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("Dismiss this notification")
-            }
-            if model.moreCount == nil {
-                Text(model.pr.title).font(.body.weight(.semibold)).lineLimit(1)
-                if let latest {
-                    Text(verbatim: latest.summary.isEmpty ? latest.line : "\(latest.actor): \(latest.summary)")
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                }
-            } else {
-                Text("Open the window to see them all.").font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            HStack(spacing: 6) {
-                // Run buttons need the room: the other buttons go icon-only (help and VoiceOver keep their words), the chip goes.
-                let compact = !model.actions.isEmpty && model.moreCount == nil
-                Button(action: onOpen) {
-                    Label(model.moreCount == nil ? "Open" : "Open Window", systemImage: "arrow.up.right.square")
-                }
-                .labelStyle(CompactLabelStyle(compact: compact))
-                .buttonStyle(SignalButtonStyle(signal: hue, prominent: !compact, padding: compact ? 7 : 10))
-                .help(model.moreCount == nil ? "Open the \(noun) in the browser" : "Open the PullPing window")
-                if model.moreCount == nil {
-                    let buttons = model.actions.filter { $0.menu == nil }
-                    ForEach(Array(buttons.prefix(2).enumerated()), id: \.offset) { index, action in
-                        Button { action.run(); onDismiss() } label: {
-                            Label(action.title, systemImage: "play.fill").lineLimit(1)
-                        }
-                        .buttonStyle(SignalButtonStyle(signal: hue, prominent: index == 0))
-                        .help("\(action.title): start the agent in a terminal")
-                        .layoutPriority(1)  // room first, so they truncate only when the row is really full
-                    }
-                    if buttons.count > 2 {
-                        Text(verbatim: "+\(buttons.count - 2)").font(.callout).foregroundStyle(.secondary).fixedSize()
-                            .help("More in the pull request's menu")
-                            .accessibilityLabel("\(buttons.count - 2) more in the pull request's menu")
-                    }
-                    if let more = model.actions.first(where: { $0.menu != nil }) {
-                        // An AppKit menu at the mouse (a SwiftUI Menu doesn't open reliably in a panel that is never key).
-                        Button { if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true { onDismiss() } } label: {
-                            Label(more.title, systemImage: "chevron.down")
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(SignalButtonStyle(signal: hue, padding: 4))  // a narrow chevron: the titled buttons keep their room
-                        .help(more.title)
-                    }
-                    Button(action: onSnooze) { Label("Snooze…", systemImage: "moon.zzz") }
-                        .labelStyle(CompactLabelStyle(compact: compact, icon: false))
-                        .buttonStyle(SignalButtonStyle(signal: hue, padding: compact ? 7 : 10))
-                        .help("Snooze this \(noun)")
-                    Button(action: onMute) { Label(model.pr.isIssue ? "Mute Issue" : "Mute PR", systemImage: "bell.slash") }
-                        .labelStyle(CompactLabelStyle(compact: compact, icon: false))
-                        .buttonStyle(SignalButtonStyle(signal: hue, padding: compact ? 7 : 10))
-                        .help("Stop notifications and reminders for this \(noun)")
-                }
-                if !compact {  // compact: the buttons get every point
-                    Spacer(minLength: 4)
-                    if let account = model.account { Chip(text: account, symbol: "person.crop.circle").fixedSize() }
-                }
-            }
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .padding(.leading, Theme.rimWidth)
-        .frame(width: Theme.panelWidth, height: Theme.panelHeight, alignment: .topLeading)
-        .background(background)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onOpen)  // body click = Open; the Open button is the accessible path
-        .onHover(perform: onHover)
+    /// The event that asks the most of me (`Notify.lead`): the panel's title, symbol and level.
+    private var lead: (event: PREvent, reason: NeedReason?)? { Notify.lead(model.events, pr: model.pr) }
+    /// "now", "4 min", "2 h", "3 d".
+    // shortcut: set when the row is built, it doesn't tick; use a TimelineView if Digests stay up for long.
+    static func ago(_ date: Date, now: Date = Date()) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        return minutes < 1 ? "now" : minutes < 60 ? "\(minutes) min" : minutes < 1440 ? "\(minutes / 60) h" : "\(minutes / 1440) d"
     }
 
     private var noun: String { model.pr.isIssue ? "issue" : "pull request" }
 
-    /// The reason ("Re-review needed"), not the event kind; an offer on an event that asks nothing keeps the kind's label.
-    private var kindLine: String {
+    var content: PopupContent {
+        if !model.rows.isEmpty {
+            let more = model.rows.count - PopupShape.digestRows
+            return PopupContent(
+                level: .info, symbol: "tray",
+                state: "\(model.rows.count) \(model.rows.contains { $0.pr.isIssue } ? "" : "pull request ")\(model.rows.count == 1 ? "update" : "updates")",
+                stateDetail: "newest first",
+                detail: more > 0 ? "+\(more) more in the window" : nil,
+                primary: PopupAction(title: "Open PullPing", symbol: "arrow.up.right.square", prominent: true,
+                                     help: "Open the PullPing window", run: onOpen),
+                behavior: .alwaysOpen,
+                rows: model.rows.map { row in
+                    var line = NotificationContent(model: row, onOpen: { openPR(row.pr.id) }, onSnooze: {}, onMute: {},
+                                                   onDismiss: { dismissPR(row.pr.id) }, onHover: { _ in }).content
+                    line.meta = [line.meta, row.events.last.map { Self.ago($0.at) }].compactMap { $0 }.joined(separator: " · ")
+                    return line
+                })
+        }
+        if let note = model.note {
+            return PopupContent(level: .needsYou, symbol: "bolt.fill", state: note.title, detail: note.text, detailLines: 3,
+                                actions: model.actions.enumerated().map { i, action in
+                                    PopupAction(title: action.title, symbol: action.symbol ?? "gearshape", prominent: i == 0,
+                                                run: { action.run(); onDismiss() })
+                                },
+                                behavior: .alwaysOpen)
+        }
+        if let more = model.moreCount {
+            return PopupContent(level: .needsYou, symbol: "tray.full", state: "\(more) more need attention",
+                                detail: "Open the window to see them all.",
+                                primary: PopupAction(title: "Open Window", symbol: "arrow.up.right.square", prominent: true,
+                                                     help: "Open the PullPing window", run: onOpen),
+                                behavior: .neverOpens)
+        }
+        // Run buttons need the room: the other buttons go icon-only (help and VoiceOver keep their words), the account goes.
+        let compact = !model.actions.isEmpty
+        let latest = model.events.last
+        var actions: [PopupAction] = []
+        let runs = model.actions.filter { $0.menu == nil }
+        for (index, action) in runs.prefix(2).enumerated() {
+            actions.append(PopupAction(title: action.title, symbol: "play.fill", prominent: index == 0, priority: 1,
+                                       help: "\(action.title): start the agent in a terminal", run: { action.run(); onDismiss() }))
+        }
+        if runs.count > 2 {
+            actions.append(PopupAction(title: "+\(runs.count - 2)", help: "\(runs.count - 2) more in the pull request's menu"))
+        }
+        if let more = model.actions.first(where: { $0.menu != nil }) {
+            // An AppKit menu at the mouse (a SwiftUI Menu doesn't open reliably in a panel that is never key).
+            actions.append(PopupAction(title: more.title, symbol: "chevron.down", display: .icon, padding: 4, run: {
+                if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true { onDismiss() }
+            }))
+        }
+        actions.append(PopupAction(title: "Snooze…", symbol: "moon.zzz", display: compact ? .icon : .title, padding: compact ? 7 : 10,
+                                   help: "Snooze this \(noun)", run: onSnooze))
+        actions.append(PopupAction(title: model.pr.isIssue ? "Mute Issue" : "Mute PR", symbol: "bell.slash", display: compact ? .icon : .title,
+                                   padding: compact ? 7 : 10, help: "Stop notifications and reminders for this \(noun)", run: onMute))
         let title = lead.map { $0.reason?.panelTitle ?? $0.event.kind.label } ?? "Update"
-        return model.events.count > 1 ? "\(title) · \(model.events.count) updates" : title
-    }
-
-    private var background: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous)
-        return ZStack(alignment: .leading) {
-            if contrast == .increased {
-                shape.fill(Color(nsColor: .windowBackgroundColor))  // opaque under Increase Contrast (A11Y-12)
-            } else {
-                shape.fill(.regularMaterial)  // the system makes it opaque under Reduce Transparency
-            }
-            Rectangle().fill(hue).frame(width: Theme.rimWidth)
-        }
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(contrast == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.primary.opacity(0.15)),
-                                    lineWidth: contrast == .increased ? 2 : 1))
-    }
-}
-
-/// Icon only when `compact`; otherwise the title, with the icon when `icon`.
-private struct CompactLabelStyle: LabelStyle {
-    var compact: Bool
-    var icon = true
-
-    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
-        if compact {
-            Label(configuration).labelStyle(.iconOnly)
-        } else if icon {
-            Label(configuration)
-        } else {
-            Label(configuration).labelStyle(.titleOnly)
-        }
-    }
-}
-
-/// Copied from MeetAlert: the app is never active and the panel never key, so system `.borderedProminent`
-/// buttons would draw in their grey inactive look and lose the hue. `prominent` fills with the hue (one per panel).
-private struct SignalButtonStyle: ButtonStyle {
-    var signal: Color
-    var prominent = false
-    /// Horizontal; icon-only buttons next to agent buttons go narrower.
-    var padding: CGFloat = 10
-
-    func makeBody(configuration: Configuration) -> some View {
-        SignalButtonBody(cfg: configuration, signal: signal, prominent: prominent, padding: padding)
-    }
-
-    private struct SignalButtonBody: View {
-        let cfg: Configuration
-        let signal: Color
-        let prominent: Bool
-        let padding: CGFloat
-        @State private var hover = false
-        @Environment(\.colorSchemeContrast) private var contrast
-
-        var body: some View {
-            cfg.label
-                .font(.callout.weight(.semibold))
-                .padding(.horizontal, padding)
-                .padding(.vertical, 4)
-                .foregroundStyle(prominent ? AnyShapeStyle(Theme.onSignal) : AnyShapeStyle(.primary))
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(prominent ? AnyShapeStyle(signal) : AnyShapeStyle(Color.primary.opacity(hover ? 0.14 : 0.08)))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(
-                            prominent ? AnyShapeStyle(.clear)
-                                : contrast == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(signal.opacity(hover ? 0.7 : 0.35)),
-                            lineWidth: contrast == .increased ? 1.5 : 1))
-                )
-                .opacity(prominent && hover ? 0.92 : 1)  // never brighten the fill: white text would lose contrast
-                .scaleEffect(cfg.isPressed ? 0.97 : 1)
-                .onHover { hover = $0 }
-        }
+        return PopupContent(
+            level: lead.map { $0.reason?.look.level ?? $0.event.kind.level } ?? .neutral,
+            symbol: lead.map { $0.reason?.look.symbol ?? $0.event.kind.symbol } ?? "bell",
+            state: title,
+            stateDetail: model.events.count > 1 ? "\(model.events.count) updates" : nil,
+            title: model.pr.title,
+            meta: "\(model.pr.repo) #\(model.pr.number)",
+            detail: latest.map { $0.summary.isEmpty ? $0.line : "\($0.actor): \($0.summary)" },
+            badge: compact ? nil : model.account.map { ($0, "person.crop.circle") },
+            primary: PopupAction(title: "Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
+                                 prominent: !compact, padding: compact ? 7 : 10, help: "Open the \(noun) in the browser", run: onOpen),
+            actions: actions)
     }
 }
