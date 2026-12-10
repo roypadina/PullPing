@@ -724,7 +724,6 @@ struct GeneralTab: View {
                 Text("Activity, in the window's sidebar, lists every event and run, at most 5000.").formFooter()
             }
             Section("Guide") {
-                GuideSettingsToggle()
                 Button("PullPing Guide") { GuideWindow.showTour() }
                     .help("A short tour of the panel, accounts, notifications, the window, reminders and agents")
             }
