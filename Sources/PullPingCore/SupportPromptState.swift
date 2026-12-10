@@ -51,7 +51,7 @@ public struct SupportPromptState: Codable, Equatable, Sendable {
     public static let unseenSeconds: TimeInterval = 10
     public mutating func closedByApp(shownAt shown: Date, now: Date) {
         guard now.timeIntervalSince(shown) < Self.unseenSeconds else { return }
-        shownAt.removeAll { $0 == shown }
+        shownAt.removeAll { abs($0.timeIntervalSince(shown)) < 0.001 }  // the state round-trips through JSON
     }
 
     public mutating func record(_ answer: Answer, now: Date, appVersion: String) {
