@@ -161,7 +161,10 @@ final class NotificationPanels {
         let wasHovering = entry.hovering
         entry.hovering = false  // replayed changes apply now, not queue again
         pending.forEach { $0() }
-        if current === entry { entry.hovering = wasHovering }
+        if current === entry {
+            entry.hovering = wasHovering
+            if wasHovering { entry.hide?.cancel() }  // a replay's hide timer must not close it under the pointer
+        }
     }
 
     /// Runs a pop-up button's action: the row it closes goes at once.
