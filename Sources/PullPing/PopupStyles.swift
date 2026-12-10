@@ -323,7 +323,7 @@ struct PopupView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(verbatim: row.state).font(theme.stateFont).foregroundStyle(hue).layoutPriority(1)
-                        if let meta = row.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk).truncationMode(.middle) }
+                        if let meta = row.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk).truncationMode(.tail) }
                     }
                     if let title = row.title { Text(verbatim: title).font(theme.rowTitleFont).foregroundStyle(theme.ink) }
                 }

@@ -112,7 +112,7 @@ final class NotificationPanels {
     /// An offer to answer: a Run button (Handle with Agent's buttons don't count).
     static func hasOffer(_ model: PanelModel) -> Bool { model.actions.contains { !handlerIDs.contains($0.id) } }
 
-    /// A group row that is always open, like its lone panel would be: a note, an offer to answer, or a fix (changes requested,
+    /// A group row that starts open, like its lone panel would be: a note, an offer to answer, or a fix (changes requested,
     /// CI failed, conflicts).
     static func isUrgent(_ model: PanelModel) -> Bool {
         model.note != nil || hasOffer(model) || Notify.popupCase(model.events, pr: model.pr) == .fix
@@ -140,8 +140,28 @@ final class NotificationPanels {
     /// Queues `change` on the panel on screen while the pointer is on it (`holds`); true when queued.
     private func held(_ change: @escaping () -> Void) -> Bool {
         guard let entry = current, Self.holds(hovering: entry.hovering, acting: acting) else { return false }
+        if entry.pending.isEmpty {
+            // A lost hover exit (a menu opened over the pop-up) must not hold news back for good: they come after 10 s at most.
+            Task { [weak self, weak entry] in
+                try? await Task.sleep(for: .seconds(Self.holdLimit))
+                guard let self, let entry, self.current === entry else { return }
+                self.flush(entry)
+            }
+        }
         entry.pending.append(change)
         return true
+    }
+
+    static let holdLimit = 10
+
+    /// Runs what waited for the pointer, in order.
+    private func flush(_ entry: Entry) {
+        let pending = entry.pending
+        entry.pending = []
+        let wasHovering = entry.hovering
+        entry.hovering = false  // replayed changes apply now, not queue again
+        pending.forEach { $0() }
+        if current === entry { entry.hovering = wasHovering }
     }
 
     /// Runs a pop-up button's action: the row it closes goes at once.
@@ -237,7 +257,11 @@ final class NotificationPanels {
 
     private func preview(_ model: PanelModel, style: AlertStyle) {
         if isPreviewShowing {
-            remove(restore: false)
+            let waiting = current?.pending ?? []  // real items that came while the old preview was pointed at
+            remove(restore: false, replay: false)
+            add(prID: Self.previewID, model, autoHide: 0, style: style)
+            current?.pending = waiting
+            return
         } else if let real = current {
             real.hide?.cancel()
             real.panel.orderOut(nil)
@@ -259,8 +283,9 @@ final class NotificationPanels {
 
     /// Drops an item's pop-up or block row. A preview on screen stays: the item goes from the pop-up it set aside.
     func dismiss(prID: String) {
+        // Queued even when not shown yet: its `show` may be waiting for the pointer too.
+        if entry(for: prID) === current, held({ [weak self] in self?.dismiss(prID: prID) }) { return }
         guard let entry = entry(for: prID), entry.prID == prID || entry.model.rows.contains(where: { $0.pr.id == prID }) else { return }
-        if entry === current, held({ [weak self] in self?.dismiss(prID: prID) }) { return }
         let gone = entry.prID == prID || entry.model.rows.count == 1
         if !gone {
             // shortcut: a block down to one row stays a block (no shape change under the pointer) until it hides or is closed.
@@ -355,9 +380,7 @@ final class NotificationPanels {
                 guard let self, let entry, self.current === entry else { return }
                 entry.hovering = hovering
                 if hovering { entry.hide?.cancel(); return }
-                let pending = entry.pending  // what arrived meanwhile, in order
-                entry.pending = []
-                pending.forEach { $0() }
+                self.flush(entry)  // what arrived meanwhile, in order
                 if self.current === entry { self.scheduleHide(seconds: entry.autoHide) }
             },
             onPin: { [weak self, weak entry] in

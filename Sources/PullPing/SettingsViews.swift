@@ -249,7 +249,7 @@ struct PopupStyleTab: View {
             Section {
                 GroupRowsPicker(rows: $store.settings.groupRows) { NotificationPanels.shared.showDigestPreview() }
             } footer: {
-                Text("Two or more notifications at once share one card, newest first, up to five; the rest wait in the window. Click a row to open it and see its buttons. Fixes, Run offers and PullPing's own messages are always open.").formFooter()
+                Text("Two or more notifications at once share one card, newest first, up to five; the rest wait in the window. Click a row to open it and see its buttons. Fixes, Run offers and PullPing's own messages start open. While you point at the card, new notifications wait.").formFooter()
             }
             Section {
                 HStack {
