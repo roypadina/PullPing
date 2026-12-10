@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-10
+
+### Changed
+- **Several pop-ups at once now arrive as one group; click a row to open it.** Two or more notifications on screen together share one card that never moves other windows: newest first, up to five rows plus "+N more", growing downward from a fixed top. Each row keeps its own buttons (Open, Run, Snooze, Mute, Dismiss); changes requested, CI failures, conflicts, Run offers and PullPing's own messages start open. Choose **Click to expand** (default) or **Always expanded** in Settings → Pop-ups → Updates in a group. A single notification keeps its own style and still opens when you point at it.
+- PullPing's own messages join the group instead of stacking beside a notification, and **Preview** in Settings → Pop-ups sets a real notification aside until you close the preview.
+
+### Removed
+- The push-down stack of notification panels, the Group bursts into a Digest switch (two or more is always a group now; a saved Off is ignored) and the "N more" summary panel with its style setting.
+
+### Fixed
+- A notification you were pointing at no longer moves when another one above it hides: only one notification panel is ever on screen.
+
 ## [0.9.1] - 2026-12-10
 
 ### Changed
