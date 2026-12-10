@@ -604,6 +604,7 @@ Free, open-source Mac menu-bar apps and terminal tools, all on one site: **[apps
 - [NtfyBar](https://apps.roypadina.synology.me/apps/ntfybar/) — ntfy notifications on your Mac: popups that stay, rules, commands, plugins.
 - [Window Organizer](https://apps.roypadina.synology.me/apps/window-organizer/) — Clear the desk in one keystroke.
 - [Agents Monitor](https://apps.roypadina.synology.me/apps/agents-monitor/) — See your Claude Code and Codex usage limits before you hit them.
+- [Agent Reminders](https://apps.roypadina.synology.me/apps/agent-reminders/) — Reminders that bring your agent sessions back (beta).
 
 ## Support
 
