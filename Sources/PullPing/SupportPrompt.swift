@@ -24,6 +24,9 @@ final class SupportPrompt {
     private static let stateKey = "supportPrompt"
     private static var appVersion: String { AppVersion.current }
 
+    /// When `maybeShow` last counted an ask (`makeWay` gives a barely seen one back).
+    private var lastShownAt: Date?
+
     private var state: SupportPromptState {
         get {
             UserDefaults.standard.data(forKey: Self.stateKey)
@@ -80,6 +83,8 @@ final class SupportPrompt {
     func makeWay() {
         pending?.cancel()
         guard showing else { return }
+        if let shown = lastShownAt { state.closedByApp(shownAt: shown, now: Date()) }
+        lastShownAt = nil
         SupportPanel.respond(.snooze)
         SupportPanel.close()
     }
@@ -124,6 +129,7 @@ final class SupportPrompt {
                            appVersion: Self.appVersion)
         else { return }
         state.recordShown(now)
+        lastShownAt = now
         present()
     }
 
@@ -226,7 +232,7 @@ enum SupportPanel {
         self.onAnswer = onAnswer
         self.onClosed = onClosed
         AccessibilityNotification.Announcement(
-            "PullPing: pinged you \(updates.formatted()) times since \(since.formatted(.dateTime.day().month())), only when it was your turn\(quiet > 0 ? ", and kept \(quiet.formatted()) other updates quiet" : ""). Tip a coffee on Ko-fi? Options are in the PullPing menu: right-click its icon."
+            "PullPing: \(updates.formatted()) updates pinged since \(since.formatted(.dateTime.day().month())), only when it was your turn\(quiet > 0 ? ", and kept \(quiet.formatted()) other updates quiet" : ""). Tip a coffee on Ko-fi? Options are in the PullPing menu: right-click its icon."
         ).post()
         Task {  // unanswered 5 min, 2 min without input (walked off) or a call started: fade away as "Ask me in 2 weeks"
             for _ in 0..<20 {
@@ -318,7 +324,7 @@ struct SupportPromptView: View {
 
     private static let width: CGFloat = 340
     private static let radius: CGFloat = 18
-    private var title: String { "Pinged you \(updates.formatted()) times since \(since.formatted(.dateTime.day().month())).\nOnly when it was your turn. 🎯" }  // one sentence per line
+    private var title: String { "\(updates.formatted()) updates pinged since \(since.formatted(.dateTime.day().month())).\nOnly when it was your turn. 🎯" }  // one sentence per line
 
     var body: some View {
         card

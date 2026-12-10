@@ -44,10 +44,10 @@ enum GuideApp {
                   title: "A notification means it needs you",
                   text: "A panel appears at the top right when something needs you, and it never takes the keyboard. Settings › Notifications sets Off, Banner or Alert for each reason. Merges, passing CI and the rest go to Activity.",
                   picture: "A notification panel: a review request.", art: .notifications),
-        GuidePage(tour: "pop-up-style", introduced: "0.9.0",
+        GuidePage(tour: "pop-up-style", introduced: "0.9.0", updated: "0.10.0", changed: "Two or more at once now share one card: click a row to open it.",
                   title: "Choose how notifications look",
-                  text: "Reviews and fixes get a Hairline card, the rest a Capsule or Island pill that opens when you point at it. Two or more at once share one Digest card. Change them in Settings › Pop-ups, with Preview.",
-                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and the Group bursts into a Digest switch.", art: .popupLadder),
+                  text: "Reviews and fixes get a Hairline card, the rest a Capsule or Island pill that opens when you point at it. Two or more at once share one card: click a row to open it. Change them in Settings › Pop-ups, with Preview.",
+                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and Updates in a group set to Click to expand.", art: .popupLadder),
         GuidePage(tour: "window", introduced: "0.8.0",
                   title: "Every list in one window",
                   text: "Open Window at the bottom of the panel shows Needs Me, My Pull Requests, Reviews, Issues, Watching and Closed, for all accounts and for each one. Activity lists everything PullPing saw and did.",
@@ -71,18 +71,18 @@ enum GuideApp {
                   picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar"),
         GuidePage(news: "pop-up-styles", introduced: "0.9.0",
                   title: "New pop-up styles",
-                  text: "Notifications now come in three styles: Hairline is a full card, Capsule a one-line pill and Island a dark pill. Point at a pill to open it, or pin it open. Two or more at once share one Digest card, newest first.",
+                  text: "Notifications now come in three styles: Hairline is a full card, Capsule a one-line pill and Island a dark pill. Point at a pill to open it, or pin it open. Two or more at once share one card, newest first.",
                   picture: "A review request as a Hairline card, a mention as a Capsule and a new comment as an Island.", art: .popupStyles,
                   guide: "pop-up-style"),
-        GuidePage(news: "digest", introduced: "0.9.0",
-                  title: "Bursts arrive as one Digest",
-                  text: "When two or more notifications arrive together, one card lists them, newest first, each with its own button. More than five wait in the window. Turn it off in Settings › Pop-ups › Group bursts into a Digest.",
-                  picture: "A Digest of six pull request updates: five rows, each with an Open or Run button, and \"+1 more in the window\" beside Open PullPing.",
+        GuidePage(news: "digest", introduced: "0.9.0", updated: "0.10.0", changed: "Click a row to open it; nothing moves other pop-ups any more.",
+                  title: "Several pop-ups arrive as one group",
+                  text: "Two or more notifications share one card, newest first, and nothing moves under your pointer. Click a row to see its buttons; fixes and Run offers start open. Settings › Pop-ups › Updates in a group can keep every row open.",
+                  picture: "A group of four pull request updates: the review request opened by a click, with Snooze, Mute PR and Dismiss; the changes-requested row open on its own; two rows closed; and Open PullPing.",
                   art: .popupDigest, guide: "pop-up-style"),
         GuidePage(news: "style-per-case", introduced: "0.9.0",
                   title: "A style for each case",
-                  text: "Reviews and fixes open as a Hairline card, mentions and ready-to-merge as a Capsule, quieter ones as an Island. Bursts group into a Digest. Change it all in Settings › Pop-ups, with Preview and Restore Defaults.",
-                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and the Group bursts into a Digest switch.", art: .popupLadder,
+                  text: "Reviews and fixes open as a Hairline card, mentions and ready-to-merge as a Capsule, quieter ones as an Island. Two or more at once share one card. Change it all in Settings › Pop-ups, with Preview and Restore Defaults.",
+                  picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and Updates in a group set to Click to expand.", art: .popupLadder,
                   guide: "pop-up-style"),
     ]
 }
@@ -106,7 +106,7 @@ struct GuidePicture: View {
         case .agents: agents
         case .popupStyles: popupStyles
         case .popupLadder: popupLadder
-        case .popupDigest: popup(.review, .digest, scale: 0.66, rows: 6)
+        case .popupDigest: popup(.review, .digest, scale: 0.52, rows: 4, open: 0)
         }
     }
 
@@ -363,12 +363,14 @@ struct GuidePicture: View {
     }
 
     /// A real panel of `c` in `style`, as it first appears (Capsule and Island collapsed), without its transparent inset.
-    /// The Digest: a burst of `rows` items.
-    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat, rows: Int = 2) -> some View {
+    /// The group block: a burst of `rows` items, `open` (an index) opened by a click.
+    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat, rows: Int = 2, open: Int? = nil) -> some View {
         let model = style == .digest ? PanelModel.sampleDigest(rows) : PanelModel.sample(c)
         model.style = style
-        let height = style == .digest ? model.visualHeight : style.collapsed?.height ?? style.expanded.height
-        return NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+        let view = NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+        model.block.expanded = open.map { model.rows[$0].pr.id }
+        let height = style == .digest ? model.block.height(view.content.rows) : style.collapsed?.height ?? style.expanded.height
+        return view
             .frame(width: Theme.panelWidth, height: height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: Theme.panelWidth * scale, height: height * scale, alignment: .topLeading)
@@ -406,7 +408,7 @@ struct GuidePicture: View {
             .padding(.top, 22)  // level with the form's first row
             Form {
                 Section { PopupStyleRows(styles: .constant([:])) }
-                Section { DigestToggle(on: .constant(true)) }
+                Section { GroupRowsPicker(rows: .constant(.clickToExpand)) }
             }
             .formStyle(.grouped)
             .scrollDisabled(true)

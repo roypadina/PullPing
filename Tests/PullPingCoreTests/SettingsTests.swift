@@ -45,8 +45,8 @@ final class SettingsTests: XCTestCase {
         settings.markReadSeconds = -1
         settings.singleKeyShortcuts = false
         settings.menuBarDot = false
-        settings.alertStyles[.more] = .capsule
-        settings.groupBursts = false
+        settings.alertStyles[.note] = .capsule
+        settings.groupRows = .alwaysExpanded
         XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)), settings)
     }
 
@@ -55,7 +55,7 @@ final class SettingsTests: XCTestCase {
         let settings = AppSettings()
         XCTAssertTrue(settings.alertStyles.isEmpty)
         let expected: [PopupCase: AlertStyle] = [.review: .hairline, .fix: .hairline, .note: .hairline, .direct: .capsule,
-                                                 .ready: .capsule, .comments: .island, .update: .island, .more: .island]
+                                                 .ready: .capsule, .comments: .island, .update: .island]
         for c in PopupCase.allCases { XCTAssertEqual(settings.alertStyle(for: c), expected[c], c.rawValue) }
     }
 
@@ -67,12 +67,27 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(s.alertStyle(for: .fix), .hairline)
         XCTAssertEqual(s.alertStyle(for: .ready), .capsule, "Digest is never a per-case style")
         XCTAssertEqual(s.alertStyles.count, 1)
-        XCTAssertTrue(s.groupBursts, "saved before Digest: grouping starts on")
+        XCTAssertEqual(s.groupRows, .clickToExpand, "saved before the group block: Click to expand")
         for json in [#"{"alertStyles":"island","pollIntervalMinutes":10}"#, #"{"alertStyles":{"review":3},"pollIntervalMinutes":10}"#] {
             let t = try decode(json)
             XCTAssertEqual(t.alertStyle(for: .review), .hairline, json)
             XCTAssertEqual(t.pollIntervalMinutes, 10, json)
         }
+    }
+
+    /// 0.10.0: the Group bursts switch is gone (two or more is always a group) and the "N more" summary's style with it; both
+    /// are dropped silently, and a bad Updates-in-a-group value keeps the default.
+    func testGroupBurstsMigrates() throws {
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"groupBursts":false,"alertStyles":{"more":"capsule","fix":"island"},"pollIntervalMinutes":10}"#.utf8))
+        XCTAssertEqual(old.groupRows, .clickToExpand)
+        XCTAssertEqual(old.alertStyles, [.fix: .island])
+        XCTAssertEqual(old.pollIntervalMinutes, 10)
+        let saved = String(decoding: try JSONEncoder().encode(old), as: UTF8.self)
+        XCTAssertFalse(saved.contains("groupBursts"), saved)
+        XCTAssertTrue(saved.contains(#""groupRows":"clickToExpand""#), saved)
+        let bad = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"groupRows":"sideways","pollIntervalMinutes":10}"#.utf8))
+        XCTAssertEqual(bad.groupRows, .clickToExpand)
+        XCTAssertEqual(bad.pollIntervalMinutes, 10)
     }
 
     func testAlertStylesEncodeAsObject() throws {

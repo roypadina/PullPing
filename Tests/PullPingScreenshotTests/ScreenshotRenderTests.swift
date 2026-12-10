@@ -40,8 +40,11 @@ final class ScreenshotRenderTests: XCTestCase {
             try save("settings-menu-bar", MenuBarTab(store: store), NSSize(width: 650, height: MenuBarTab.height))
             try save("settings-shortcuts", ShortcutsTab(store: store), NSSize(width: 650, height: ShortcutsTab.height))
             try save("settings-popups", PopupStyleTab(store: store), NSSize(width: 650, height: PopupStyleTab.height))
-            let digest = PanelModel.sampleDigest(5)  // five rows fill the panel's fixed frame
-            try save("notification-digest", panel(digest), NSSize(width: digest.style.panelSize.width + 40, height: digest.style.panelSize.height + 40))
+            let digest = PanelModel.sampleDigest(5)
+            digest.style = .digest
+            // The card's own height: the live panel is sized for five open rows, the picture is not.
+            digest.block.room = digest.block.height(NotificationContent(model: digest, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in }).content.rows)
+            try save("notification-digest", panel(digest), NSSize(width: digest.style.panelSize.width + 40, height: digest.block.room + digest.style.inset + 40))
         }
     }
 
@@ -529,7 +532,7 @@ final class ScreenshotRenderTests: XCTestCase {
                                      PanelAction(id: Automation.handlerID, title: "New Session") {}, chevron]),
                 PanelModel(pr: pr("PR_9"), events: Array(pr("PR_9").events.suffix(1)), alert: false, account: "@dana",
                            actions: [PanelAction(id: UUID(), title: "Run Answer review feedback") {}, PanelAction(id: Automation.handlerID, title: "Handle with Agent") {}, chevron]),
-                whatsNew, draftNote, PanelModel(pr: pr("PR_1"), events: [], alert: true, account: nil, moreCount: 3),
+                whatsNew, draftNote,
             ]
             try save("panels", LazyVGrid(columns: [GridItem(.fixed(Theme.panelWidth + 40), spacing: 16), GridItem(.fixed(Theme.panelWidth + 40))], spacing: 12) {
                 ForEach(Array(models.enumerated()), id: \.offset) { self.panel($0.element) }

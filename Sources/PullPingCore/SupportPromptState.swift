@@ -46,6 +46,14 @@ public struct SupportPromptState: Codable, Equatable, Sendable {
         shownAt = shownAt.filter { $0 > now.addingTimeInterval(-365 * Self.day) } + [now]
     }
 
+    /// A card the app closed within `unseenSeconds` of showing it (a new pop-up, a window, sleep or lock): it was barely seen,
+    /// so it gives back its ask; the snooze still applies.
+    public static let unseenSeconds: TimeInterval = 10
+    public mutating func closedByApp(shownAt shown: Date, now: Date) {
+        guard now.timeIntervalSince(shown) < Self.unseenSeconds else { return }
+        shownAt.removeAll { abs($0.timeIntervalSince(shown)) < 0.001 }  // the state round-trips through JSON
+    }
+
     public mutating func record(_ answer: Answer, now: Date, appVersion: String) {
         switch answer {
         case .support: supportedAt = now
