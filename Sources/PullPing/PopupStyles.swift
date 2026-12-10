@@ -56,7 +56,7 @@ struct PopupContent {
     var rows: [PopupContent] = []
     /// A Digest row's identity: its open state follows it when rows are added or move.
     var id = ""
-    /// A Digest row that is always open (it needs reading or an answer): no click folds it away.
+    /// A Digest row that starts open (it needs reading or an answer); a click can still close it.
     var urgent = false
     /// Spoken by VoiceOver for the collapsed row.
     var accessibilityLabel: String {
@@ -113,6 +113,8 @@ struct PopupView: View {
     @Environment(\.self) var environment
     @State var hovering = false
     @State var hoverGeneration = 0
+    /// The block's state when the app passes none, kept across updates.
+    @State var ownBlock = PopupBlockState()
 
     var body: some View {
         Group {
@@ -252,7 +254,7 @@ struct PopupView: View {
 
     // MARK: Digest
 
-    var blockState: PopupBlockState { block ?? PopupBlockState() }
+    var blockState: PopupBlockState { block ?? ownBlock }
 
     /// The group block: a header, a row per item divided by hairlines, then "+N more" and the one filled button. Its top stays
     /// put; a click that opens or closes a row only grows or shrinks it downward. Hover never changes its size.
@@ -277,7 +279,7 @@ struct PopupView: View {
             .accessibilityAddTraits(.isHeader)
             ForEach(rows.prefix(shown), id: \.id) { row in
                 hairline
-                digestRow(row, open: state.isOpen(row), toggle: state.always || row.urgent ? nil : { state.toggle(row.id) })
+                digestRow(row, open: state.isOpen(row), toggle: state.always ? nil : { state.toggle(row) })
             }
             hairline
             HStack(spacing: 8) {
@@ -294,6 +296,7 @@ struct PopupView: View {
         .shadow(color: theme.shadow, radius: 12, y: 6)
         .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shapeView, onTap: onTap))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.expanded)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.closed)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(content.state)
     }
@@ -304,7 +307,7 @@ struct PopupView: View {
 
     /// One block row. Its top line never moves: symbol, state and meta, the title below, its main action drawn unfilled (the
     /// footer holds the card's one filled button) and the chevron. Open, it adds the detail and the rest of its buttons below.
-    /// `toggle` nil: always open (urgent, or Always expanded), no chevron. A click on the row runs `toggle`.
+    /// `toggle` nil: Always expanded, no chevron. A click on the row runs `toggle`. A message's text gets 3 lines, others 2.
     func digestRow(_ row: PopupContent, open: Bool, toggle: (() -> Void)?) -> some View {
         let hue = tint(theme.hue(row.level))
         let all = [row.primary].compactMap { $0 } + row.actions
@@ -312,6 +315,7 @@ struct PopupView: View {
         var main = mainIndex.map { all[$0] }
         main?.prominent = false
         let rest = all.enumerated().filter { $0.offset != mainIndex }.map { var a = $0.element; a.prominent = false; return a }
+        let lines = PopupBlockLayout.detailLines(row)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(Image(systemName: row.symbol)).font(theme.rowTitleFont).foregroundStyle(hue).frame(width: 18)
@@ -339,16 +343,16 @@ struct PopupView: View {
             .onTapGesture { toggle?() }
             if open {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: row.detail ?? "").font(theme.metaFont).foregroundStyle(theme.secondaryInk).lineLimit(2)
+                    Text(verbatim: row.detail ?? "").font(theme.metaFont).foregroundStyle(theme.secondaryInk).lineLimit(lines)
                         .help(row.detail ?? "")
-                        .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, minHeight: 15 * CGFloat(lines), maxHeight: 15 * CGFloat(lines), alignment: .topLeading)
                     HStack(spacing: 6) {
                         ForEach(Array(rest.enumerated()), id: \.offset) { _, action in button(action, plain: false) }
                     }
                     .frame(height: 26)
                 }
                 .padding(.leading, 26)
-                .frame(height: PopupBlockLayout.openRow - PopupBlockLayout.row, alignment: .top)
+                .frame(height: PopupBlockLayout.openHeight(row) - PopupBlockLayout.row, alignment: .top)
                 .transition(.opacity)
             }
         }
@@ -476,22 +480,34 @@ struct PopupView: View {
     }
 }
 
-/// A group block's rows: one opened by a click at a time (an accordion), or all open (`always`); an urgent row is always open.
+/// A group block's rows: one opened by a click at a time (an accordion), or all open (`always`). An urgent row starts open
+/// and stays open until its own click closes it.
 @MainActor @Observable final class PopupBlockState {
     var expanded: String?
+    /// Urgent rows a click closed.
+    var closed: Set<String> = []
     var always = false
     /// The card's height the screen leaves (visible frame minus margins and the shadow inset); rows that don't fit fold into "+N more".
     var room: CGFloat = .greatestFiniteMagnitude
 
     init(always: Bool = false) { self.always = always }
 
-    func isOpen(_ row: PopupContent) -> Bool { always || row.urgent || expanded == row.id }
+    func isOpen(_ row: PopupContent) -> Bool { always || expanded == row.id || (row.urgent && !closed.contains(row.id)) }
 
-    /// A click on a row: it opens and the open one closes; a click on the open one closes it.
-    func toggle(_ id: String) { expanded = expanded == id ? nil : id }
+    /// A click on a row: a closed one opens and the row a click opened before closes; an open one closes.
+    func toggle(_ row: PopupContent) {
+        if isOpen(row) {
+            if expanded == row.id { expanded = nil }
+            if row.urgent { closed.insert(row.id) }
+        } else {
+            expanded = row.id
+            closed.remove(row.id)
+        }
+    }
 
-    func shown(_ rows: [PopupContent]) -> Int { PopupBlockLayout.shown(rows.map(isOpen), room: room) }
-    func height(_ rows: [PopupContent]) -> CGFloat { PopupBlockLayout.height(rows.map(isOpen), shown: shown(rows)) }
+    func rowHeight(_ row: PopupContent) -> CGFloat { isOpen(row) ? PopupBlockLayout.openHeight(row) : PopupBlockLayout.row }
+    func shown(_ rows: [PopupContent]) -> Int { PopupBlockLayout.shown(rows.map(rowHeight), room: room) }
+    func height(_ rows: [PopupContent]) -> CGFloat { PopupBlockLayout.height(rows.map(rowHeight), shown: shown(rows)) }
 }
 
 /// The group block's geometry, pure: header, rows (each with its hairline above), footer (hairline, "+N more", the button).
@@ -500,22 +516,24 @@ enum PopupBlockLayout {
     static let header: CGFloat = 36
     static let divider: CGFloat = 1
     static let row: CGFloat = 50
-    /// An open row: its top line, a 2-line detail and the button row.
+    /// An open row: its top line, a 2-line detail and the button row; a message's 3-line text adds `extraLine`.
     static let openRow: CGFloat = 122
+    static let extraLine: CGFloat = 15
     static let footer: CGFloat = 44
-    /// Five open rows: the block's panel never needs more.
-    static var maxHeight: CGFloat { height(Array(repeating: true, count: maxRows), shown: maxRows) }
+    /// Five open messages: the block's panel never needs more.
+    static var maxHeight: CGFloat { height(Array(repeating: openRow + extraLine, count: maxRows), shown: maxRows) }
 
-    /// Rows shown: at most `maxRows`, and only as many as fit `room` (at least one).
-    static func shown(_ open: [Bool], room: CGFloat) -> Int {
-        var count = min(open.count, maxRows)
-        while count > 1, height(open, shown: count) > room { count -= 1 }
+    static func detailLines(_ row: PopupContent) -> Int { row.detailLines > 2 ? 3 : 2 }
+    static func openHeight(_ row: PopupContent) -> CGFloat { openRow + (detailLines(row) > 2 ? extraLine : 0) }
+
+    /// Rows shown (each at its height, hairline included): at most `maxRows`, and only as many as fit `room` (at least one).
+    static func shown(_ heights: [CGFloat], room: CGFloat) -> Int {
+        var count = min(heights.count, maxRows)
+        while count > 1, height(heights, shown: count) > room { count -= 1 }
         return count
     }
 
-    static func height(_ open: [Bool], shown: Int) -> CGFloat {
-        header + open.prefix(shown).reduce(0) { $0 + ($1 ? openRow : row) } + footer
-    }
+    static func height(_ heights: [CGFloat], shown: Int) -> CGFloat { header + heights.prefix(shown).reduce(0, +) + footer }
 }
 
 /// The pop-up's buttons. Custom on purpose: the panel is never key, so system `.borderedProminent` buttons would draw in their

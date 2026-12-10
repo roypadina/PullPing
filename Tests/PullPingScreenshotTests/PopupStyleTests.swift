@@ -55,13 +55,14 @@ final class PopupStyleTests: XCTestCase {
     /// At most five rows, the rest under "+N more"; the block grows a row at a time.
     func test_blockRowsAndOverflow() {
         typealias L = PopupBlockLayout
-        XCTAssertEqual(L.shown(Array(repeating: false, count: 6), room: .greatestFiniteMagnitude), 5)
-        XCTAssertEqual(L.shown(Array(repeating: false, count: 2), room: .greatestFiniteMagnitude), 2)
-        XCTAssertEqual(L.height([false, false], shown: 2), 36 + 2 * 50 + 44)
-        XCTAssertEqual(L.height([false, true], shown: 2), 36 + 50 + 122 + 44)
-        XCTAssertEqual(L.shown([true, true, true], room: 36 + 2 * 122 + 44), 2, "only what fits")
-        XCTAssertEqual(L.shown([true, true], room: 10), 1, "at least one row")
+        XCTAssertEqual(L.shown(Array(repeating: L.row, count: 6), room: .greatestFiniteMagnitude), 5)
+        XCTAssertEqual(L.shown(Array(repeating: L.row, count: 2), room: .greatestFiniteMagnitude), 2)
+        XCTAssertEqual(L.height([L.row, L.row], shown: 2), 36 + 2 * 50 + 44)
+        XCTAssertEqual(L.height([L.row, L.openRow], shown: 2), 36 + 50 + 122 + 44)
+        XCTAssertEqual(L.shown([122, 122, 122], room: 36 + 2 * 122 + 44), 2, "only what fits")
+        XCTAssertEqual(L.shown([122, 122], room: 10), 1, "at least one row")
         XCTAssertEqual(AlertStyle.digest.expandedHeight, L.maxHeight)
+        XCTAssertEqual(L.openHeight(content(PanelModel.sample(.note, id: "note:x"))), 122 + 15, "a message's text keeps its 3 lines")
         let six = content(PanelModel.sampleDigest(6))
         XCTAssertEqual(six.rows.count, 6)
         XCTAssertEqual(six.state, "6 updates")
@@ -73,23 +74,34 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertEqual(NotificationContent.ago(Date(timeIntervalSince1970: 0), now: Date(timeIntervalSince1970: 3 * 3600)), "3 h")
     }
 
-    /// Click to expand: a click opens a row and closes the open one; a second click closes it. Only the block's height changes.
-    /// Always expanded: every row is open, none can close.
+    /// Click to expand: a click opens a row and closes the row a click opened before; a second click closes it. An urgent row
+    /// starts open and a click closes it. Only the block's height changes. Always expanded: every row is open.
     func test_accordion() {
         let rows = content(PanelModel.sampleDigest(4)).rows  // review, fix (urgent), direct, ready
         let state = PopupBlockState()
-        let closed = state.height(rows)
+        let start = state.height(rows)
         XCTAssertEqual(rows.map(state.isOpen), [false, true, false, false])
-        state.toggle(rows[0].id)
+        state.toggle(rows[0])
         XCTAssertEqual(rows.map(state.isOpen), [true, true, false, false])
-        XCTAssertEqual(state.height(rows), closed + 122 - 50)
-        state.toggle(rows[2].id)
+        XCTAssertEqual(state.height(rows), start + 122 - 50)
+        state.toggle(rows[2])
         XCTAssertEqual(rows.map(state.isOpen), [false, true, true, false], "accordion: the open one closes")
-        state.toggle(rows[2].id)
+        state.toggle(rows[2])
         XCTAssertEqual(rows.map(state.isOpen), [false, true, false, false])
-        XCTAssertEqual(state.height(rows), closed)
+        XCTAssertEqual(state.height(rows), start)
+        state.toggle(rows[1])
+        XCTAssertEqual(rows.map(state.isOpen), [false, false, false, false], "an urgent row closes on a click")
+        state.toggle(rows[1])
+        XCTAssertEqual(rows.map(state.isOpen), [false, true, false, false])
         state.always = true
         XCTAssertEqual(rows.map(state.isOpen), [true, true, true, true])
+    }
+
+    /// While the pointer is on the pop-up, changes wait for it to leave; the pop-up's own buttons act at once.
+    func test_hoverHolds() {
+        XCTAssertTrue(NotificationPanels.holds(hovering: true, acting: false))
+        XCTAssertFalse(NotificationPanels.holds(hovering: true, acting: true))
+        XCTAssertFalse(NotificationPanels.holds(hovering: false, acting: false))
     }
 
     /// Urgent rows start (and stay) open: a fix, an offer to answer, a note. The rest wait for a click.
@@ -306,9 +318,9 @@ extension ScreenshotRenderTests {
         for (mode, dark) in modes {
             for (list, ids) in [(GuideApp.tour, ["notifications", "pop-up-style"]), (GuideApp.news, ["pop-up-styles", "digest", "style-per-case"])] {
                 let isNews = list.first?.list == .news
-                // As a user updating from 0.8.1 sees them: What's New badges, tour capsules for new and updated pages.
-                let labels = isNews ? list.map { GuidePageLabel(badge: GuideSchedule.badge($0, seen: "0.8.1").text) }
-                    : list.map { GuidePageLabel(badge: GuideSchedule.tourCapsule($0, tourSeen: "0.8.1")) }
+                // As a user updating from 0.9.1 sees them: What's New badges, tour capsules for new and updated pages.
+                let labels = isNews ? list.map { GuidePageLabel(badge: GuideSchedule.badge($0, seen: "0.9.1").text) }
+                    : list.map { GuidePageLabel(badge: GuideSchedule.tourCapsule($0, tourSeen: "0.9.1")) }
                 for id in ids {
                     let model = GuideModel(pages: list, labels: labels, isNews: isNews)
                     model.page = try XCTUnwrap(list.firstIndex { $0.id == id })
@@ -318,7 +330,7 @@ extension ScreenshotRenderTests {
                 }
             }
         }
-        sections.insert(("Guide + What's New", "What's New: pop-up-styles (hero) and style-per-case; tour: pop-up-style (new, after notifications) and notifications (stamped updated NEXT). Badges read \"New in NEXT\" until the release stamps them.", guide), at: 0)
+        sections.insert(("Guide + What's New", "As a user updating from 0.9.1 sees them. What's New: digest (the group block, updated NEXT), pop-up-styles and style-per-case (reworded); tour: pop-up-style (updated NEXT) and notifications. Badges read NEXT until the release stamps them.", guide), at: 0)
 
         try Self.writeIndex(sections, to: dir)
     }

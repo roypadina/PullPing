@@ -57,7 +57,8 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 }
 
 /// One panel top-right, never more: a lone pop-up in its case's style, or, from the second item on, the group block (one card,
-/// a row per item, newest first). Nothing ever moves another window, so nothing moves under the pointer.
+/// a row per item, newest first). Nothing ever moves another window; while the pointer is on the pop-up, changes that would
+/// move its rows wait until it leaves (`held`).
 @MainActor
 final class NotificationPanels {
     static let shared = NotificationPanels()
@@ -72,6 +73,9 @@ final class NotificationPanels {
         /// The pointer is on it: the hide timer waits for it to leave (a row dropped or joined mid-read restarts nothing).
         var hovering = false
         var hide: Task<Void, Never>?
+        /// Changes that arrived while the pointer was on it: they would move or resize what it points at, so they wait for it
+        /// to leave (`held`).
+        var pending: [() -> Void] = []
         init(prID: String, panel: NSPanel, model: PanelModel, autoHide: Int) {
             self.prID = prID; self.panel = panel; self.model = model; self.autoHide = autoHide
         }
@@ -83,6 +87,8 @@ final class NotificationPanels {
     /// (a made-up pop-up never hides a real one).
     private var parked: Entry?
     private var nextAnnouncement = Date.distantPast
+    /// A button on the pop-up is running: what it changes (its row goes) applies at once, pointer or not.
+    private var acting = false
     private static let margin: CGFloat = 12
     private static let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
     /// Settings › Pop-ups' Preview panel.
@@ -112,16 +118,37 @@ final class NotificationPanels {
         model.note != nil || hasOffer(model) || Notify.popupCase(model.events, pr: model.pr) == .fix
     }
 
-    /// A panel the hide timer leaves alone: an alert, a pinned one, or a block holding an alert or an offer to answer (its Run
-    /// button would go before it can be used; a lone panel with an offer starts pinned).
+    /// A panel the hide timer leaves alone: an alert, a pinned one, or a block holding an alert or an offer to answer among the
+    /// rows it shows (its Run button would go before it can be used; a lone panel with an offer starts pinned).
     static func staysUp(_ model: PanelModel) -> Bool {
-        model.alert || model.pinned || model.rows.contains { $0.alert || hasOffer($0) }
+        model.alert || model.pinned || model.rows.prefix(PopupBlockLayout.maxRows).contains { $0.alert || hasOffer($0) }
     }
+
+    /// Whether a change waits for the pointer to leave: it does while the pointer is on the pop-up, unless one of the pop-up's
+    /// own buttons made it.
+    static func holds(hovering: Bool, acting: Bool) -> Bool { hovering && !acting }
+
+    /// The entry an item would be in: the real one a preview set aside, or the one on screen.
+    private func entry(for prID: String) -> Entry? { prID != Self.previewID && isPreviewShowing ? parked : current }
 
     /// The model showing `prID`: the lone panel or a block row.
     private func model(showing prID: String) -> PanelModel? {
-        guard let current else { return nil }
-        return current.prID == prID ? current.model : current.model.rows.first { $0.pr.id == prID }
+        guard let entry = entry(for: prID) else { return nil }
+        return entry.prID == prID ? entry.model : entry.model.rows.first { $0.pr.id == prID }
+    }
+
+    /// Queues `change` on the panel on screen while the pointer is on it (`holds`); true when queued.
+    private func held(_ change: @escaping () -> Void) -> Bool {
+        guard let entry = current, Self.holds(hovering: entry.hovering, acting: acting) else { return false }
+        entry.pending.append(change)
+        return true
+    }
+
+    /// Runs a pop-up button's action: the row it closes goes at once.
+    private func act(_ run: () -> Void) {
+        acting = true
+        defer { acting = false }
+        run()
     }
     private(set) var lastPreviewCase = PopupCase.review
     private(set) var isDigestPreview = false
@@ -129,6 +156,7 @@ final class NotificationPanels {
 
     /// `actions`: Run and Handle with Agent buttons, offers first.
     func show(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, autoHide: Int, actions: [PanelAction] = []) {
+        if held({ [weak self] in self?.show(pr: pr, events: events, alert: alert, account: account, autoHide: autoHide, actions: actions) }) { return }
         endPreview()
         if let model = model(showing: pr.id) {
             model.pr = pr
@@ -145,6 +173,7 @@ final class NotificationPanels {
             if let block = current, block.prID == Self.digestID, let row = block.model.rows.firstIndex(where: { $0 === model }) {
                 block.model.rows.insert(block.model.rows.remove(at: row), at: 0)  // newest first
                 block.model.alert = block.model.alert || alert
+                SupportPrompt.shared.makeWay()  // news keeps arriving: no support card right after it
             } else if !model.pinned, Self.hasOffer(model) {  // an offer to answer opens it
                 model.pinned = true
             }
@@ -158,6 +187,7 @@ final class NotificationPanels {
     /// An alert that is not about a pull request, with its buttons (e.g. "a CLI change made this automation automatic"); a
     /// newer note with the same `id` replaces it in place. Beside anything else it is a row of the group block.
     func show(note: String, title: String, id key: UUID, actions: [PanelAction]) {
+        if held({ [weak self] in self?.show(note: note, title: title, id: key, actions: actions) }) { return }
         endPreview()
         let id = "note:\(key)"
         if let model = model(showing: id) {
@@ -179,6 +209,7 @@ final class NotificationPanels {
             let block = current!.model
             block.rows.insert(model, at: 0)
             block.alert = block.alert || model.alert
+            SupportPrompt.shared.makeWay()
             scheduleHide(seconds: autoHide)
             announce(block)
         case .newDigest:
@@ -220,32 +251,34 @@ final class NotificationPanels {
 
     /// Handle with Agent's buttons on an open panel, swapped in place (a found session arrived); no panel, nothing.
     func replaceHandlerActions(prID: String, _ actions: [PanelAction]) {
-        endPreview()
+        if held({ [weak self] in self?.replaceHandlerActions(prID: prID, actions) }) { return }
         // Only on a panel whose events show the handler (its kinds), as `Store.show` decides.
         guard let model = model(showing: prID), store?.handler.handlerEvent(in: model.events) != nil else { return }
         model.actions = model.actions.filter { !Self.handlerIDs.contains($0.id) } + actions
     }
 
+    /// Drops an item's pop-up or block row. A preview on screen stays: the item goes from the pop-up it set aside.
     func dismiss(prID: String) {
-        if prID != Self.previewID { endPreview() }
-        guard let current else { return }
-        if current.prID == prID {
-            remove()
-        } else if current.prID == Self.digestID, let row = current.model.rows.firstIndex(where: { $0.pr.id == prID }) {
+        guard let entry = entry(for: prID), entry.prID == prID || entry.model.rows.contains(where: { $0.pr.id == prID }) else { return }
+        if entry === current, held({ [weak self] in self?.dismiss(prID: prID) }) { return }
+        let gone = entry.prID == prID || entry.model.rows.count == 1
+        if !gone {
             // shortcut: a block down to one row stays a block (no shape change under the pointer) until it hides or is closed.
-            let block = current.model
-            block.rows.remove(at: row)
-            if block.rows.isEmpty {
-                remove()
-            } else {
-                block.alert = block.rows.contains { $0.alert }
-                scheduleHide(seconds: current.autoHide)
-            }
+            let block = entry.model
+            block.rows.removeAll { $0.pr.id == prID }
+            block.alert = block.rows.contains { $0.alert }
+            if entry === current { scheduleHide(seconds: entry.autoHide) }
+        } else if entry === current {
+            remove()
+        } else {
+            close(entry)
+            parked = nil
         }
     }
 
+    /// Everything goes, also what waited for the pointer.
     func dismissAll() {
-        remove(restore: false)
+        remove(restore: false, replay: false)
         if let parked { close(parked) }
         parked = nil
     }
@@ -254,6 +287,7 @@ final class NotificationPanels {
     /// goes when nothing is left (approved, request removed, merged, untracked). Waits while a preview has the screen.
     func dropStaleReviews(_ prs: [String: TrackedPR]) {
         guard let current, !isPreviewShowing else { return }
+        if held({ [weak self] in self?.dropStaleReviews(prs) }) { return }
         let reviewKinds: Set<EventKind> = [.reviewRequested, .reviewReminder, .newCommits, .reviewDismissed, .readyForReview]
         for model in [current.model] + current.model.rows {
             // Review asks only; a draft keeps its panel (it never waits on me, so the check would close it unread), and so does
@@ -302,23 +336,29 @@ final class NotificationPanels {
         let content = NotificationContent(
             model: model,
             onOpen: { [weak self] in
-                guard let store = self?.store, !preview else { return close() }
-                if prID != Self.digestID { store.open(prID) } else { close(); MainWindow.shared.show() }
+                guard let self, let store, !preview else { return close() }
+                if prID != Self.digestID { act { store.open(prID) } } else { close(); MainWindow.shared.show() }
             },
             onSnooze: { [weak self] in
                 guard !preview else { return close() }
-                Self.popUpSnoozeMenu { self?.store?.snooze([prID], $0) }
+                Self.popUpSnoozeMenu { option in self?.act { self?.store?.snooze([prID], option) } }
             },
-            onMute: { [weak self] in if preview { close() } else { self?.store?.setMuted([prID], true) } },
+            onMute: { [weak self] in if preview { close() } else { self?.act { self?.store?.setMuted([prID], true) } } },
             onDismiss: close,
-            openPR: { [weak self] id in if preview { close() } else { self?.store?.open(id) } },
-            dismissPR: { [weak self] id in if preview { close() } else { self?.dismiss(prID: id) } },
-            snoozePR: { [weak self] id in if preview { close() } else { Self.popUpSnoozeMenu { self?.store?.snooze([id], $0) } } },
-            mutePR: { [weak self] id in if preview { close() } else { self?.store?.setMuted([id], true) } },
+            openPR: { [weak self] id in if preview { close() } else { self?.act { self?.store?.open(id) } } },
+            dismissPR: { [weak self] id in if preview { close() } else { self?.act { self?.dismiss(prID: id) } } },
+            snoozePR: { [weak self] id in
+                if preview { close() } else { Self.popUpSnoozeMenu { option in self?.act { self?.store?.snooze([id], option) } } }
+            },
+            mutePR: { [weak self] id in if preview { close() } else { self?.act { self?.store?.setMuted([id], true) } } },
             onHover: { [weak self, weak entry] hovering in
                 guard let self, let entry, self.current === entry else { return }
                 entry.hovering = hovering
-                if hovering { entry.hide?.cancel() } else { self.scheduleHide(seconds: entry.autoHide) }
+                if hovering { entry.hide?.cancel(); return }
+                let pending = entry.pending  // what arrived meanwhile, in order
+                entry.pending = []
+                pending.forEach { $0() }
+                if self.current === entry { self.scheduleHide(seconds: entry.autoHide) }
             },
             onPin: { [weak self, weak entry] in
                 guard let self, let entry, self.current === entry else { return }
@@ -354,8 +394,9 @@ final class NotificationPanels {
         }
     }
 
-    /// Closes the panel on screen; a closing preview brings back what it set aside (`restore`).
-    private func remove(restore: Bool = true) {
+    /// Closes the panel on screen; a closing preview brings back what it set aside (`restore`). What waited for the pointer
+    /// then comes (`replay`).
+    private func remove(restore: Bool = true, replay: Bool = true) {
         guard let entry = current else { return }
         current = nil
         close(entry)
@@ -365,6 +406,9 @@ final class NotificationPanels {
             back.panel.orderFrontRegardless()
             scheduleHide(seconds: back.autoHide)
         }
+        let pending = entry.pending
+        entry.pending = []
+        if replay { pending.forEach { $0() } }
     }
 
     private func close(_ entry: Entry) {
