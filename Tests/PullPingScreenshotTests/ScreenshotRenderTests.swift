@@ -529,7 +529,7 @@ final class ScreenshotRenderTests: XCTestCase {
                                      PanelAction(id: Automation.handlerID, title: "New Session") {}, chevron]),
                 PanelModel(pr: pr("PR_9"), events: Array(pr("PR_9").events.suffix(1)), alert: false, account: "@dana",
                            actions: [PanelAction(id: UUID(), title: "Run Answer review feedback") {}, PanelAction(id: Automation.handlerID, title: "Handle with Agent") {}, chevron]),
-                whatsNew, draftNote, PanelModel(pr: pr("PR_1"), events: [], alert: true, account: nil, moreCount: 3),
+                whatsNew, draftNote,
             ]
             try save("panels", LazyVGrid(columns: [GridItem(.fixed(Theme.panelWidth + 40), spacing: 16), GridItem(.fixed(Theme.panelWidth + 40))], spacing: 12) {
                 ForEach(Array(models.enumerated()), id: \.offset) { self.panel($0.element) }

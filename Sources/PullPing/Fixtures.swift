@@ -248,7 +248,7 @@ enum Fixtures {
 }
 
 extension PanelModel {
-    /// A made-up burst for the Digest's Preview, the Guide's pictures and the review renders: `count` items (≤ 6), newest first.
+    /// A made-up burst for the group block's Preview, the Guide's pictures and the review renders: `count` items (≤ 6), newest first.
     static func sampleDigest(_ count: Int = 6, now: Date = Date()) -> PanelModel {
         let items: [(PopupCase, String, Int, String, Double)] = [
             (.review, "acme/api", 214, "Add rate limits to the export endpoint", 0),
@@ -261,7 +261,7 @@ extension PanelModel {
                                 events: [], alert: true, account: nil)
         digest.style = .digest
         digest.rows = items.prefix(count).map { c, repo, number, title, minutes in
-            let row = sample(c)
+            let row = sample(c, id: "SAMPLE-\(number)")
             (row.pr.repo, row.pr.number, row.pr.title) = (repo, number, title)
             row.events = row.events.map { var event = $0; event.at = now.addingTimeInterval(-minutes * 60); return event }
             return row
@@ -271,9 +271,9 @@ extension PanelModel {
 
     /// A made-up notification of each case for Settings › Pop-ups' Preview, the Guide's pictures and the review renders. Fixed,
     /// public-clean data; never saved, its buttons do nothing.
-    static func sample(_ c: PopupCase) -> PanelModel {
+    static func sample(_ c: PopupCase, id: String = "SAMPLE") -> PanelModel {
         let now = Date(timeIntervalSince1970: 1_796_000_000)
-        var pr = TrackedPR(id: "SAMPLE", accountID: Fixtures.personal.id, firstTrackedAt: now)
+        var pr = TrackedPR(id: id, accountID: Fixtures.personal.id, firstTrackedAt: now)
         pr.repo = "acme/api"
         pr.number = 214
         pr.title = "Add rate limits to the export endpoint"
@@ -305,10 +305,10 @@ extension PanelModel {
             pr.ci = .success
             events = event(.ciPassed, "CI")
             actions = [PanelAction(id: UUID(), title: "Run Deploy Preview") {}]
-        case .note, .more:
+        case .note:
             break
         }
-        let model = PanelModel(pr: pr, events: events, alert: true, account: "@dana", moreCount: c == .more ? 3 : nil, actions: actions)
+        let model = PanelModel(pr: pr, events: events, alert: true, account: "@dana", actions: actions)
         if c == .note {
             model.note = ("Example message", "PullPing's own messages look like this, for example when an automation changed.")
             model.actions = [PanelAction(id: UUID(), title: "Notification Settings") {}]

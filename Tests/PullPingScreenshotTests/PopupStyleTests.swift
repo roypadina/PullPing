@@ -4,84 +4,107 @@ import SwiftUI
 import XCTest
 @testable import PullPing
 
-/// Pop-up styles: stack math and the Island's contrast. Pure, no windows.
+/// Pop-up styles: the group block's geometry and accordion, and the themes' contrast. Pure, no windows.
 @MainActor
 final class PopupStyleTests: XCTestCase {
-    func test_stackOffsets() {
-        XCTAssertEqual(NotificationPanels.stackOffsets([120, 44, 36, 36], gap: 8, room: 600), [0, 128, 180, 224])
-        XCTAssertEqual(NotificationPanels.stackOffsets([120, 120], gap: 8, room: 100), [0, 0], "clamps to the last slot that fits")
-    }
-
-    /// Every stack that can be on screen with grouping off, a style picked per case, a note or a Preview beside a pill: opening
-    /// any pill (hover or pin) pushes the panels below it down, never covers them; panels above it, and the open one, stay put;
-    /// "+N more" stays last; everything fits a small laptop screen (room = visibleFrame below the menu bar, minus the margin).
-    func test_stackNeverCovers() {
-        func model(_ c: PopupCase, _ style: AlertStyle) -> PanelModel {
-            let m = PanelModel.sample(c)
-            m.style = style
-            return m
-        }
-        let room: CGFloat = 640  // a 13" MacBook Air at its largest text size: ~670 pt visible
-        let stacks: [[PanelModel]] = [
-            [model(.review, .hairline), model(.direct, .capsule), model(.comments, .island), model(.more, .island)],  // default ladder, grouping off
-            [model(.comments, .island), model(.direct, .island), model(.ready, .capsule), model(.more, .capsule)],     // pills picked in Settings
-            [model(.review, .capsule), model(.fix, .capsule), model(.direct, .capsule), model(.more, .island)],
-            [model(.note, .hairline), model(.comments, .island)],                                                    // a note beside a pill
-            [model(.comments, .island), model(.update, .capsule)],                                                   // Preview beside a pill
-        ]
-        for (n, stack) in stacks.enumerated() {
-            let closed = NotificationPanels.stackOffsets(stack.map(\.visualHeight), gap: 8, room: room)
-            for (i, opened) in stack.enumerated() where opened.style.collapsed != nil && opened.moreCount == nil && opened.visualHeight < opened.style.expanded.height {
-                opened.hovered = true
-                let heights = stack.map(\.visualHeight)
-                let offsets = NotificationPanels.stackOffsets(heights, gap: 8, room: room)
-                XCTAssertEqual(offsets[i], closed[i], "stack \(n): the opened panel stays put")
-                XCTAssertEqual(Array(offsets[..<i]), Array(closed[..<i]), "stack \(n): panels above stay put")
-                var drawn = heights  // what is on screen: the opened pill at its full height, whatever the layout reserved
-                drawn[i] = opened.style.expanded.height
-                for k in 1..<stack.count {
-                    XCTAssertGreaterThanOrEqual(offsets[k], offsets[k - 1] + drawn[k - 1], "stack \(n), panel \(i) open: \(k) is not covered")
-                }
-                XCTAssertLessThanOrEqual(offsets.last! + drawn.last!, room, "stack \(n): inside the screen")
-                opened.hovered = false
-            }
-            XCTAssertEqual(NotificationPanels.stackOffsets(stack.map(\.visualHeight), gap: 8, room: room), closed, "stack \(n): back up when it closes")
-        }
-    }
-
-    /// Hairline's height reserves the open card; a compact style its row, unless pinned or a note; the summary never opens.
-    func test_visualHeight() {
-        let model = PanelModel.sample(.comments)
-        model.style = .island
-        XCTAssertEqual(model.visualHeight, 36)
-        model.pinned = true
-        XCTAssertEqual(model.visualHeight, 128)
-        let note = PanelModel.sample(.note)
-        note.style = .capsule
-        XCTAssertEqual(note.visualHeight, 116)
-        let more = PanelModel.sample(.more)
-        (more.style, more.pinned) = (.capsule, true)
-        XCTAssertEqual(more.visualHeight, 44)
-        let card = PanelModel.sample(.review)
-        XCTAssertEqual(card.visualHeight, 120)
-    }
-
-    /// Bursts: one item keeps its own style, a second folds them into a Digest, later ones join it; grouping off stacks.
-    func test_digestPlacement() {
+    /// One item: its own panel in its case's style. A second (pull request or note) folds both into the group block; later ones
+    /// join it. The preview never counts (it steps aside). Only one panel is ever on screen, so none can move another.
+    func test_placement() {
         typealias P = NotificationPanels
-        XCTAssertEqual(P.placement(itemPanels: 0, digestShowing: false, grouping: true), .own)
-        XCTAssertEqual(P.placement(itemPanels: 1, digestShowing: false, grouping: true), .newDigest)
-        XCTAssertEqual(P.placement(itemPanels: 3, digestShowing: false, grouping: true), .newDigest)
-        XCTAssertEqual(P.placement(itemPanels: 0, digestShowing: true, grouping: true), .intoDigest)
-        XCTAssertEqual(P.placement(itemPanels: 1, digestShowing: false, grouping: false), .own)
-        XCTAssertEqual(P.placement(itemPanels: 0, digestShowing: true, grouping: false), .own)
+        XCTAssertEqual(P.placement(shown: nil), .own, "a single item uses the single panel")
+        XCTAssertEqual(P.placement(shown: P.previewID), .own)
+        XCTAssertEqual(P.placement(shown: "PR_1"), .newDigest)
+        XCTAssertEqual(P.placement(shown: "note:x"), .newDigest, "a note beside a pill folds into the block")
+        XCTAssertEqual(P.placement(shown: P.digestID), .intoDigest)
         XCTAssertTrue(P.isItemPanel("PR_1", note: false))
-        for (id, note) in [(nil, false), (P.previewID, false), (P.digestID, false), ("note:x", true)] as [(String?, Bool)] {
-            XCTAssertFalse(P.isItemPanel(id, note: note), id ?? "summary")
+        for (id, note) in [(P.previewID, false), (P.digestID, false), ("note:x", true)] {
+            XCTAssertFalse(P.isItemPanel(id, note: note), id)
         }
     }
 
-    /// The hide timer leaves alerts, pinned panels and a Digest with an alert or an offer row; a Digest of banners hides.
+    /// The panel's frame depends on its style and the screen only: its top edge sits `margin` under the visible frame's top
+    /// whatever else happens (the 0.9 stack moved a hovered panel when one above it hid; there is no "above" now). A block
+    /// on a small screen is capped to the visible frame and shows fewer rows.
+    func test_frameFitsAndTopStays() {
+        let screens = [NSRect(x: 0, y: 0, width: 1470, height: 919), NSRect(x: 0, y: 0, width: 1280, height: 520)]
+        for visible in screens {
+            for style in AlertStyle.allCases {
+                let frame = NotificationPanels.frame(style, in: visible)
+                XCTAssertEqual(frame.maxY, visible.maxY - 12, "\(style): top edge fixed")
+                // The card; the transparent shadow inset around it may reach past the screen edge.
+                let card = NSRect(x: frame.minX + style.inset, y: frame.minY + style.inset, width: frame.width - 2 * style.inset,
+                                  height: frame.height - style.inset)
+                XCTAssertTrue(visible.contains(card), "\(style) inside \(visible)")
+                XCTAssertLessThanOrEqual(frame.height, visible.height - 24)
+            }
+            let frame = NotificationPanels.frame(.digest, in: visible)
+            let block = PanelModel.sampleDigest(6)
+            block.style = .digest
+            block.block.room = frame.height - AlertStyle.digest.inset
+            block.block.always = true
+            let rows = content(block).rows
+            XCTAssertLessThanOrEqual(block.block.height(rows), block.block.room, "every row open still fits \(visible)")
+            XCTAssertGreaterThanOrEqual(block.block.shown(rows), 1)
+        }
+        let small = NotificationPanels.frame(.digest, in: screens[1])
+        let state = PopupBlockState(always: true)
+        state.room = small.height - AlertStyle.digest.inset
+        XCTAssertLessThan(state.shown(content(PanelModel.sampleDigest(6)).rows), 5, "a small screen folds open rows into +N more")
+    }
+
+    /// At most five rows, the rest under "+N more"; the block grows a row at a time.
+    func test_blockRowsAndOverflow() {
+        typealias L = PopupBlockLayout
+        XCTAssertEqual(L.shown(Array(repeating: false, count: 6), room: .greatestFiniteMagnitude), 5)
+        XCTAssertEqual(L.shown(Array(repeating: false, count: 2), room: .greatestFiniteMagnitude), 2)
+        XCTAssertEqual(L.height([false, false], shown: 2), 36 + 2 * 50 + 44)
+        XCTAssertEqual(L.height([false, true], shown: 2), 36 + 50 + 122 + 44)
+        XCTAssertEqual(L.shown([true, true, true], room: 36 + 2 * 122 + 44), 2, "only what fits")
+        XCTAssertEqual(L.shown([true, true], room: 10), 1, "at least one row")
+        XCTAssertEqual(AlertStyle.digest.expandedHeight, L.maxHeight)
+        let six = content(PanelModel.sampleDigest(6))
+        XCTAssertEqual(six.rows.count, 6)
+        XCTAssertEqual(six.state, "6 updates")
+        XCTAssertEqual(PopupBlockState().shown(six.rows), 5, "+1 more")
+        XCTAssertEqual(six.rows.first?.meta, "acme/api #214 · now")
+        XCTAssertEqual(six.rows[2].meta, "acme/cli #131 · 4 min")
+        XCTAssertEqual(Set(six.rows.map(\.id)).count, 6, "rows keep their own identity")
+        XCTAssertEqual(content(PanelModel.sampleDigest(1)).state, "1 update")
+        XCTAssertEqual(NotificationContent.ago(Date(timeIntervalSince1970: 0), now: Date(timeIntervalSince1970: 3 * 3600)), "3 h")
+    }
+
+    /// Click to expand: a click opens a row and closes the open one; a second click closes it. Only the block's height changes.
+    /// Always expanded: every row is open, none can close.
+    func test_accordion() {
+        let rows = content(PanelModel.sampleDigest(4)).rows  // review, fix (urgent), direct, ready
+        let state = PopupBlockState()
+        let closed = state.height(rows)
+        XCTAssertEqual(rows.map(state.isOpen), [false, true, false, false])
+        state.toggle(rows[0].id)
+        XCTAssertEqual(rows.map(state.isOpen), [true, true, false, false])
+        XCTAssertEqual(state.height(rows), closed + 122 - 50)
+        state.toggle(rows[2].id)
+        XCTAssertEqual(rows.map(state.isOpen), [false, true, true, false], "accordion: the open one closes")
+        state.toggle(rows[2].id)
+        XCTAssertEqual(rows.map(state.isOpen), [false, true, false, false])
+        XCTAssertEqual(state.height(rows), closed)
+        state.always = true
+        XCTAssertEqual(rows.map(state.isOpen), [true, true, true, true])
+    }
+
+    /// Urgent rows start (and stay) open: a fix, an offer to answer, a note. The rest wait for a click.
+    func test_urgentStartsExpanded() {
+        let block = PanelModel.sampleDigest(6)  // review, fix, direct, ready, update (Run offer), comments
+        let note = PanelModel.sample(.note, id: "note:x")
+        block.rows.insert(note, at: 0)
+        XCTAssertEqual(content(block).rows.map(\.urgent), [true, false, true, false, false, true, false])
+        XCTAssertEqual(content(block).rows.map(PopupBlockState().isOpen), [true, false, true, false, false, true, false])
+        let row = content(block).rows[1]
+        XCTAssertEqual(row.actions.last?.title, "Dismiss", "every row can be dropped")
+        XCTAssertTrue(row.actions.contains { $0.title == "Snooze…" } && row.actions.contains { $0.title == "Mute PR" }, "the item's own actions")
+    }
+
+    /// The hide timer leaves alerts, pinned panels and a block with an alert or an offer row; a block of banners hides.
     func test_staysUp() {
         let digest = PanelModel.sampleDigest(6)
         digest.alert = false
@@ -99,27 +122,13 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertEqual(AlertStyle.perCase, [.hairline, .capsule, .island])
     }
 
-    /// The Digest grows a row at a time up to five; more go to the footer, which the app words.
-    func test_digestContent() {
-        XCTAssertEqual(PanelModel.sampleDigest(2).visualHeight, 36 + 2 * 50 + 44)
-        XCTAssertEqual(PanelModel.sampleDigest(6).visualHeight, AlertStyle.digest.expandedHeight, "capped at five rows")
-        func content(_ model: PanelModel) -> PopupContent {
-            NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in }).content
-        }
-        let six = content(PanelModel.sampleDigest(6))
-        XCTAssertEqual(six.rows.count, 6)
-        XCTAssertEqual(six.detail, "+1 more in the window")
-        XCTAssertEqual(six.state, "6 pull request updates")
-        XCTAssertEqual(six.rows.first?.meta, "acme/api #214 · now")
-        XCTAssertEqual(six.rows[2].meta, "acme/cli #131 · 4 min")
-        XCTAssertNil(content(PanelModel.sampleDigest(5)).detail)
-        XCTAssertEqual(content(PanelModel.sampleDigest(1)).state, "1 pull request update")
-        XCTAssertEqual(NotificationContent.ago(Date(timeIntervalSince1970: 0), now: Date(timeIntervalSince1970: 3 * 3600)), "3 h")
+    func content(_ model: PanelModel) -> PopupContent {
+        NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in }).content
     }
 
     /// Every sample really is its case, so Preview and the pictures show what they say.
     func test_samplesMatchTheirCase() {
-        for c in PopupCase.allCases where c != .note && c != .more {
+        for c in PopupCase.allCases where c != .note {
             let model = PanelModel.sample(c)
             XCTAssertEqual(Notify.popupCase(model.events, pr: model.pr), c, c.rawValue)
         }
@@ -167,7 +176,7 @@ final class PopupStyleTests: XCTestCase {
     }
 }
 
-/// Review renders for Roy: every style × case × light/dark, the default ladder, a stack, Settings › Pop-ups and the Guide pages,
+/// Review renders for Roy: every style × case × light/dark, the default ladder, the group block, Settings › Pop-ups and the Guide pages,
 /// with an index.html. Skipped unless RENDER_STYLES is set (1 = build/popup-styles).
 ///   RENDER_STYLES=1 swift test --filter ScreenshotRenderTests/test_renderStyles
 extension ScreenshotRenderTests {
@@ -209,37 +218,12 @@ extension ScreenshotRenderTests {
         }
         sections.append(("Default ladder", "Each case in its default style, as it first appears (an offer starts open; notes are always open).", ladder))
 
-        // A real stack: three panels and the "+N more" summary in slot 4, at the live offsets.
-        var stack: [String] = []
-        for hover in [false, true] {
-            for (mode, dark) in modes {
-                let models = [PopupCase.review, .direct, .comments, .more].map { styled($0, $0.defaultStyle) }
-                models[1].hovered = hover  // the open Capsule pushes the panels below it down
-                let offsets = NotificationPanels.stackOffsets(models.map(\.visualHeight), gap: 8, room: 900)
-                let height = zip(models, offsets).map { $1 + $0.visualHeight }.max()! + 32 + 18
-                let view = ZStack(alignment: .topTrailing) {
-                    ForEach(Array(models.enumerated()), id: \.offset) { i, model in
-                        content(model, open: hover && i == 1)
-                            .offset(x: model.style.inset, y: offsets[i])
-                            .zIndex(hover && i == 1 ? 10 : Double(i))
-                    }
-                }
-                .padding(EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16 + 24))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .background(Self.backdrop(dark))
-                let name = "stack\(hover ? "-hover" : "")-\(mode)"
-                try render(view, size: NSSize(width: Theme.panelWidth + 32 + 48, height: height), dark: dark, to: file(name))
-                stack.append(name)
-            }
-        }
-        sections.append(("Stack (grouping off)", "With Group bursts off: review (Hairline), mention (Capsule), comment (Island) and the \"3 more\" summary (Island) in slot 4. -hover: the Capsule opened by the pointer pushes the panels below it down.", stack))
-
         // Every theme × style × case, collapsed (c) and open (x): a new theme or shape is rendered here without edits.
         for theme in PopupTheme.all {
         for style in AlertStyle.perCase {
             var images: [String] = []
             for c in PopupCase.allCases {
-                let states: [(String, Bool)] = style == .hairline || c == .note ? [("x", true)] : c == .more ? [("c", false)] : [("c", false), ("x", true)]
+                let states: [(String, Bool)] = style == .hairline || c == .note ? [("x", true)] : [("c", false), ("x", true)]
                 for (state, open) in states {
                     for (mode, dark) in modes {
                         let name = "\(theme.id)-\(style.rawValue)-\(c.rawValue)-\(state)-\(mode)"
@@ -269,18 +253,26 @@ extension ScreenshotRenderTests {
 
         }
 
-        // The Digest: 2 rows, 5 rows, and 6 (five shown, "+1 more" in the footer).
+        // The group block: 2, 4 and 7 items (a note on top), all closed but the urgent ones, one opened by a click, and Always
+        // expanded; plus 6 on a short screen (open rows fold into "+N more").
         var digests: [String] = []
         for theme in PopupTheme.all {
-            for count in [2, 5, 6] {
-                for (mode, dark) in modes {
-                    let name = "\(theme.id)-digest-\(count)-\(mode)"
-                    try shot(name, PanelModel.sampleDigest(count), open: true, dark: dark, theme: theme)
+            for (count, mode, room) in [(2, "click", CGFloat.greatestFiniteMagnitude), (4, "click", .greatestFiniteMagnitude), (4, "open1", .greatestFiniteMagnitude),
+                                        (7, "click", .greatestFiniteMagnitude), (7, "always", .greatestFiniteMagnitude), (6, "always-short", 520)] {
+                for (appearance, dark) in modes {
+                    let model = PanelModel.sampleDigest(min(count, 6))
+                    if count == 7 { model.rows.insert(PanelModel.sample(.note, id: "note:x"), at: 0) }
+                    model.style = .digest
+                    model.block.always = mode.hasPrefix("always")
+                    model.block.room = room
+                    if mode == "open1" { model.block.expanded = model.rows[0].pr.id }
+                    let name = "\(theme.id)-group-\(count)-\(mode)-\(appearance)"
+                    try shot(name, model, open: true, dark: dark, theme: theme)
                     digests.append(name)
                 }
             }
         }
-        sections.insert(("Digest", "The default when two or more notifications are on screen together (Settings › Pop-ups › Group bursts into a Digest). Newest first; each row has its own button; the footer holds the one filled button.", digests), at: 0)
+        sections.insert(("Group block", "Two or more notifications on screen together: one card, newest first, at most five rows then \"+N more\". click = Click to expand (default): fixes, Run offers and notes start open, the rest open on a click (open1: the first row clicked open). always = Settings › Pop-ups › Updates in a group › Always expanded; always-short = a 520 pt card room, open rows fold into +N more. The block's top never moves; a click only grows it downward.", digests), at: 0)
 
         // Click-through guard: a collapsed compact panel's frame is transparent where only the open card would draw.
         for style in [AlertStyle.capsule, .island, .digest] {
@@ -288,7 +280,7 @@ extension ScreenshotRenderTests {
             let size = style.panelSize
             let bitmap = try render(content(model, open: false), size: NSSize(width: size.width, height: size.height), dark: false,
                                     transparent: true, to: file("alpha-\(style.rawValue)"))
-            let below = style == .digest ? Int(model.visualHeight) + 40 : 100  // the Digest: past its last row
+            let below = style == .digest ? Int(model.block.height(content(model, open: false).content.rows)) + 40 : 100  // the block: past its last row
             XCTAssertEqual(bitmap.colorAt(x: Int(size.width), y: below * 2)?.alphaComponent, 0, "\(style) collapsed: empty below the row")
             XCTAssertGreaterThan(bitmap.colorAt(x: Int(size.width), y: 10 * 2)?.alphaComponent ?? 0, 0.9, "\(style) collapsed: the row is opaque")
             try? FileManager.default.removeItem(at: file("alpha-\(style.rawValue)"))

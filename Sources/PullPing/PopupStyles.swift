@@ -3,8 +3,8 @@ import SwiftUI
 
 // Pop-up kit, part 2 of 2: shapes. App-neutral: it knows `PopupContent`, `PopupTheme` and the app's style enum under the name
 // `PopupShape` (the app declares `typealias PopupShape = <its style enum>`). A new shape is one enum case, its geometry entry
-// below, one view (a `…Card` property) and one line in `PopupView.body`'s switch. The Digest is the one group shape: it draws
-// `content.rows`, one line each.
+// below, one view (a `…Card` property) and one line in `PopupView.body`'s switch. The Digest is the one group shape (the group
+// block): it draws `content.rows`, one line each, that open in place on a click (`PopupBlockState`, `PopupBlockLayout`).
 
 /// A button in a pop-up. `run` nil: a plain label (e.g. "+2").
 struct PopupAction {
@@ -51,9 +51,13 @@ struct PopupContent {
     var primary: PopupAction?
     var actions: [PopupAction] = []
     var behavior = Behavior.collapsible
-    /// Digest: one row per item, newest first (each row's level, symbol, state, meta, title and actions; a tap runs its
-    /// `primary`). The Digest shows at most `PopupShape.digestRows`; the app says how many more in `detail`.
+    /// Digest: one row per item, newest first (each row's level, symbol, state, meta, title, detail and actions). It shows at
+    /// most `PopupBlockLayout.maxRows` and as many as fit, then "+N more".
     var rows: [PopupContent] = []
+    /// A Digest row's identity: its open state follows it when rows are added or move.
+    var id = ""
+    /// A Digest row that is always open (it needs reading or an answer): no click folds it away.
+    var urgent = false
     /// Spoken by VoiceOver for the collapsed row.
     var accessibilityLabel: String {
         [state, stateDetail, title, meta].compactMap { $0 }.joined(separator: ", ")
@@ -68,15 +72,8 @@ extension PopupShape {
         case .hairline: 120
         case .capsule: 116
         case .island: 128
-        case .digest: height(rows: Self.digestRows)
+        case .digest: PopupBlockLayout.maxHeight
         }
-    }
-
-    /// Digest: rows shown at most, and the card's height for `rows` rows (header, rows, footer). Other shapes: `expandedHeight`.
-    static var digestRows: Int { 5 }
-    static var digestRowHeight: CGFloat { 50 }
-    func height(rows: Int) -> CGFloat {
-        self == .digest ? 36 + CGFloat(min(rows, Self.digestRows)) * Self.digestRowHeight + 44 : expandedHeight
     }
 
     var collapsedHeight: CGFloat? {
@@ -107,6 +104,8 @@ struct PopupView: View {
     var onPin: () -> Void = {}
     /// Hover started, or ended (0.3 s after the pointer left).
     var onHover: (Bool) -> Void = { _ in }
+    /// The Digest's open rows and the room the screen leaves it; nil: a fresh state (renders, pictures).
+    var block: PopupBlockState?
 
     @Environment(\.popupTheme) var theme
     @Environment(\.colorSchemeContrast) var contrast
@@ -124,7 +123,7 @@ struct PopupView: View {
             case .digest: digestCard
             }
         }
-        .frame(width: width + 2 * shape.inset, height: shape.expandedHeight + shape.inset, alignment: .top)
+        .frame(width: width + 2 * shape.inset, height: min(shape.expandedHeight, blockState.room) + shape.inset, alignment: .top)
         .onChange(of: hovering) { _, inside in onHover(inside) }
     }
 
@@ -253,10 +252,16 @@ struct PopupView: View {
 
     // MARK: Digest
 
+    var blockState: PopupBlockState { block ?? PopupBlockState() }
+
+    /// The group block: a header, a row per item divided by hairlines, then "+N more" and the one filled button. Its top stays
+    /// put; a click that opens or closes a row only grows or shrinks it downward. Hover never changes its size.
     var digestCard: some View {
         let shapeView = RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
-        let rows = content.rows.isEmpty ? [content] : Array(content.rows.prefix(PopupShape.digestRows))
-        let divider = Rectangle().fill(contrast == .increased ? theme.ink : theme.stroke).frame(height: 1)
+        let state = blockState
+        let rows = content.rows.isEmpty ? [content] : content.rows
+        let shown = state.shown(rows)
+        let more = rows.count - shown
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 Text(Image(systemName: content.symbol)).foregroundStyle(signal).accessibilityHidden(true)
@@ -266,56 +271,89 @@ struct PopupView: View {
                 closeButton
             }
             .font(theme.metaFont).lineLimit(1)
-            .frame(height: 36)
+            .frame(height: PopupBlockLayout.header)
             .accessibilityElement(children: .contain)
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                divider
-                digestRow(row)
+            .accessibilityLabel([content.state, content.stateDetail].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityAddTraits(.isHeader)
+            ForEach(rows.prefix(shown), id: \.id) { row in
+                hairline
+                digestRow(row, open: state.isOpen(row), toggle: state.always || row.urgent ? nil : { state.toggle(row.id) })
             }
-            if !content.rows.isEmpty, content.detail != nil || content.primary != nil {
-                divider
-                HStack(spacing: 8) {
-                    if let detail = content.detail { Text(verbatim: detail).font(theme.metaFont).foregroundStyle(theme.secondaryInk).lineLimit(1) }
-                    Spacer(minLength: 4)
-                    if let primary = content.primary { button(primary, plain: false) }
-                }
-                .frame(height: 43)
+            hairline
+            HStack(spacing: 8) {
+                if more > 0 { Text(verbatim: "+\(more) more").font(theme.metaFont).foregroundStyle(theme.secondaryInk).lineLimit(1) }
+                Spacer(minLength: 4)
+                if let primary = content.primary { button(primary, plain: false) }
             }
+            .frame(height: PopupBlockLayout.footer - PopupBlockLayout.divider)
         }
         .padding(.leading, 15).padding(.trailing, 10)
-        .frame(width: width, height: shape.height(rows: rows.count), alignment: .topLeading)
+        .frame(width: width, height: state.height(rows), alignment: .topLeading)
         .background(surface(shapeView))
         .clipShape(shapeView)
         .shadow(color: theme.shadow, radius: 12, y: 6)
         .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shapeView, onTap: onTap))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.expanded)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(content.state)
     }
 
-    /// One Digest line: symbol, state and meta, the title below; the row's filled action drawn unfilled (the footer holds the
-    /// card's one filled button). A tap on the row runs its `primary`.
-    func digestRow(_ row: PopupContent) -> some View {
+    var hairline: some View {
+        Rectangle().fill(contrast == .increased ? theme.ink : theme.stroke).frame(height: PopupBlockLayout.divider).accessibilityHidden(true)
+    }
+
+    /// One block row. Its top line never moves: symbol, state and meta, the title below, its main action drawn unfilled (the
+    /// footer holds the card's one filled button) and the chevron. Open, it adds the detail and the rest of its buttons below.
+    /// `toggle` nil: always open (urgent, or Always expanded), no chevron. A click on the row runs `toggle`.
+    func digestRow(_ row: PopupContent, open: Bool, toggle: (() -> Void)?) -> some View {
         let hue = tint(theme.hue(row.level))
-        var action = ([row.primary].compactMap { $0 } + row.actions).first { $0.prominent } ?? row.primary
-        action?.prominent = false
-        return HStack(spacing: 8) {
-            Text(Image(systemName: row.symbol)).font(theme.rowTitleFont).foregroundStyle(hue).frame(width: 18)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(verbatim: row.state).font(theme.stateFont).foregroundStyle(hue).layoutPriority(1)
-                    if let meta = row.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk).truncationMode(.middle) }
+        let all = [row.primary].compactMap { $0 } + row.actions
+        let mainIndex = all.firstIndex { $0.prominent } ?? (row.primary == nil ? nil : 0)
+        var main = mainIndex.map { all[$0] }
+        main?.prominent = false
+        let rest = all.enumerated().filter { $0.offset != mainIndex }.map { var a = $0.element; a.prominent = false; return a }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(Image(systemName: row.symbol)).font(theme.rowTitleFont).foregroundStyle(hue).frame(width: 18)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: row.state).font(theme.stateFont).foregroundStyle(hue).layoutPriority(1)
+                        if let meta = row.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk).truncationMode(.middle) }
+                    }
+                    if let title = row.title { Text(verbatim: title).font(theme.rowTitleFont).foregroundStyle(theme.ink) }
                 }
-                if let title = row.title { Text(verbatim: title).font(theme.rowTitleFont).foregroundStyle(theme.ink) }
+                .lineLimit(1)
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 4)
+                if let main { button(main, plain: false) }
+                if let toggle {
+                    iconButton(open ? "chevron.up" : "chevron.down", label: open ? "Hide Details" : "Show Details",
+                               help: open ? "Hide the details and buttons" : "Show the details and buttons", action: toggle)
+                } else {
+                    Color.clear.frame(width: 22, height: 22).accessibilityHidden(true)  // buttons stay in one column
+                }
             }
-            .lineLimit(1)
-            Spacer(minLength: 4)
-            if let action { button(action, plain: false) }
+            .frame(height: PopupBlockLayout.row - PopupBlockLayout.divider)
+            .contentShape(Rectangle())
+            .onTapGesture { toggle?() }
+            if open {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: row.detail ?? "").font(theme.metaFont).foregroundStyle(theme.secondaryInk).lineLimit(2)
+                        .help(row.detail ?? "")
+                        .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .topLeading)
+                    HStack(spacing: 6) {
+                        ForEach(Array(rest.enumerated()), id: \.offset) { _, action in button(action, plain: false) }
+                    }
+                    .frame(height: 26)
+                }
+                .padding(.leading, 26)
+                .frame(height: PopupBlockLayout.openRow - PopupBlockLayout.row, alignment: .top)
+                .transition(.opacity)
+            }
         }
-        .frame(height: PopupShape.digestRowHeight - 1)
-        .contentShape(Rectangle())
-        .onTapGesture { row.primary?.run?() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(row.accessibilityLabel)
-        .accessibilityAction { row.primary?.run?() }  // VoiceOver: open the row's item, like a click
+        .accessibilityLabel(row.accessibilityLabel + (toggle == nil ? "" : open ? ", open" : ", closed"))
     }
 
     // MARK: Shared parts
@@ -435,6 +473,48 @@ struct PopupView: View {
             }
         }
         .overlay(shape.strokeBorder(contrast == .increased ? theme.ink : theme.stroke, lineWidth: contrast == .increased ? 2 : theme.strokeWidth))
+    }
+}
+
+/// A group block's rows: one opened by a click at a time (an accordion), or all open (`always`); an urgent row is always open.
+@MainActor @Observable final class PopupBlockState {
+    var expanded: String?
+    var always = false
+    /// The card's height the screen leaves (visible frame minus margins and the shadow inset); rows that don't fit fold into "+N more".
+    var room: CGFloat = .greatestFiniteMagnitude
+
+    init(always: Bool = false) { self.always = always }
+
+    func isOpen(_ row: PopupContent) -> Bool { always || row.urgent || expanded == row.id }
+
+    /// A click on a row: it opens and the open one closes; a click on the open one closes it.
+    func toggle(_ id: String) { expanded = expanded == id ? nil : id }
+
+    func shown(_ rows: [PopupContent]) -> Int { PopupBlockLayout.shown(rows.map(isOpen), room: room) }
+    func height(_ rows: [PopupContent]) -> CGFloat { PopupBlockLayout.height(rows.map(isOpen), shown: shown(rows)) }
+}
+
+/// The group block's geometry, pure: header, rows (each with its hairline above), footer (hairline, "+N more", the button).
+enum PopupBlockLayout {
+    static let maxRows = 5
+    static let header: CGFloat = 36
+    static let divider: CGFloat = 1
+    static let row: CGFloat = 50
+    /// An open row: its top line, a 2-line detail and the button row.
+    static let openRow: CGFloat = 122
+    static let footer: CGFloat = 44
+    /// Five open rows: the block's panel never needs more.
+    static var maxHeight: CGFloat { height(Array(repeating: true, count: maxRows), shown: maxRows) }
+
+    /// Rows shown: at most `maxRows`, and only as many as fit `room` (at least one).
+    static func shown(_ open: [Bool], room: CGFloat) -> Int {
+        var count = min(open.count, maxRows)
+        while count > 1, height(open, shown: count) > room { count -= 1 }
+        return count
+    }
+
+    static func height(_ open: [Bool], shown: Int) -> CGFloat {
+        header + open.prefix(shown).reduce(0) { $0 + ($1 ? openRow : row) } + footer
     }
 }
 

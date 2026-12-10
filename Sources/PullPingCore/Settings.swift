@@ -11,23 +11,24 @@ public enum BadgeMode: String, Codable, Sendable, CaseIterable { case needsMe, a
 /// How a notification panel looks (Settings › Pop-ups), one per `PopupCase`. Shared vocabulary with MeetAlert.
 public enum AlertStyle: String, Codable, Sendable, CaseIterable {
     case hairline, capsule, island
-    /// Two or more notifications at once, as one card (`AppSettings.groupBursts`); never a per-case choice.
+    /// Two or more notifications at once, as one card (the group block, `AppSettings.groupRows`); never a per-case choice.
     case digest
 
     /// The styles a case can take (Settings › Pop-ups).
     public static var perCase: [AlertStyle] { allCases.filter { $0 != .digest } }
 }
 
-/// Which kind of notification a panel is, for its style. Precedence: `more` > `note` > the lead reason's case > `update`.
+/// Which kind of notification a panel is, for its style. Precedence: `note` > the lead reason's case > `update`.
+/// (0.10.0 dropped `more`, the "N more" summary: the group block counts the rest; a saved style for it is ignored.)
 public enum PopupCase: String, Codable, Sendable, CaseIterable, CodingKeyRepresentable {
-    case review, fix, direct, ready, comments, update, note, more
+    case review, fix, direct, ready, comments, update, note
 
     /// The default ladder: a full card for what needs action, a pill for the rest, a dark pill for the quiet ones.
     public var defaultStyle: AlertStyle {
         switch self {
         case .review, .fix, .note: .hairline
         case .direct, .ready: .capsule
-        case .comments, .update, .more: .island
+        case .comments, .update: .island
         }
     }
 
@@ -43,6 +44,9 @@ public enum PopupCase: String, Codable, Sendable, CaseIterable, CodingKeyReprese
         }
     }
 }
+
+/// Settings › Pop-ups › Updates in a group.
+public enum GroupRows: String, Codable, Sendable, CaseIterable { case clickToExpand, alwaysExpanded }
 
 public struct AppSettings: Codable, Sendable, Equatable {
     public static let pollIntervalOptions = [1, 2, 3, 5, 10, 15]
@@ -111,8 +115,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var singleKeyShortcuts = true
     /// Settings › Pop-ups: the user's choices only; a missing case uses its default (`alertStyle(for:)`).
     public var alertStyles: [PopupCase: AlertStyle] = [:]
-    /// Settings › Pop-ups › Group bursts into a Digest: two or more notifications on screen show as one Digest card.
-    public var groupBursts = true
+    /// Settings › Pop-ups › Updates in a group: the group block's rows open on a click, one at a time, or are all open.
+    public var groupRows = GroupRows.clickToExpand
 
     public init() {}
 
@@ -154,7 +158,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         alertStyles = Dictionary(uniqueKeysWithValues: (raw ?? [:]).compactMap { key, value in
             PopupCase(rawValue: key).flatMap { c in AlertStyle(rawValue: value).flatMap { AlertStyle.perCase.contains($0) ? (c, $0) : nil } }
         })
-        groupBursts = try value(.groupBursts, groupBursts)
+        // Never throws: an unknown value keeps the default. The 0.9 `groupBursts` switch is gone (two or more is always a group).
+        groupRows = ((try? c.decodeIfPresent(GroupRows.self, forKey: .groupRows)) ?? nil) ?? groupRows
         // Saved before issue tracking (no trackIssues key): the newer `assigned` reason starts on, like the rest.
         if !c.contains(.trackIssues) { badgeReasons.insert(.assigned) }
         // Saved before issues in my repositories: the new `toTriage` reason starts counted.

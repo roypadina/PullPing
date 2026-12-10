@@ -363,12 +363,14 @@ struct GuidePicture: View {
     }
 
     /// A real panel of `c` in `style`, as it first appears (Capsule and Island collapsed), without its transparent inset.
-    /// The Digest: a burst of `rows` items.
-    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat, rows: Int = 2) -> some View {
+    /// The group block: a burst of `rows` items, `open` (an index) opened by a click.
+    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat, rows: Int = 2, open: Int? = nil) -> some View {
         let model = style == .digest ? PanelModel.sampleDigest(rows) : PanelModel.sample(c)
         model.style = style
-        let height = style == .digest ? model.visualHeight : style.collapsed?.height ?? style.expanded.height
-        return NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+        let view = NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+        model.block.expanded = open.map { model.rows[$0].pr.id }
+        let height = style == .digest ? model.block.height(view.content.rows) : style.collapsed?.height ?? style.expanded.height
+        return view
             .frame(width: Theme.panelWidth, height: height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: Theme.panelWidth * scale, height: height * scale, alignment: .topLeading)
@@ -406,7 +408,7 @@ struct GuidePicture: View {
             .padding(.top, 22)  // level with the form's first row
             Form {
                 Section { PopupStyleRows(styles: .constant([:])) }
-                Section { DigestToggle(on: .constant(true)) }
+                Section { GroupRowsPicker(rows: .constant(.clickToExpand)) }
             }
             .formStyle(.grouped)
             .scrollDisabled(true)

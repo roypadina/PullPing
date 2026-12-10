@@ -233,7 +233,7 @@ struct AddAccountSheet: View {
 struct PopupStyleTab: View {
     @Bindable var store: Store
     static let label = "Pop-ups"  // the tab, and the Guide's "Settings › Pop-ups"
-    static let height: CGFloat = 660
+    static let height: CGFloat = 600
 
     var body: some View {
         Form {
@@ -247,18 +247,18 @@ struct PopupStyleTab: View {
                 Text("Hairline is a full card. Capsule is a one-line pill and Island a dark pill: both open when you point at them, and the pin keeps one open. Notifications with a Run button and PullPing's own messages open fully. A change applies to the next notification.").formFooter()
             }
             Section {
-                DigestToggle(on: $store.settings.groupBursts) { NotificationPanels.shared.showDigestPreview() }
+                GroupRowsPicker(rows: $store.settings.groupRows) { NotificationPanels.shared.showDigestPreview() }
             } footer: {
-                Text("Two or more notifications at once show as one card, newest first, each with its own button. Off: they stack, up to three, then a \"N more\" summary.").formFooter()
+                Text("Two or more notifications at once share one card, newest first, up to five; the rest wait in the window. Click a row to open it and see its buttons. Fixes, Run offers and PullPing's own messages are always open.").formFooter()
             }
             Section {
                 HStack {
                     Spacer()
                     Button("Restore Defaults") {
                         store.settings.alertStyles = [:]
-                        store.settings.groupBursts = true
+                        store.settings.groupRows = .clickToExpand
                     }
-                    .disabled(store.settings.groupBursts && PopupCase.allCases.allSatisfy { store.settings.alertStyle(for: $0) == $0.defaultStyle })
+                    .disabled(store.settings.groupRows == .clickToExpand && PopupCase.allCases.allSatisfy { store.settings.alertStyle(for: $0) == $0.defaultStyle })
                 }
             }
         }
@@ -267,6 +267,10 @@ struct PopupStyleTab: View {
         .onChange(of: store.settings.alertStyles) { _, _ in
             let panels = NotificationPanels.shared
             if panels.isPreviewShowing, !panels.isDigestPreview { panels.showPreview(panels.lastPreviewCase, style: store.settings.alertStyle(for: panels.lastPreviewCase)) }
+        }
+        .onChange(of: store.settings.groupRows) { _, _ in
+            let panels = NotificationPanels.shared
+            if panels.isPreviewShowing, panels.isDigestPreview { panels.showDigestPreview() }
         }
     }
 }
@@ -293,17 +297,22 @@ struct PopupStyleRows: View {
     }
 }
 
-/// Settings › Pop-ups › Group bursts into a Digest, with its Preview. Also in the Guide's picture.
-struct DigestToggle: View {
-    @Binding var on: Bool
+/// Settings › Pop-ups › Updates in a group, with its Preview. Also in the Guide's picture.
+struct GroupRowsPicker: View {
+    @Binding var rows: GroupRows
     var preview: (() -> Void)?
 
     var body: some View {
-        LabeledContent("Group bursts into a Digest") {
+        LabeledContent("Updates in a group") {
             HStack(spacing: 8) {
-                Toggle("Group bursts into a Digest", isOn: $on).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                Picker("Updates in a group", selection: $rows) {
+                    Text("Click to expand").tag(GroupRows.clickToExpand)
+                    Text("Always expanded").tag(GroupRows.alwaysExpanded)
+                }
+                .labelsHidden()
+                .fixedSize()
                 Button("Preview") { preview?() }
-                    .help("Show an example Digest")
+                    .help("Show an example group of notifications")
             }
         }
     }
@@ -320,7 +329,6 @@ extension PopupCase {
         case .comments: "New comments"
         case .update: "Other updates with a Run button"
         case .note: "PullPing messages"
-        case .more: "\"N more\" summary"
         }
     }
 }
