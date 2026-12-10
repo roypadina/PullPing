@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Several pop-ups at once now arrive as one group; click a row to open it.** Two or more notifications on screen together share one card that never moves other windows: newest first, up to five rows plus "+N more", growing downward from a fixed top. Each row keeps its own buttons (Open, Run, Snooze, Mute, Dismiss); changes requested, CI failures, conflicts, Run offers and PullPing's own messages start open. Choose **Click to expand** (default) or **Always expanded** in Settings → Pop-ups → Updates in a group. A single notification keeps its own style and still opens when you point at it. While you point at a notification, new ones wait (up to 10 seconds), so nothing moves under the pointer.
+- The support card's title says what it counts: "N updates pinged since <date>". A card that a notification, a window, sleep or lock closes within 10 seconds no longer counts toward its 3 asks a year.
 - PullPing's own messages join the group instead of stacking beside a notification, and **Preview** in Settings → Pop-ups sets a real notification aside until you close the preview.
 
 ### Removed

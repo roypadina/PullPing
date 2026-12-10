@@ -98,4 +98,15 @@ final class SupportPromptTests: XCTestCase {
         reminded.events = [event(.reminder)]
         XCTAssertFalse(SupportPromptState.calm([reminded]), "a reminder you set is due")
     }
+
+    /// A card the app closes within 10 s gives its ask back (the snooze stays); one seen longer keeps it.
+    func testClosedByAppGivesAskBack() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var s = SupportPromptState()
+        s.recordShown(t0)
+        s.closedByApp(shownAt: t0, now: t0.addingTimeInterval(11))
+        XCTAssertEqual(s.shownAt, [t0], "seen for 11 s: it counts")
+        s.closedByApp(shownAt: t0, now: t0.addingTimeInterval(3))
+        XCTAssertEqual(s.shownAt, [], "closed after 3 s: given back")
+    }
 }
