@@ -63,7 +63,7 @@ brew install --cask roypadina/tap/pullping
 - **Repositories.** Mute a whole repository (its new pull requests and issues too), leave repositories out of Issues in My Repositories, and narrow the window or the panel to one repository without changing any count.
 - **Keyboard friendly.** Arrow keys and Return in the panel, menu commands with shortcuts, single keys on a focused list (O, U, M, H, R; Settings → Shortcuts), VoiceOver announcements for new notifications and for what a key did.
 - **`pullping://` links** for Shortcuts and Raycast.
-- Universal binary, no third-party dependencies, no telemetry (`pullping analytics` reads only the local activity log).
+- Universal binary, no third-party dependencies, no crash reporting. One anonymous usage report a day, which you can turn off (see [Privacy](#privacy)); `pullping analytics` reads only the local activity log.
 
 ## Requirements
 
@@ -575,10 +575,23 @@ only through the toggle you turn on yourself.
 
 - **Tokens** live in your login keychain, one item per account (`com.padina.pullping.token.<id>`), plus `com.padina.pullping.token.<id>.refresh` for a Sign in with GitHub refresh token. They are sent only to GitHub and never written to a file or a log. The optional ntfy access token and fallback topic URL live there too (`com.padina.pullping.ntfy-token`, `com.padina.pullping.ntfy-fallback`).
 - **Your data stays on your Mac** in `~/Library/Application Support/PullPing` (pull request titles, activity and your mute and snooze choices) and in the app's preferences.
-- **Only `api.github.com`, `github.com` and `avatars.githubusercontent.com` are contacted** (`github.com` for Sign in with GitHub and the daily update check, whose download comes from `release-assets.githubusercontent.com`; the avatars host for account pictures), plus your ntfy server once you set up phone notifications: it receives the title, repository and latest activity of the pull requests you chose to send, and a footer line naming the sender as `pullping@<your Mac's short hostname>`.
+- **Only `api.github.com`, `github.com` and `avatars.githubusercontent.com` are contacted** (`github.com` for Sign in with GitHub and the daily update check, whose download comes from `release-assets.githubusercontent.com`; the avatars host for account pictures), plus the feedback relay below (release builds only: the daily usage report, and a bug report or feature request when you send one), plus your ntfy server once you set up phone notifications: it receives the title, repository and latest activity of the pull requests you chose to send, and a footer line naming the sender as `pullping@<your Mac's short hostname>`.
 - **Background runs** (off by default) give your agent, on your Mac, the pull request's diff and discussion and your
   clone's files; the agent's own provider (Anthropic, OpenAI) receives what it reads, as in any session you start.
-- **No telemetry, no crash reporting, no accounts on any other service.** `pullping analytics` counts what you do with pop-ups from the local activity log; nothing leaves your Mac.
+- **No crash reporting, no accounts on any other service.** `pullping analytics` counts what you do with pop-ups from the local activity log; nothing from it leaves your Mac.
+
+**Usage data (on by default in release builds).** Once a day PullPing sends one anonymous report, so I can see which versions and features are used and what to fix next. The report never holds repository names, pull request or issue titles, account names, tokens, ntfy topics, rule or prompt text, or anything that identifies you. It holds:
+
+- a random ID made on your Mac (not tied to you, your Mac or your GitHub accounts), the day, the app version and build, the macOS major version (for example 27), Apple Silicon or Intel, and your language;
+- how long ago you first ran a version with the Ko-fi card (about when you installed), in ranges (0, 1, 2–7, 8–30, 31–90, 91+ days);
+- which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as how many accounts, the check interval, phone push on/off, Ignore bots, the pop-up style per case and how many rules ([the full list](Sources/PullPing/UsageSettings.swift), `usageSettings()`);
+- counts since the last report: pop-ups shown, opened, snoozed, muted and closed, main windows opened, agent runs started, and which button you chose on the feedback and Ko-fi cards.
+
+The complete list of fields is one function: `UsageData.report` in [UsageData.swift](Sources/PullPing/UsageData.swift). The report goes through a small relay I run on Cloudflare to [TelemetryDeck](https://telemetrydeck.com) (EU-hosted, built for privacy). Neither stores your IP address. The first report waits at least 24 hours after you install or update to a version that has the switch.
+
+**Turn it off:** Settings → General → Usage Data, or `defaults write com.padina.pullping usageDataEnabled -bool false`. Off deletes the random ID and any counts not yet sent, and nothing more is sent.
+
+**Bug reports and feature requests** you send from the app go through the same relay, which stores them and opens a public GitHub issue. They hold what you type, how long the form was open (a spam check) and the app and Mac details shown under the checkbox (app and macOS version, Apple Silicon or Intel, how many accounts, phone push on/off, agent rules on/off; ticked by default, untick to leave them out). Source builds (without the release relay) open GitHub in your browser instead and send nothing.
 
 ## Uninstall
 
@@ -597,7 +610,9 @@ only through the toggle you turn on yourself.
 
 ## Feature requests and contributions
 
-Have an idea for PullPing? [Request a feature](https://github.com/roypadina/PullPing/issues/new?template=feature_request.yml) and say what you're trying to do; that matters more than the exact feature. Found a bug? [Report it](https://github.com/roypadina/PullPing/issues/new?template=bug_report.yml).
+The quickest way is from the app: **Report a Bug…** or **Request a Feature…** in the right-click menu (and the panel's ⋯ menu). No GitHub account needed; your report becomes a public GitHub issue, so leave out anything private.
+
+Or on GitHub: have an idea for PullPing? [Request a feature](https://github.com/roypadina/PullPing/issues/new?template=feature_request.yml) and say what you're trying to do; that matters more than the exact feature. Found a bug? [Report it](https://github.com/roypadina/PullPing/issues/new?template=bug_report.yml).
 
 Code is welcome too: small, focused pull requests, and an issue first for anything bigger. See [CONTRIBUTING.md](CONTRIBUTING.md).
 

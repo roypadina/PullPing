@@ -173,6 +173,14 @@ final class StatusItem: NSObject, NSPopoverDelegate {
     func makeMenu() -> NSMenu? {
         guard let store else { return nil }
         let menu = NSMenu()
+        if SupportPrompt.shared.feedbackShowing {  // the feedback card is mouse-only; same four answers here
+            menu.addItem(.sectionHeader(title: "Feedback for PullPing"))
+            menu.addItem(ClosureMenuItem(title: "Report a Bug…") { FeedbackCardPanel.answer(.report(.bug)) })
+            menu.addItem(ClosureMenuItem(title: "Request a Feature…") { FeedbackCardPanel.answer(.report(.feature)) })
+            menu.addItem(ClosureMenuItem(title: "Not Now") { FeedbackCardPanel.answer(.notNow) })
+            menu.addItem(ClosureMenuItem(title: "Don't Ask Again") { FeedbackCardPanel.answer(.never) })
+            menu.addItem(.separator())
+        }
         if SupportPrompt.shared.showing {  // the receipt card is mouse-only; same three answers here
             menu.addItem(.sectionHeader(title: "Support PullPing"))
             menu.addItem(ClosureMenuItem(title: "Tip a Coffee on Ko-fi ☕") { SupportPrompt.shared.answerFromMenu(.support) })
@@ -206,6 +214,16 @@ final class StatusItem: NSObject, NSPopoverDelegate {
         menu.addItem(ClosureMenuItem(title: Updates.menuTitle) { Updates.check() })
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem(title: "Settings…", key: ",") { SettingsWindow.shared.show() })
+        menu.addItem(.separator())
+        let bug = ClosureMenuItem(title: FeedbackKind.bug.menuTitle) { FeedbackWindow.show(.bug) }
+        bug.keyEquivalentModifierMask = []  // no modifier, so ⌥ swaps in the alternate below
+        menu.addItem(bug)
+        let previewFeedback = ClosureMenuItem(title: "Show Feedback Prompt Now") { SupportPrompt.shared.presentFeedbackCard(record: false) }  // never recorded
+        previewFeedback.keyEquivalentModifierMask = .option
+        previewFeedback.isAlternate = true
+        menu.addItem(previewFeedback)
+        menu.addItem(ClosureMenuItem(title: FeedbackKind.feature.menuTitle) { FeedbackWindow.show(.feature) })
+        menu.addItem(.separator())
         menu.addItem(ClosureMenuItem(title: "About PullPing") { AboutWindow.show() })
         let guide = ClosureMenuItem(title: "PullPing Guide") { GuideWindow.showTour() }
         guide.keyEquivalentModifierMask = []  // no modifier, so ⌥ swaps in the alternate below

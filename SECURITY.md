@@ -18,12 +18,14 @@ GitHub under **Settings → Developer settings → Personal access tokens**.
 ## Scope
 
 PullPing runs on your Mac and talks only to `api.github.com`, `github.com` (Sign in with GitHub),
-`avatars.githubusercontent.com` (account pictures) and, if you set it up, your own ntfy server.
-It requests no elevated privileges and has no telemetry (`pullping analytics` reads only the local activity log). Relevant areas:
+`avatars.githubusercontent.com` (account pictures) and, if you set it up, your own ntfy server. Release builds
+also talk to the feedback relay (one anonymous usage report a day, which you can turn off, and the bug reports and feature requests you
+send; see README, Privacy). It requests no elevated privileges and has no crash reporting (`pullping analytics` reads only the local
+activity log). Relevant areas:
 
 - **Tokens:** stored as generic-password items in the login keychain through `/usr/bin/security`;
   never written to disk elsewhere, never logged.
-- **Network:** the GraphQL client and the optional OAuth device flow.
+- **Network:** the GraphQL client, the optional OAuth device flow and, in release builds, the feedback and usage relay.
 - **`pullping://` links:** the URL handler accepts only `open`, `open?pr=`, `refresh` and
   `settings`, and never acts on anything but PullPing's own state.
 - **Background runs** (off by default; Claude Code only, `BackgroundPlanner.unsupported`): the headless agent command

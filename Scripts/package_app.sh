@@ -30,6 +30,12 @@ cp "$BIN_DIR/$APP_NAME" "$MACOS_DIR/$APP_NAME"
 mkdir -p "$CONTENTS_DIR/Frameworks"
 ditto "$BIN_DIR/Sparkle.framework" "$CONTENTS_DIR/Frameworks/Sparkle.framework"
 cp Info.plist "$CONTENTS_DIR/Info.plist"
+# Relay for Report a Bug + usage data: release builds only, never committed, so forks and source builds post nowhere.
+if [[ -n "${FEEDBACK_ENDPOINT:-}" ]]; then
+    case "$FEEDBACK_ENDPOINT" in https://*) ;; *) echo "FEEDBACK_ENDPOINT must start with https://" >&2; exit 1;; esac
+    /usr/libexec/PlistBuddy -c "Add :FeedbackEndpoint string '$FEEDBACK_ENDPOINT'" "$CONTENTS_DIR/Info.plist"
+fi
+echo "FeedbackEndpoint: ${FEEDBACK_ENDPOINT:-none (reports open GitHub in the browser, no usage data)}"
 cp Assets/icons/menubar.png Assets/icons/menubar@2x.png "$RESOURCES_DIR/"
 
 # macOS 26+ Liquid Glass icon (Dark/Clear/Tinted looks); needs Xcode 26+ actool. Info.plist already names it (CFBundleIconName).

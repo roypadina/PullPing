@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// One line of the activity log: an event PullPing saw and what it did with it, a run it started, or (`action`) what I did
-/// with a pop-up (local usage analytics, `UsageReport`: never leaves the Mac, no titles or text; not shown in Activity).
+/// with a pop-up (local usage analytics, `UsageReport`: the entries never leave the Mac, no titles or text; not shown in Activity).
 public struct ActivityEntry: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable { case event, run, handler, action }
 

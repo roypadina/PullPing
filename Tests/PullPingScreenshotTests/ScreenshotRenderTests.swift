@@ -612,6 +612,39 @@ final class ScreenshotRenderTests: XCTestCase {
         }
     }
 
+    /// Review renders of the feedback card and form: `RENDER_FEEDBACK=1 swift test --filter ScreenshotRenderTests/test_renderFeedback`
+    /// → build/feedback/*.png (gitignored).
+    func test_renderFeedback() throws {
+        guard ProcessInfo.processInfo.environment["RENDER_FEEDBACK"] == "1" else { throw XCTSkip("set RENDER_FEEDBACK=1 to render") }
+        let dir = FeedbackUsageTests.repo.appendingPathComponent("build/feedback")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let app = FeedbackApp(name: "PullPing", slug: "pullping", repo: "roypadina/PullPing", compiledEndpoint: "http://127.0.0.1:8787",
+                              diagnostics: { ["Accounts: 2", "Phone push: on", "Agent rules: on"] },
+                              supporterNote: "Tipped on Ko-fi? Add your Ko-fi name and your request goes to the front of my queue.")
+        for dark in [false, true] {
+            let mode = dark ? "dark" : "light"
+            func save(_ name: String, _ view: some View, _ size: NSSize) throws {
+                try render(view, size: size, dark: dark, to: dir.appendingPathComponent("\(name)-\(mode).png"))
+            }
+            try save("card", FeedbackCardView(appName: "PullPing", accent: Theme.good, onAccent: Theme.onSignal), NSSize(width: 396, height: 250))
+            for kind in FeedbackKind.allCases {
+                let model = FeedbackFormModel(app: app, kind: kind)
+                if kind == .bug { model.title = "No pop-up after a force-push"; model.details = "The re-review pop-up never appeared." }
+                try save("form-\(kind.rawValue)", FeedbackForm(model: model), NSSize(width: 500, height: 480))
+            }
+            let sent = FeedbackFormModel(app: app, kind: .bug)
+            sent.phase = .sent(42, URL(string: "https://github.com/roypadina/PullPing/issues/42")!)
+            try save("form-sent", FeedbackForm(model: sent), NSSize(width: 500, height: 220))
+            let failed = FeedbackFormModel(app: app, kind: .bug)
+            failed.title = "Crash on wake"; failed.details = "x"; failed.phase = .failed(.offline)
+            try save("form-failed", FeedbackForm(model: failed), NSSize(width: 500, height: 480))
+            let store = Fixtures.sampleStore()
+            UsageData.endpoint = { "http://127.0.0.1:8787" }
+            defer { UsageData.endpoint = { "" } }
+            try save("settings-general-usage", GeneralTab(store: store), NSSize(width: 650, height: GeneralTab.height))
+        }
+    }
+
     /// The panel on a plain backdrop with room for its edge.
     /// `height`: the card's room, not the panel's empty area below it.
     private func panel(_ model: PanelModel, height: CGFloat? = nil) -> some View {

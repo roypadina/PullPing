@@ -7,10 +7,13 @@ import SwiftUI
 /// for a calm look (open ≥ 2 s, no account error, no failure in the last hour, no review asked of you, nothing to fix on yours, no reminder due)
 /// and close it; the card follows ~10 s later if you are still settled at the desk. One try per merge or approval. The ask
 /// rules themselves are SupportPromptState (Core, unit-tested).
+/// The feedback card ("PullPing is actively developed", FeedbackCard.swift) uses the same moment and goes first; the two cards stay
+/// ≥ 14 days apart, and a bug report sent from the app holds the Ko-fi card back (`FeedbackPromptState`, kit file).
 @MainActor
 final class SupportPrompt {
     static let shared = SupportPrompt()
     private(set) var showing = false  // mirrored in the status menu: the card never takes keyboard focus
+    private(set) var feedbackShowing = false  // same, for the feedback card
     private var pending: Task<Void, Never>?
     private var successAt: Date?  // the last merge or approval of yours, not tried yet
     private var stressAt = Date.distantPast
@@ -23,7 +26,10 @@ final class SupportPrompt {
     private static let mergedKey = "supportPRsMerged"
     private static let agentRunsKey = "supportAgentRuns"
     private static let stateKey = "supportPrompt"
+    private static let feedbackKey = "feedbackPrompt"
     private static var appVersion: String { AppVersion.current }
+    /// The first launch of a version with the support card (also the usage report's install age).
+    static var installDate: Date? { UserDefaults.standard.object(forKey: installDateKey) as? Date }
 
     /// When `maybeShow` last counted an ask (`makeWay` gives a barely seen one back).
     private var lastShownAt: Date?
@@ -34,6 +40,14 @@ final class SupportPrompt {
                 .flatMap { try? JSONDecoder().decode(SupportPromptState.self, from: $0) } ?? SupportPromptState()
         }
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.stateKey) }
+    }
+
+    private var feedbackState: FeedbackPromptState {
+        get {
+            UserDefaults.standard.data(forKey: Self.feedbackKey)
+                .flatMap { try? JSONDecoder().decode(FeedbackPromptState.self, from: $0) } ?? FeedbackPromptState()
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.feedbackKey) }
     }
 
     /// At launch: the first-ask clock starts at the first launch of the version that ships the card. Our own UI taking focus
@@ -75,6 +89,7 @@ final class SupportPrompt {
         guard runs > 0 else { return }
         let d = UserDefaults.standard
         d.set(d.integer(forKey: Self.agentRunsKey) + runs, forKey: Self.agentRunsKey)
+        UsageData.count("agentRuns", by: runs)
     }
 
     /// CI failed or changes requested on yours, or an automation run failed: no card for an hour.
@@ -91,6 +106,7 @@ final class SupportPrompt {
 
     func makeWay() {
         pending?.cancel()
+        if feedbackShowing { FeedbackCardPanel.answer(.notNow) }  // a card left up counts as "Not Now"
         guard showing else { return }
         if let shown = lastShownAt { state.closedByApp(shownAt: shown, now: Date()) }
         lastShownAt = nil
@@ -127,16 +143,23 @@ final class SupportPrompt {
         // Not now: our own UI up (the panel, a window, Sparkle, a notification panel), no longer calm, Ko-fi just opened by hand,
         // nobody settled at the desk (input in the last 10 s, but not mid-typing), a menu open or a mouse button down, the
         // screen locked, or a call (mic in use). Skipped, not queued: the next merge or approval tries again.
-        guard !showing, !StatusItem.shared.popoverShown, NotificationPanels.shared.isEmpty, !GuideWindow.isShowing, !GuideLauncher.quietForSupport(now: now),
+        guard !showing, !feedbackShowing, !StatusItem.shared.popoverShown, NotificationPanels.shared.isEmpty, !GuideWindow.isShowing, !GuideLauncher.quietForSupport(now: now),
               !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }),
               isCalm(now), now.timeIntervalSince(kofiOpenedAt) > 600,
               Self.idleSeconds() < 10, Self.idleSeconds(.keyDown) > 2,
               RunLoop.main.currentMode != .eventTracking, !Self.menuOpen(), NSEvent.pressedMouseButtons == 0,
               !Self.screenLocked, !Self.micInUse(),
-              let installDate = UserDefaults.standard.object(forKey: Self.installDateKey) as? Date,
-              state.mayAsk(now: now, installDate: installDate, updates: UserDefaults.standard.integer(forKey: Self.updatesKey),
-                           appVersion: Self.appVersion)
+              let installDate = UserDefaults.standard.object(forKey: Self.installDateKey) as? Date
         else { return }
+        let updates = UserDefaults.standard.integer(forKey: Self.updatesKey)
+        // Feedback card first (it asks for words, not money); the two cards stay ≥ 14 days apart.
+        if feedbackState.mayAsk(now: now, installDate: installDate, uses: updates, otherCardShownAt: state.shownAt.max()) {
+            feedbackState.recordShown(now)
+            return presentFeedbackCard()
+        }
+        if let shown = feedbackState.shownAt.max(), now < shown.addingTimeInterval(14 * 86400) { return }
+        if feedbackState.holdsSupportAsk(now: now, appVersion: Self.appVersion) { return }
+        guard state.mayAsk(now: now, installDate: installDate, updates: updates, appVersion: Self.appVersion) else { return }
         state.recordShown(now)
         lastShownAt = now
         present()
@@ -144,7 +167,7 @@ final class SupportPrompt {
 
     /// `record: false` = the ⌥ menu preview: shows the real card but never touches the ask bookkeeping.
     func present(record: Bool = true) {
-        guard !showing else { return }
+        guard !showing, !feedbackShowing else { return }
         showing = true
         let d = UserDefaults.standard
         SupportPanel.show(updates: d.integer(forKey: Self.updatesKey), quiet: d.integer(forKey: Self.quietKey), merged: d.integer(forKey: Self.mergedKey),
@@ -152,6 +175,27 @@ final class SupportPrompt {
                           statusItemWindow: StatusItem.shared.iconWindow,
                           onAnswer: { [weak self] answer in self?.answer(answer, record: record) },
                           onClosed: { [weak self] in self?.showing = false })
+    }
+
+    /// `record: false` = the ⌥ menu preview: the real card, but the ask bookkeeping stays untouched.
+    func presentFeedbackCard(record: Bool = true) {
+        guard !feedbackShowing, !showing else { return }
+        feedbackShowing = true
+        FeedbackCardPanel.show(appName: "PullPing", accent: Theme.good, onAccent: Theme.onSignal, hasRelay: !FeedbackWindow.app.endpoint.isEmpty,
+                               giveUp: { Self.idleSeconds() > 120 || Self.micInUse() },
+                               onAnswer: { [weak self] answer in self?.answerFeedbackCard(answer, record: record) },
+                               onClosed: { [weak self] in self?.feedbackShowing = false })
+    }
+
+    /// A bug report reached GitHub through the relay: no Ko-fi card until the next version or 30 days.
+    func recordBugSent() { feedbackState.recordBugSent(now: Date(), appVersion: Self.appVersion) }
+
+    private func answerFeedbackCard(_ answer: FeedbackPromptState.Answer, record: Bool) {
+        if case .report(let kind) = answer { FeedbackWindow.show(kind) }
+        guard record else { return }
+        let name = switch answer { case .report: "feedbackCard_report"; case .notNow: "feedbackCard_notNow"; case .never: "feedbackCard_never" }
+        UsageData.count(name)
+        feedbackState.record(answer, now: Date())
     }
 
     /// The status menu's mirror of the card's buttons.
@@ -163,6 +207,8 @@ final class SupportPrompt {
     private func answer(_ answer: SupportPromptState.Answer, record: Bool) {
         if answer == .support { openKofi() }
         guard record else { return }
+        let name = switch answer { case .support: "supportCard_tip"; case .snooze: "supportCard_snooze"; case .never: "supportCard_never" }
+        UsageData.count(name)
         state.record(answer, now: Date(), appVersion: Self.appVersion)
     }
 
@@ -443,7 +489,7 @@ struct SupportPromptView: View {
                 Button("Ask me in 2 weeks") { answer(.snooze) }.buttonStyle(SupportButtonStyle())
                 Button("Nope, don't ask again") { answer(.never) }.buttonStyle(SupportButtonStyle())
             }
-            Text("I only ask after your pull request is merged or approved —\nat most 3× a year.")  // no lone "most 3× a year." line
+            Text("I only ask after your pull request is merged or approved —\nat most 3× a year for a tip.")  // no lone "most 3× a year." line
                 .font(.system(size: 10.5)).foregroundStyle(.secondary)
                 .padding(.top, 3)
         }

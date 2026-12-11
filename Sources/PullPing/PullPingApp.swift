@@ -35,6 +35,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Ran before: the first GUI launch of every version since 0.1.0 sets it (below). Read before that.
         let existingInstall = UserDefaults.standard.bool(forKey: DefaultsKey.didShowWelcome)
         if let store = Self.store { StatusItem.shared.install(store: store) }
+        FeedbackWindow.app = FeedbackApp(
+            name: "PullPing", slug: "pullping", repo: "roypadina/PullPing",
+            diagnostics: {
+                guard let store = Self.store else { return [] }
+                return ["Accounts: \(store.accounts.count)", "Phone push: \(store.settings.ntfyTopic.isEmpty ? "off" : "on")",
+                        "Agent rules: \(store.automationsEnabled ? "on" : "off")"]
+            },
+            present: { AccessoryWindows.shared.show($0) },
+            supporterNote: "Tipped on Ko-fi? Add your Ko-fi name and your request goes to the front of my queue.",
+            onBugSent: { SupportPrompt.shared.recordBugSent() })
+        UsageData.slug = "pullping"
+        UsageData.endpoint = { FeedbackWindow.app.endpoint }
+        if ProcessInfo.processInfo.environment["PULLPING_DEMO"] == "1" { UsageData.blocked = true }  // the demo never reports
         SupportPrompt.shared.start()
         _ = Updates.controller  // starts the daily update check
         let center = NSWorkspace.shared.notificationCenter
