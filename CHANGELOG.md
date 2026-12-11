@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
+### Added
+- **Report a Bug…** and **Request a Feature…** in the menu: write it in the app and it becomes a GitHub issue, no GitHub account needed. You choose whether to include the app and Mac details (versions, number of accounts, phone push on/off, agent rules on/off).
+- Now and then, after a pull request of yours is merged or approved, a small card asks whether anything is broken or missing. "Don't Ask Again" stops it for good.
+- Anonymous usage data, sent once a day (app and macOS version, which features are on, counts such as pop-ups shown). Turn it off in Settings → General → Usage Data. Details in the README.
+
+### Changed
+- The Ko-fi card now says "at most 3× a year for a tip".
+- After you send a bug report, the Ko-fi card waits until the next version or 30 days.
+- Tipped on Ko-fi? Add your Ko-fi name to a feature request and it goes to the front of the queue.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added

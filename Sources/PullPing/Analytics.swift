@@ -2,7 +2,7 @@ import Foundation
 import PullPingCore
 
 /// Local pop-up usage (`ActivityEntry.UsageAction`, `pullping analytics`): one activity line per pop-up item when it leaves the
-/// screen, with how and how fast, and one per main-window open. Never leaves the Mac; no titles or text. The pop-up calls
+/// screen, with how and how fast, and one per main-window open. The entries never leave the Mac (coarse counts of them go into the anonymous usage report, `UsageData`); no titles or text. The pop-up calls
 /// these one line each, so a redesign re-wires them easily: `shown` when an item appears, `left` at each button and close.
 @MainActor enum Analytics {
     private struct Shown { let at: Date; let style: AlertStyle; let need: NeedReason?; let event: EventKind?; let offered: Bool }
@@ -14,6 +14,7 @@ import PullPingCore
     static func shown(_ model: PanelModel, style: AlertStyle, offered: Bool) {
         guard model.note == nil else { return }
         let lead = Notify.lead(model.events, pr: model.pr)
+        UsageData.count("popupsShown")
         onScreen[model.pr.id] = Shown(at: Date(), style: style, need: lead?.reason, event: lead?.event.kind, offered: offered)
     }
 
@@ -41,5 +42,20 @@ import PullPingCore
 
     static func windowOpened() { record(ActivityEntry(usage: .windowOpened, at: Date())) }
 
-    private static func record(_ entry: ActivityEntry) { NotificationPanels.shared.store?.record([entry]) }
+    /// Usage data counter for a pop-up outcome or a window open: coarse names only. Agent runs are counted where they are logged.
+    private static func count(_ usage: ActivityEntry.UsageAction) {
+        switch usage {
+        case .open, .openApp: UsageData.count("popupOpened")
+        case .snooze: UsageData.count("popupSnoozed")
+        case .mute: UsageData.count("popupMuted")
+        case .windowOpened: UsageData.count("windowOpened")
+        case _ where usage.ignored: UsageData.count("popupClosed")
+        default: break
+        }
+    }
+
+    private static func record(_ entry: ActivityEntry) {
+        if let usage = entry.usage { count(usage) }
+        NotificationPanels.shared.store?.record([entry])
+    }
 }

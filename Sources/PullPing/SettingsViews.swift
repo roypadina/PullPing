@@ -688,8 +688,9 @@ struct RepositoriesTab: View {
 // MARK: General
 
 struct GeneralTab: View {
-    static let height: CGFloat = 780
+    static var height: CGFloat { UsageData.endpoint().isEmpty ? 780 : 900 }  // +Usage Data section
     @Bindable var store: Store
+    @State private var usageData = UsageData.enabled
 
     var body: some View {
         Form {
@@ -731,6 +732,16 @@ struct GeneralTab: View {
             } footer: {
                 Text("Activity, in the window's sidebar, lists every event and run, at most 5000.").formFooter()
             }
+            if !UsageData.endpoint().isEmpty {  // builds without a relay send nothing, so no switch either
+                Section {
+                    Toggle("Share anonymous usage data", isOn: $usageData)
+                        .onChange(of: usageData) { _, on in UsageData.enabled = on }
+                } header: {
+                    Text("Usage Data")
+                } footer: {
+                    Text("Once a day: app version, macOS version, which features are on and counts such as pop-ups shown, with a random ID that isn't tied to you or your Mac. Never repository names, titles, account names, tokens or ntfy topics. Turning this off deletes the ID.").formFooter()
+                }
+            }
             Section("Guide") {
                 Button("PullPing Guide") { GuideWindow.showTour() }
                     .help("A short tour of the panel, accounts, notifications, the window, reminders and agents")
@@ -748,6 +759,7 @@ struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { usageData = UsageData.enabled }
     }
 }
 

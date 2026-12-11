@@ -16,7 +16,7 @@ enum GuideApp {
     /// Other windows the guide waits for: Welcome, the Ko-fi card, the menu-bar panel, a sheet (Remind Me, Add Account…).
     /// Notification panels don't count: an alert stays until you act on it and would hold the guide back.
     static var isBusy: Bool {
-        WelcomeWindow.isShowing || SupportPrompt.shared.showing || StatusItem.shared.popoverShown
+        WelcomeWindow.isShowing || SupportPrompt.shared.showing || SupportPrompt.shared.feedbackShowing || StatusItem.shared.popoverShown
             || NSApp.windows.contains { $0.attachedSheet != nil }
     }
     /// Like every other PullPing window: Dock icon while open, brought to the front.
@@ -25,7 +25,7 @@ enum GuideApp {
     }
 
     /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
-    static let reviewedFor = "0.9.1"
+    static let reviewedFor = "0.12.0"
 
     static let tour: [GuidePage] = [
         GuidePage(tour: "menu-bar", introduced: "0.8.0",

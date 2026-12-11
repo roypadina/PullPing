@@ -664,6 +664,7 @@ final class Store {
         applyRequests()
         reload()
         pumpBackground()  // runs queued from the command line, and its cancels
+        if persist { UsageData.sendIfDue(installDate: SupportPrompt.installDate, settings: usageSettings()) }
         var due: [PREvent] = [], remind: [String] = []
         for pr in tracked.prs.values where enabledIDs.contains(pr.accountID) {
             if Reminders.isDue(pr: pr, settings: settings, polledAt: tracked.lastPollAt[pr.accountID], now: now) {
