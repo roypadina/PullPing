@@ -186,6 +186,7 @@ struct ActivityEntryRow: View {
         case .event: entry.event?.symbol ?? "bell"
         case .run: "play.circle"
         case .handler: "terminal"
+        case .action: "hand.tap"  // never listed (`Store.activity` leaves them out)
         }
     }
 

@@ -327,6 +327,79 @@ final class EventEngineTests: XCTestCase {
         XCTAssertEqual(Notify.reason(events[0], pr: pr), .readyToMerge)
     }
 
+    // MARK: ignoreBots
+
+    func botDiff(_ old: TrackedPR?, _ s: PRSnapshot, ignoreBots: Bool) -> (pr: TrackedPR, events: [PREvent]) {
+        EventEngine.diff(old: old, snapshot: s, me: me, accountID: account, inRequestedSearch: false, inReviewedSearch: false,
+                         ignoreBots: ignoreBots, now: t0)
+    }
+
+    func botNode(_ id: String, _ type: String = "IssueComment", body: String = "", review: String? = nil) -> TimelineNode {
+        var n = node(id, type, by: "claude", at: t0, body: body, review: review)
+        n.actorIsBot = true
+        return n
+    }
+
+    func testBotMentionSilentWithIgnoreBots() {
+        let s = snap(author: me, timeline: [botNode("IC_1", body: "@dana done"), botNode("PRR_1", "PullRequestReview", body: "LGTM", review: "COMMENTED")])
+        let (pr, events) = botDiff(tracked(snap(author: me)), s, ignoreBots: true)
+        XCTAssertEqual(events.map(\.kind), [.mentioned, .reviewCommented])
+        XCTAssertEqual(events.map(\.isOwn), [true, true])
+        XCTAssertEqual(events.map(\.bot), [true, true])
+        XCTAssertNil(events[0].seeded)
+        XCTAssertFalse(pr.roles.contains(.mentioned), "a bot's mention doesn't make me mentioned")
+        XCTAssertTrue(events.allSatisfy { Notify.reason($0, pr: pr) == nil })
+        XCTAssertEqual(Attention.unread(pr), 0)
+        XCTAssertEqual(ActivityEntry.Quiet.reason(events[0], pr: pr, settings: AppSettings(), offered: false, now: t0), .bot)
+        XCTAssertNil(ActivityEntry(event: events[0], pr: pr, account: me, panel: .notShown, quiet: .bot, phone: false, at: t0).own)
+    }
+
+    func testBotMentionNotifiesWithoutIgnoreBots() {
+        let (pr, events) = botDiff(tracked(snap(author: me)), snap(author: me, timeline: [botNode("IC_1", body: "@dana done")]), ignoreBots: false)
+        XCTAssertEqual(events.map(\.isOwn), [false])
+        XCTAssertEqual(events.first?.bot, true)
+        XCTAssertTrue(pr.roles.contains(.mentioned))
+        XCTAssertEqual(Notify.reason(events[0], pr: pr), .mentioned)
+    }
+
+    func testPeopleStayLoudWithIgnoreBots() {
+        let events = botDiff(tracked(), snap(timeline: [node("IC_1", by: "alice", at: t0, body: "@dana look")]), ignoreBots: true).events
+        XCTAssertEqual(events.map(\.isOwn), [false])
+        XCTAssertNil(events.first?.bot)
+    }
+
+    func testBotOpenedPRBodyMentionSilent() {
+        var s = snap(author: "dependabot", body: "cc @dana")
+        s.authorIsBot = true
+        XCTAssertEqual(loud(botDiff(nil, s, ignoreBots: true).events), [])
+        XCTAssertEqual(loud(botDiff(nil, s, ignoreBots: false).events).map(\.kind), [.mentioned])
+    }
+
+    /// CI results go quiet; Ready to merge still comes, since a silenced CI pass doesn't say it.
+    func testCIQuietWithIgnoreBotsButReadyToMergeStays() {
+        func mine(_ ci: CIState, _ mergeState: String) -> PRSnapshot {
+            var s = snap(author: me, ci: ci)
+            s.reviewDecision = "APPROVED"
+            s.mergeState = mergeState
+            s.autoMerge = false
+            return s
+        }
+        var pr = botDiff(nil, mine(.pending, "BLOCKED"), ignoreBots: true).pr
+        var events: [PREvent]
+        (pr, events) = botDiff(pr, mine(.failure, "BLOCKED"), ignoreBots: true)
+        XCTAssertEqual(events.map(\.kind), [.ciFailed])
+        XCTAssertEqual(events.map(\.isOwn), [true])
+        XCTAssertNil(Notify.reason(events[0], pr: pr))
+        (pr, events) = botDiff(pr, mine(.success, "CLEAN"), ignoreBots: true)
+        XCTAssertEqual(events.map(\.kind), [.ciPassed, .readyToMerge])
+        XCTAssertEqual(events.map(\.isOwn), [true, false])
+        XCTAssertEqual(Notify.reason(events[1], pr: pr), .readyToMerge)
+        // Off: CI failed notifies as before.
+        let loudFail = botDiff(botDiff(nil, mine(.pending, "BLOCKED"), ignoreBots: false).pr, mine(.failure, "BLOCKED"), ignoreBots: false)
+        XCTAssertEqual(loudFail.events.map(\.isOwn), [false])
+        XCTAssertEqual(Notify.reason(loudFail.events[0], pr: loudFail.pr), .ciFailed)
+    }
+
     func testReviewTurnFieldsAreCopied() {
         var s = snap()
         s.myReview = MyReview(state: "APPROVED", commitOID: "aaa1111", submittedAt: t0)

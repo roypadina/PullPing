@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-11
+
+### Added
+- **Pop-ups say who did what, where.** The state line shows who and how long ago; under the title come the repository and number and the head branch (issues: who opened it); then who said it where ("sam mentioned you in a review on src/sync/job.go") and what was said, as plain text (links read as their words, no markdown or bot boilerplate), your @login highlighted and, for a mention, the paragraph that names you first.
+- A real sentence per notification type: which checks failed, who approved and how many checks passed, who asked for your review, what was pushed after your review, how long a review has waited, conflicts with the base branch.
+- **Hover a pop-up or a group row for a detail card** on its left: the full title, repository, branch, author, the quote at length, and chips for age, CI and approvals. The pop-up itself never resizes.
+- **Snooze brings it back.** The pop-up's **Snooze ⌄** menu hides it now and shows the same pop-up again In 15 Minutes, In 1 Hour, In 3 Hours or Tomorrow at 9:00, marked "⏰ Snoozed … ago" (no second phone push); **When it changes** waits for the next update; **Mute this PR…** silences it. The main window's Snooze is unchanged.
+- Tooltips on every pop-up button, and the pointing hand on buttons, group rows and menu items.
+- **Ignore bots** (`pullping settings set ignoreBots true`): events by bots and CI results stay silent, like your own.
+- Rules can depend on your own review (**My review**: none, changes requested, approved, commented; `--my-review`).
+- A rule's repositories can leave some out: `!owner/name` and `!owner/*`.
+- `pullping settings`, `pullping accounts`, `pullping pr` and `pullping repos`: every app setting and switch from the command line; the app picks up the changes within 30 seconds. `pullping settings list` shortens the ntfy topic; `settings get ntfyTopic` prints it.
+- The support receipt also lists **Agent runs started** (rules, Run and background runs that started; hidden at zero).
+- `pullping analytics`: local pop-up usage per reason and event kind (shown, acted, ignored, time to act), runs per automation and window opens. Never leaves the Mac; no titles or text.
+- **Linked sessions of finished pull requests clean themselves up** (Settings → Automations → Linked Sessions, on, after 14 days): once a day, also for pull requests PullPing no longer tracks (looked up on GitHub; one it can't look up stays); `pullping session prune [--older-than <days>] [--dry-run]` does it now.
+
+### Changed
+- **The Island is the default pop-up for every case** and is drawn open (no pill to point at first); the group block has the same dark look. Settings → Pop-ups still offers Hairline and Capsule per case.
+- Group rows show the title, repository and branch closed (~80 pt); the row's main button (Resume Session, Handle with Agent) moves into the open part with the rest, under a quote of up to five lines.
+- The new-commits guard (offer instead of running a rule automatically) applies only to your own pull requests.
+- The support receipt's **Kept quiet** now also counts bot and CI events that Ignore bots kept silent.
+- What's New: a page for snoozed pop-ups; the pop-up style pages describe the Island default.
+
+### Fixed
+- A pop-up with several updates showed the latest update's text under the title of a different one; the text now comes from the same update as the title, and the rest read "+N more: …".
+
 ## [0.10.0] - 2026-12-10
 
 ### Changed

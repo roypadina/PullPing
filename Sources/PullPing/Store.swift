@@ -214,13 +214,24 @@ final class Store {
     /// Everything PullPing saw and did (`activity.jsonl`); memory only when `!persist`.
     @ObservationIgnored let activityLog: ActivityLog
     @ObservationIgnored private var activityCompactedAt = Date.distantPast
-    /// The activity log, oldest first; the file's copy, updated after each write.
+    /// The last session-link cleanup (`cleanUpSessions`): the first clock tick after launch runs one.
+    @ObservationIgnored private var sessionCleanupAt = Date.distantPast
+    /// The activity log, oldest first, without pop-up usage lines; the file's copy, updated after each write.
     private(set) var activity: [ActivityEntry] = []
     /// Earlier sessions found per pull request (`SessionFinder`), misses too; kept 10 minutes.
     private(set) var found: [String: (candidate: SessionCandidate?, scanned: Int, at: Date)] = [:]
 
-    var accounts: [Account] { didSet { if persist { Account.save(accounts) }; pruneRepoFilters() } }
-    var settings: AppSettings { didSet { if persist { settings.save() } } }
+    /// Saved merged with what is stored (`Account.merged`, `AppSettings.merged`): a `pullping accounts|settings` change since the
+    /// last reload survives the save, and comes into these on the next tick (`reloadPrefs`).
+    var accounts: [Account] {
+        didSet {
+            if persist { Account.save(Account.merged(stored: UserDefaults.standard.data(forKey: DefaultsKey.accounts), old: oldValue, new: accounts)) }
+            pruneRepoFilters()
+        }
+    }
+    var settings: AppSettings {
+        didSet { if persist { AppSettings.merged(stored: UserDefaults.standard.data(forKey: DefaultsKey.settings), old: oldValue, new: settings).save() } }
+    }
     private(set) var tracked: TrackedState
     /// Re-read from disk with `tracked` (no cache): a CLI change shows within one clock tick.
     private(set) var automationFile: AutomationFile
@@ -291,6 +302,7 @@ final class Store {
         Task { await poller.start(accounts: { await self.accounts }, onReport: { await self.handle($0) }) }
         startClock()
         compactActivity()
+        applyRequests()  // queued while PullPing was not running
         // Runs that were running when PullPing quit stay interrupted; the queue goes on.
         automationStore.mutate { BackgroundQueue.recover(&$0.runs, now: Date()) }
         reload()
@@ -532,9 +544,11 @@ final class Store {
     /// `offers` (ask-mode automations) add Run buttons and make the panel an alert, whatever the reason's style (`live`: Go to
     /// Session, an automatic run whose session is open in Ghostex). Handle with Agent adds its buttons after them, without
     /// making the panel an alert.
-    func show(_ events: [PREvent], offers: [AutomationMatcher.Match] = [], live: [AutomationMatcher.Match] = []) {
+    /// `snoozedAt`: a pop-up snoozed from the pop-up coming back with what it showed: no phone push, Activity line or support
+    /// count again (the first showing had them).
+    func show(_ events: [PREvent], offers: [AutomationMatcher.Match] = [], live: [AutomationMatcher.Match] = [], snoozedAt: Date? = nil) {
         let t = Date()
-        push(events, now: t)
+        if snoozedAt == nil { push(events, now: t) }
         var shown = false
         var logged: [ActivityEntry] = []
         defer { record(logged) }
@@ -545,13 +559,13 @@ final class Store {
             let offered = Set(prOffers.map(\.event.id))
             let quiet = group.map { ActivityEntry.Quiet.reason($0, pr: pr, settings: settings, offered: offered.contains($0.id), now: t) }
             let styled = zip(group, quiet).filter { $0.1 == nil }.map { event, _ in (event, Notify.reason(event, pr: pr).map(settings.needStyle) ?? .alert) }
-            if persist { SupportPrompt.shared.observed(group, pr: pr, pinged: styled.map(\.0)) }
+            if persist, snoozedAt == nil { SupportPrompt.shared.observed(group, pr: pr, pinged: styled.map(\.0)) }
             let alert = !prOffers.isEmpty || styled.contains { $0.1 == .alert }
             let user = account(pr.accountID)?.login ?? ""
-            logged += zip(group, quiet).map { event, quiet in
+            if snoozedAt == nil { logged += zip(group, quiet).map { event, quiet in
                 ActivityEntry(event: event, pr: pr, account: user, panel: quiet != nil ? .notShown : alert ? .alert : .banner, quiet: quiet,
                               phone: settings.pushesToPhone(event, pr: pr, now: t), at: t)
-            }
+            } }
             guard !styled.isEmpty else { continue }
             let actions = prOffers.map { match in
                 PanelAction(id: match.automation.id, title: live.contains(match) ? "Go to Session" : match.automation.backgroundAction?.title ?? "Run \(match.automation.name)") { [weak self] in
@@ -559,7 +573,7 @@ final class Store {
                 }
             } + (handler.handlerEvent(in: styled.map(\.0)).map { handlerActions(pr, event: $0, scenario: Scenario.derive(events: styled.map(\.0), pr: pr)) } ?? [])
             NotificationPanels.shared.show(pr: pr, events: styled.map(\.0), alert: alert,
-                                           account: login(for: pr), autoHide: settings.autoHideSeconds, actions: actions)
+                                           account: login(for: pr), autoHide: settings.autoHideSeconds, actions: actions, snoozedAt: snoozedAt)
             shown = true
         }
         if shown && settings.playSound { NSSound(named: "Pop")?.play() }
@@ -596,6 +610,7 @@ final class Store {
     /// Adds to the activity log; `activity` follows once written.
     func record(_ entries: [ActivityEntry]) {
         if persist, entries.contains(where: { $0.ok == false }) { SupportPrompt.shared.stressed() }  // a run failed
+        if persist { SupportPrompt.shared.recorded(entries) }
         activityLog.append(entries, done: activitySetter)
     }
 
@@ -606,14 +621,33 @@ final class Store {
         activityLog.compact(days: settings.activityDays, now: activityCompactedAt, done: activitySetter)
     }
 
-    /// From the log's background queue to `activity`, in order.
+    /// Settings → Automations → Clean up session links (`SessionCleanup`): drops the links of items merged or closed
+    /// `sessionCleanupDays` ago, looking up untracked ones on GitHub, off the main thread; each removal goes to the activity log.
+    private func cleanUpSessions() {
+        sessionCleanupAt = Date()
+        let (state, accounts, days, store, at) = (tracked, accounts, settings.sessionCleanupDays, automationStore, sessionCleanupAt)
+        Task.detached {
+            let readers = SessionCleanup.readers(accounts, state: state) { Keychain.get($0.tokenService) }
+            let outcome = await SessionCleanup.run(store: store, state: state, readers: readers, days: days, now: at, dryRun: false,
+                                                   transport: URLSessionTransport(), running: AgentLauncher.runningInGhostex)
+            let entries = SessionCleanup.entries(outcome, at: at)
+            guard !entries.isEmpty else { return }
+            await MainActor.run {
+                self.record(entries)
+                self.reload()
+            }
+        }
+    }
+
+    /// From the log's background queue to `activity`, in order; pop-up usage (`Kind.action`) is for `pullping analytics` only.
     private var activitySetter: @Sendable ([ActivityEntry]) -> Void {
-        { all in DispatchQueue.main.async { MainActor.assumeIsolated { self.activity = all } } }
+        { all in DispatchQueue.main.async { MainActor.assumeIsolated { self.activity = all.filter { $0.kind != .action } } } }
     }
 
     private func tick() {
         let pruneAt = Date()
         if pruneAt.timeIntervalSince(activityCompactedAt) > 86_400 { compactActivity() }
+        if persist, settings.sessionCleanup, pruneAt.timeIntervalSince(sessionCleanupAt) > 86_400 { cleanUpSessions() }
         var byRef: [String: TrackedPR] = [:]
         for pr in tracked.prs.values { byRef["\(pr.repo.lowercased())#\(pr.number)"] = pr }
         automationStore.mutate { file in
@@ -626,6 +660,8 @@ final class Store {
                 return pr.state != .open && pruneAt.timeIntervalSince(pr.closedAt ?? pruneAt) > 3600
             }
         }
+        reloadPrefs()
+        applyRequests()
         reload()
         pumpBackground()  // runs queued from the command line, and its cancels
         var due: [PREvent] = [], remind: [String] = []
@@ -634,19 +670,52 @@ final class Store {
                 due.append(Reminders.event(for: pr, now: now))
             }
             if let at = pr.remindAt, at <= now { remind.append(pr.id) }
+            if pr.snoozedPopup != nil, (pr.snoozedUntil ?? .distantPast) <= now { remind.append(pr.id) }
         }
         guard !due.isEmpty || !remind.isEmpty else { return }  // no save on a quiet tick
         let ids = Set(due.map(\.prID)), t = now
-        var fired: [PREvent] = []
+        var fired: [PREvent] = [], back: [SnoozedPopup] = []
         mutate { state in
             for id in ids { state.prs[id]?.lastReminderAt = t }
             for id in remind {
-                guard var pr = state.prs[id], let event = Remind.fire(&pr, now: t) else { continue }
+                guard var pr = state.prs[id] else { continue }
+                if let event = Remind.fire(&pr, now: t) { fired.append(event) }
+                if let snoozed = Remind.snoozeBack(&pr, now: t) { back.append(snoozed) }
                 state.prs[id] = pr
-                fired.append(event)
             }
         }
         show(due + fired)
+        for snoozed in back { show(snoozed.events, snoozedAt: snoozed.at) }
+    }
+
+    /// `pullping settings|accounts` writes from another process: what is stored, when it reads and differs. Compared on the clock:
+    /// `UserDefaults.didChangeNotification` is posted only for changes made in this process.
+    private func reloadPrefs() {
+        guard persist else { return }
+        let defaults = UserDefaults.standard
+        if let disk = defaults.data(forKey: DefaultsKey.settings).flatMap({ try? JSONDecoder().decode(AppSettings.self, from: $0) }), disk != settings {
+            settings = disk
+        }
+        if let disk = defaults.data(forKey: DefaultsKey.accounts).flatMap({ try? JSONDecoder().decode([Account].self, from: $0) }), disk != accounts {
+            accounts = disk
+        }
+    }
+
+    /// `pullping pr|repos` changes (`StateRequest`), oldest first, as their menu items do them; each file goes once applied.
+    private func applyRequests() {
+        guard persist else { return }
+        let snoozes: [String: Snooze] = ["15m": .minutes15, "1h": .hour1, "3h": .hours3, "tomorrow": .tomorrow]
+        for (url, r) in StateRequest.pending(in: StateRequest.directory()) {
+            let ids = r.ids(in: tracked)
+            switch r.action {
+            case .mute, .unmute: setMuted(ids, r.action == .mute)
+            case .snooze: if let option = r.snooze.flatMap({ snoozes[$0] }) { snooze(ids, option) }
+            case .hide, .unhide: setHidden(ids, r.action == .hide)
+            case .read: markRead(ids)
+            case .muteRepo, .unmuteRepo: setReposMuted([r.target], r.action == .muteRepo)
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     // MARK: Pull request actions
@@ -768,6 +837,20 @@ final class Store {
         let until = option.until(from: Date())
         mutate { for id in ids { $0.prs[id]?.snoozedUntil = until } }
         ids.forEach { NotificationPanels.shared.dismiss(prID: $0) }
+    }
+
+    /// A pop-up's Snooze ⌄ (the main window's Snooze is `snooze`): it hides now. A time also silences the item until then and
+    /// keeps what the pop-up showed, so the same pop-up comes back then (`tick`); nil (When it changes) only hides it, and the
+    /// next update notifies as usual.
+    func snoozePopup(_ id: String, _ option: Snooze?, events: [PREvent]) {
+        if let option {
+            let t = Date()
+            mutate {
+                $0.prs[id]?.snoozedUntil = option.until(from: t)
+                $0.prs[id]?.snoozedPopup = events.isEmpty ? nil : SnoozedPopup(at: t, events: events)
+            }
+        }
+        NotificationPanels.shared.dismiss(prID: id)
     }
 
     /// Hidden rows show only under Hidden and leave every count; Edit > Undo reverses it (UND-1).

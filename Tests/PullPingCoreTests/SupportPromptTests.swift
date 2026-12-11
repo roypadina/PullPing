@@ -99,6 +99,42 @@ final class SupportPromptTests: XCTestCase {
         XCTAssertFalse(SupportPromptState.calm([reminded]), "a reminder you set is due")
     }
 
+    /// Kept quiet: others' updates that asked nothing, plus bot and CI events `ignoreBots` silenced (own-marked).
+    func testKeptQuietCountsSilencedBots() {
+        func e(_ id: String, _ kind: EventKind, own: Bool = false, bot: Bool = false, seeded: Bool = false) -> PREvent {
+            var x = PREvent(id: id, prID: "PR_1", kind: kind, actor: own ? me : "alice", at: t0, summary: "", url: nil, isOwn: own)
+            if bot { x.bot = true }
+            if seeded { x.seeded = true }
+            return x
+        }
+        let silencedBot = e("bot", .ciPassed, own: true, bot: true)  // EventEngine marks an ignoreBots event isOwn
+        let seededBot = e("seeded", .ciPassed, own: true, bot: true, seeded: true)
+        let others = e("other", .comment), mine = e("mine", .comment, own: true)
+        let asked = e("asked", .reviewChangesRequested), pinged = e("pinged", .comment)
+        let all = [silencedBot, seededBot, others, mine, asked, pinged]
+        XCTAssertEqual(SupportPromptState.keptQuiet(all, pr: pr(), pinged: [pinged]), 1,
+                       "on yours a comment and changes requested ask something; only the silenced bot stays quiet")
+        XCTAssertEqual(SupportPromptState.keptQuiet(all, pr: pr(roles: [.reviewer]), pinged: [pinged]), 3,
+                       "on someone else's: silenced bot, comment and changes requested asked nothing of you")
+        XCTAssertEqual(SupportPromptState.keptQuiet([mine, seededBot, pinged], pr: pr(roles: [.reviewer]), pinged: [pinged]), 0,
+                       "own, seeded or pinged")
+    }
+
+    /// Agent runs started: one per run that started; not failed ones, later background steps or entries without a pull request.
+    func testAgentRunsStarted() {
+        let p = pr(), rule = Automation(name: "Fix CI", kinds: [.ciFailed], workingDirectory: "~")
+        let ok = ActivityEntry(run: rule, pr: p, account: "me", event: nil, error: nil, at: t0)
+        let failed = ActivityEntry(run: rule, pr: p, account: "me", event: nil, error: "boom", at: t0)
+        let started = ActivityEntry(background: "Review in Background", stage: .started, pr: p, account: "me", runID: "r", at: t0)
+        let ready = ActivityEntry(background: "Review in Background", stage: .ready, pr: p, account: "me", runID: "r", at: t0)
+        let posted = ActivityEntry(background: "Review in Background", stage: .posted, pr: p, account: "me", runID: "r", at: t0)
+        let setting = ActivityEntry(setting: "Background Runs", what: "Turned on", by: "", at: t0)
+        var handler = ok
+        handler.kind = .handler
+        XCTAssertEqual(SupportPromptState.agentRunsStarted([ok, failed, started, ready, posted, setting, handler]), 2)
+        XCTAssertEqual(SupportPromptState.agentRunsStarted([]), 0)
+    }
+
     /// A card the app closes within 10 s gives its ask back (the snooze stays); one seen longer keeps it.
     func testClosedByAppGivesAskBack() {
         let t0 = Date(timeIntervalSince1970: 1_800_000_000)

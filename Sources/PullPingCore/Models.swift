@@ -88,6 +88,8 @@ public struct TimelineNode: Codable, Sendable, Equatable {
     /// HeadRefForcePushedEvent: abbreviated oid; RenamedTitleEvent: the new title; LabeledEvent/UnlabeledEvent: the label name;
     /// ClosedEvent (issues): the state reason in words ("not planned").
     public var detail: String?
+    /// The author is a GitHub App (`__typename` "Bot": `claude`, `github-actions`); comments and reviews only, false elsewhere.
+    @FalseIfMissing public var actorIsBot = false
 }
 
 /// Normalized output of `Refresh` for one PR or issue.
@@ -101,6 +103,8 @@ public struct PRSnapshot: Codable, Sendable, Equatable {
     public var title = ""
     public var url = URL(string: "https://github.com")!
     public var authorLogin = ""
+    /// The author is a GitHub App (`__typename` "Bot"), e.g. an issue or pull request a bot opened.
+    @FalseIfMissing public var authorIsBot = false
     public var body = ""
     public var isDraft = false
     public var state = PRState.open
@@ -178,12 +182,23 @@ public struct TrackedPR: Identifiable, Codable, Sendable, Equatable {
     @FalseIfMissing public var watched = false
     /// Muted by its repository's mute (`RepoMute`), not one by one: Unmute Repository clears it.
     @FalseIfMissing public var mutedByRepo = false
+    /// Snoozed from its pop-up (Snooze ⌄ › In 1 Hour…): the same pop-up comes back once `snoozedUntil` passes
+    /// (`Remind.snoozeBack`). nil = none, and in files from before 0.11.0.
+    public var snoozedPopup: SnoozedPopup?
 
     public init(id: String, accountID: UUID, firstTrackedAt: Date) {
         self.id = id
         self.accountID = accountID
         self.firstTrackedAt = firstTrackedAt
     }
+}
+
+/// What a pop-up showed when it was snoozed, to show it again: its events (review reminders are not in `events`, so they are
+/// kept here whole) and when.
+public struct SnoozedPopup: Codable, Sendable, Equatable {
+    public var at: Date
+    public var events: [PREvent]
+    public init(at: Date, events: [PREvent]) { self.at = at; self.events = events }
 }
 
 /// A Bool that decodes as false when its key is missing, so state files from before the field still load.
@@ -255,6 +270,14 @@ public struct PREvent: Identifiable, Codable, Sendable, Equatable {
     /// true = part of a newly tracked pull request's silent seeded history (`isOwn` too), which the activity log skips.
     /// nil otherwise, so state files only grow on those.
     public var seeded: Bool?
+    /// true = by a GitHub App (a bot) or CI's result (`ciPassed`, `ciFailed`): no person. With `AppSettings.ignoreBots` such an
+    /// event is silent (`isOwn` too). nil otherwise, so state files only grow on those.
+    public var bot: Bool?
+    /// The body as plain text, ≤ 400 chars (`PopupText.excerpt`; a mention's paragraph naming me first): the pop-up's quote.
+    /// nil for events without text, and on events from before 0.11.0 (the pop-up then shows `summary`).
+    public var excerpt: String?
+    /// The file a review's inline comment is on, when the review has no text of its own ("in a review on <path>").
+    public var path: String?
 
     public init(id: String, prID: String, kind: EventKind, actor: String, at: Date, summary: String, url: URL?, isOwn: Bool) {
         self.id = id; self.prID = prID; self.kind = kind; self.actor = actor

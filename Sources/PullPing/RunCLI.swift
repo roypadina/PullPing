@@ -40,6 +40,13 @@ enum RunCLI {
         }
     }
 
+    /// `pullping session prune`: directly, with the app's accounts and their keychain tokens (read by `/usr/bin/security`, like the app).
+    static func prune(_ args: [String], env: [String: String]) async -> (output: String, error: String, status: Int32) {
+        await AutomationCLI.prune(Array(args.dropFirst(2)), store: AutomationStore(url: AutomationStore.defaultURL, repair: false), state: trackedState(env),
+                                  prefs: .domain(), token: { Keychain.get($0.tokenService) }, transport: URLSessionTransport(),
+                                  log: ActivityLog.defaultURL(env), now: Date(), running: AgentLauncher.runningInGhostex)
+    }
+
     /// Read only: the CLI never moves a state file it can't read aside (the app does). `PULLPING_STATE` as in smoke mode.
     static func trackedState(_ env: [String: String]) -> TrackedState {
         let url = env["PULLPING_STATE"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) } ?? StateStore.defaultURL

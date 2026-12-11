@@ -1,9 +1,28 @@
 import Foundation
 import os
 
-/// One line of the activity log: an event PullPing saw and what it did with it, or a run it started.
+/// One line of the activity log: an event PullPing saw and what it did with it, a run it started, or (`action`) what I did
+/// with a pop-up (local usage analytics, `UsageReport`: never leaves the Mac, no titles or text; not shown in Activity).
 public struct ActivityEntry: Codable, Sendable, Equatable {
-    public enum Kind: String, Codable, Sendable { case event, run, handler }
+    public enum Kind: String, Codable, Sendable { case event, run, handler, action }
+
+    /// How a pop-up item left the screen (`Kind.action`), or `windowOpened`.
+    public enum UsageAction: String, Codable, Sendable, CaseIterable {
+        /// Its buttons: Open (the item, or the group block's Open PullPing), an automation's Run (`automation` = its id), Handle
+        /// with Agent's Resume Session / New Session / other choices, Snooze (`automation` = the option), Mute.
+        case open, openApp, run, resume, newSession, agentMenu, snooze, mute
+        /// Closed without acting: its ✕ (the pop-up's or the group row's), Close All, the auto-hide timer.
+        case dismissed, dismissedRow, closedAll, autoHidden
+        /// PullPing took it away: handled elsewhere (the list, the menu) or it no longer asks (a review done meanwhile).
+        case resolved
+        /// The main window opened (no pop-up).
+        case windowOpened
+
+        /// A button on the pop-up was used.
+        public var acted: Bool { [.open, .openApp, .run, .resume, .newSession, .agentMenu, .snooze, .mute].contains(self) }
+        /// Closed or timed out without a button.
+        public var ignored: Bool { [.dismissed, .dismissedRow, .closedAll, .autoHidden].contains(self) }
+    }
     /// What the notification panel did with an event; `notShown` comes with a `quiet` reason.
     public enum Panel: String, Codable, Sendable { case banner, alert, notShown }
 
@@ -11,7 +30,8 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
     public enum Quiet: String, Codable, Sendable, CaseIterable {
         /// `activityOnly`: the event asks nothing of me (`Notify.reason` nil). `styleOff`: its reason is Off in Settings
         /// (before 0.7.0: its kind).
-        case own, activityOnly, notificationsOff, paused, muted, snoozed, styleOff
+        /// `bot`: by a bot or CI, silenced by `AppSettings.ignoreBots`.
+        case own, activityOnly, notificationsOff, paused, muted, snoozed, styleOff, bot
 
         /// "Not shown: muted" (app) and the CLI.
         public var label: String {
@@ -23,13 +43,14 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
             case .muted: "muted"
             case .snoozed: "snoozed"
             case .styleOff: "off in Settings"
+            case .bot: "a bot"
             }
         }
 
         /// nil = the event gets a panel. `offered`: an ask-mode automation offers a Run button on it, which shows the panel
         /// whatever its reason and style, also for an own event. Hidden pull requests still notify, so hidden is no reason.
         public static func reason(_ event: PREvent, pr: TrackedPR, settings: AppSettings, offered: Bool, now: Date) -> Quiet? {
-            if event.isOwn && !offered { return .own }
+            if event.isOwn && !offered { return event.bot == true ? .bot : .own }
             let need = Notify.reason(event, pr: pr)
             if need == nil && !offered { return .activityOnly }
             if !settings.notificationsEnabled { return .notificationsOff }
@@ -69,6 +90,14 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
     /// Background runs: the run's id (its draft) and what happened to it.
     public var runID: String?
     public var stage: Stage?
+    // Actions (`Kind.action`; `event`, `need` and `automation` as above).
+    public var usage: UsageAction?
+    /// The pop-up's style (`digest`: a group block row).
+    public var style: AlertStyle?
+    /// Seconds from shown to `usage`.
+    public var seconds: Double?
+    /// The pop-up carried an automation's Run button (an ask-mode rule's offer).
+    public var offered: Bool?
 
     /// A background run's step in the log: started, its draft ready, failed (also cancelled, timed out, interrupted), not
     /// started (a cap or a gate), its draft discarded or posted.
@@ -109,7 +138,7 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         self.panel = panel
         self.quiet = quiet
         self.phone = phone
-        own = e.isOwn ? true : nil
+        own = e.isOwn && e.bot != true ? true : nil
         need = Notify.reason(e, pr: pr)
     }
 
@@ -145,6 +174,33 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         ok = true
     }
 
+    /// A session link the cleanup removed (`SessionCleanup`): "Linked Sessions" · "Removed octo-org/widgets #12" · "Merged
+    /// 2026-11-20 · session 1a2b3c4d". No `prID` (the item may not be tracked), so it is no run in `pullping analytics`.
+    public init(linkRemoved link: SessionLink, item: SessionCleanup.Item, at: Date) {
+        self.at = at
+        kind = .run
+        repo = link.pr.repo
+        number = link.pr.number
+        title = "Linked Sessions"
+        automation = "Removed \(link.pr.repo) #\(link.pr.number)"
+        summary = "\(item.state == .merged ? "Merged" : "Closed") \(item.closedAt?.formatted(date: .abbreviated, time: .omitted) ?? "") · session \(link.sessionID.prefix(8))"
+        ok = true
+    }
+
+    /// A pop-up item that left the screen, or the window opening (`style` nil). No pull request fields: nothing written by others.
+    public init(usage: UsageAction, style: AlertStyle? = nil, need: NeedReason? = nil, event: EventKind? = nil, offered: Bool = false,
+                seconds: Double? = nil, detail: String? = nil, at: Date) {
+        self.at = at
+        kind = .action
+        self.usage = usage
+        self.style = style
+        self.need = need
+        self.event = event
+        self.offered = offered ? true : nil
+        self.seconds = seconds
+        automation = detail
+    }
+
     /// Lenient: a missing or unreadable field takes its default; only `at` and `kind` are required.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -171,10 +227,15 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         error = value(.error)
         runID = value(.runID)
         stage = value(.stage)
+        usage = value(.usage)
+        style = value(.style)
+        seconds = value(.seconds)
+        offered = value(.offered)
     }
 
     /// "Review approved · alice", "Ran Fix CI", "Failed: Fix CI", "Asked: Fix CI": the app row and `pullping activity`.
     public var what: String {
+        if let usage { return "Pop-up: \(usage.rawValue)" }
         if let stage { return "\(stage.label): \(automation ?? "")" }
         if prID == nil, kind != .event { return automation ?? "" }  // a setting
         guard kind == .event else { return (ok == false ? "Failed: " : ok == nil ? "Asked: " : "Ran ") + (automation ?? "") }

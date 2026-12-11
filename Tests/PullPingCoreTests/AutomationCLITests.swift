@@ -409,6 +409,7 @@ final class AutomationCLITests: XCTestCase {
             "prompt": { ["--prompt", $0.prompt] }, "workingDirectory": { ["--cwd", $0.workingDirectory] },
             "scope": { ["--scope", $0.scope.rawValue] }, "repos": { ["--repos", $0.repos.joined(separator: ",")] },
             "actors": { ["--actors", $0.actors.joined(separator: ",")] }, "mode": { [$0.mode == .auto ? "--auto" : "--ask"] },
+            "myReview": { ["--my-review", $0.myReview?.rawValue ?? "any"] },
             "agent": { ["--agent", $0.agent.rawValue] }, "agentCommand": { ["--command", $0.agentCommand] },
             "target": { ["--target", $0.target ?? "default"] },
             "maxRunsPerPR": { ["--repeat", "\($0.maxRunsPerPR)"] }, "enabled": { [$0.enabled ? "--enable" : "--disable"] },
@@ -425,6 +426,26 @@ final class AutomationCLITests: XCTestCase {
         XCTAssertNotEqual(copy.id, rule.id)
         copy.id = rule.id; copy.createdAt = rule.createdAt; copy.source = rule.source; copy.by = rule.by; copy.autoNoticeAt = rule.autoNoticeAt
         XCTAssertEqual(copy, rule)
+    }
+
+    func testRepoExclusionOption() {
+        XCTAssertEqual(addRule(["--repos", "!acme/*,!Globex-Corp/*"]).status, 0)
+        XCTAssertEqual(last.repos, ["!acme/*", "!Globex-Corp/*"])
+        XCTAssertEqual(addRule(["--repos", "!!x/y"]).status, 2)
+        XCTAssertEqual(addRule(["--repos", "!x"]).status, 2)
+    }
+
+    func testMyReviewOption() throws {
+        XCTAssertEqual(addRule(["--my-review", "none"]).status, 0)
+        XCTAssertEqual(last.myReview, .notReviewed)
+        XCTAssertTrue(run(["rule", "show", short(last)]).output.contains("my review       none"))
+        XCTAssertTrue(run(["rule", "show", short(last), "--json"]).output.contains(#""myReview" : "none""#))
+        XCTAssertEqual(run(["rule", "edit", short(last), "--my-review", "changes-requested"]).status, 0)
+        XCTAssertEqual(last.myReview, .changesRequested)
+        XCTAssertEqual(run(["rule", "edit", short(last), "--my-review", "any"]).status, 0)
+        XCTAssertNil(last.myReview)
+        XCTAssertEqual(run(["rule", "edit", short(last), "--my-review", "maybe"]).status, 2)
+        XCTAssertEqual(add(["--my-review", "approved"]).status, 2)  // rules only
     }
 
     func testRuleListRemoveAndKindScoping() throws {

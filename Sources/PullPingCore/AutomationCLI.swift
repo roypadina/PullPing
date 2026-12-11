@@ -49,7 +49,7 @@ public enum AutomationCLI {
           setup guide|prompt|status                   Let your agent set all of this up with you: setup guide.
           rule add|edit|show|list|enable|disable|rm   Rules: act on events across your pull requests.
           hook add|edit|show|list|enable|disable|rm   Hooks: follow up on one pull request or issue.
-          session set|show|list|rm|find|resume        The agent session linked to a pull request (Resume Session).
+          session set|show|list|rm|find|resume|prune  The agent session linked to a pull request (Resume Session).
           handler show|set|on|off|run                 The Handle with Agent button on notifications.
           targets list|add|edit|default|rm            Open With: where agent sessions open; the first is the default.
           prompts list|show|set|reset                 The task text of each scenario (review, CI failed, …) and the resume note.
@@ -58,8 +58,13 @@ public enum AutomationCLI {
           run <id> [--pr <ref>] [--dry-run]           Run a rule or hook now, like the Run Automation menu.
           runs [--limit <n> | --all]                  Recent runs, newest first.
           activity [--since <time>] [--pr <ref>]      What PullPing saw and did: every event, notification and run.
+          analytics [--since <time>] [--json]         What you do with pop-ups and how automations run (local only).
           automations status|on|off|folders|repos     The Run Automations switch, and where {repo_dir} looks.
           kinds                                       The event kinds --on accepts.
+          settings list|get|set|reset|path            Every app setting (Settings window), e.g. settings set ignoreBots true.
+          accounts list|enable|disable                The GitHub accounts PullPing polls (never their tokens).
+          pr mute|unmute|snooze|hide|unhide|read      A tracked pull request or issue, as its menu does.
+          repos mute|unmute|exclude|include           Mute a repository; leave one out of watched issues.
           launchers                                   The terminal apps --launcher accepts.
           --version                                   PullPing's version.
 
@@ -70,6 +75,7 @@ public enum AutomationCLI {
         the shape automations.json stores. `pullping <command> --help` has the details.
 
         Automations live in ~/Library/Application Support/PullPing/automations.json (PULLPING_AUTOMATIONS overrides it).
+        Not here: tokens and sign-in (Settings → Accounts).
         Exit status: 0 ok, 1 not found, ambiguous, blocked or failed, 2 usage error.
         """
 
@@ -84,8 +90,13 @@ public enum AutomationCLI {
                                               hooks: default the folder the --session Claude session started in, else
                                               the current directory; without --session {repo_dir}
           --scope any|mine|others             rules only; default any
-          --repos <owner/name,owner/*,…>      rules only; default every repository
+          --repos <owner/name,owner/*,…>      rules only; default every repository. !owner/name or !owner/* leaves those
+                                              out: '!octo-org/*' = every repository but octo-org's
           --actors <login,…>                  only events by these logins; default anyone
+          --my-review none|changes-requested|approved|commented|any
+                                              rules only: trigger only while my own review is in this state (none:
+                                              not reviewed, or dismissed; pull requests I opened count as none);
+                                              default any
           --ask | --auto                      ask first (a Run button; default) or start at once
           --agent claude|codex                default claude
           --command <exe>                     runs instead of claude/codex (a wrapper or shell function)
@@ -190,12 +201,22 @@ public enum AutomationCLI {
         Recent runs, newest first: the last 10 (as in Settings), the last <n>, or all of them (the ledger keeps 500).
         """
 
+    static let analyticsHelp = """
+        Usage: pullping analytics [--since <time>] [--json]
+
+        What you do with pop-ups, from the activity log (kept as long as Settings → General → Keep activity for): per reason
+        and per event kind, how many showed, how many you acted on (Open, Run, Resume, New Session, Snooze, Mute), ignored
+        (closed or hidden on their own) or PullPing took away (handled elsewhere, no longer asks), the top actions and the
+        median time to act; runs per automation (ok, failed, not started); main window opens. Local only: nothing leaves
+        this Mac, and no titles or comment text are stored. --since as in pullping activity.
+        """
+
     public static let activityHelp = """
         Usage: pullping activity [--limit <n>] [--since <time>] [--pr <url | owner/repo#n>] [--json]
 
         The activity log, newest first (the last 20, or --limit): every event PullPing saw on a tracked pull request or
         issue and what it did with it (banner, alert, phone, or not shown and why: your own, notifications off,
-        paused, muted, snoozed, off in Settings), review reminders, and every run it started. A newly tracked pull
+        paused, muted, snoozed, off in Settings, a bot), review reminders, and every run it started. A newly tracked pull
         request's earlier history is not logged. --since: an ISO date (2026-11-01 or 2026-11-01T09:00:00Z) or a
         number with m, h or d (30m, 2d). --json prints the entries as stored.
 
@@ -223,7 +244,7 @@ public enum AutomationCLI {
         """
 
     public static let sessionHelp = """
-        Usage: pullping session set|show|list|rm|find|resume [options]
+        Usage: pullping session set|show|list|rm|find|resume|prune [options]
 
         A linked session is the agent session that last touched a pull request or issue: Handle with Agent then offers
         Resume Session, and a rule or hook with --session linked resumes it. One per pull request; the last writer
@@ -237,6 +258,7 @@ public enum AutomationCLI {
           find    --pr <ref> [--link] [--days <n>] [--exclude <id>] [--json]
           resume  --pr <ref> [--prompt <text> | --prompt-file <path | -> | --no-prompt] [--target <id>]
                   [--scenario <id>] [--force] [--by <text>] [--json]
+          prune   [--older-than <days>] [--dry-run] [--json]
 
         Options for set:
           --session <id>     Claude Code: $CLAUDE_CODE_SESSION_ID; Codex: the thread id
@@ -247,7 +269,12 @@ public enum AutomationCLI {
           --quiet            print nothing on success
 
         Works while PullPing is not running and before it tracks the pull request. A link is dropped 30 days after
-        it was set, and an hour after the pull request is merged or closed.
+        it was set, and an hour after a tracked pull request is merged or closed.
+
+        prune: drops the links of pull requests and issues merged or closed at least --older-than days ago (default:
+        settings sessionCleanupDays, 14), looking up on GitHub, with your PullPing accounts, the ones PullPing no longer
+        tracks. One no account can look up stays and is listed, as is one whose session runs in Ghostex now.
+        --dry-run only lists. The app does the same once a day (settings sessionCleanup, on by default).
 
         find: which local session last worked on the pull request. Searches your Claude Code transcripts
         ($CLAUDE_CONFIG_DIR and ~/.claude: projects/) and Codex sessions (~/.codex/sessions) for, best first: the
@@ -401,11 +428,12 @@ public enum AutomationCLI {
 
     private static let helps = ["rule": ruleHelp, "hook": hookHelp, "run": runHelp, "runs": runsHelp, "automations": automationsHelp,
                                 "session": sessionHelp, "handler": handlerHelp, "activity": activityHelp, "targets": targetsHelp,
-                                "prompts": promptsHelp, "setup": setupHelp, "background": backgroundHelp, "drafts": draftsHelp]
+                                "prompts": promptsHelp, "setup": setupHelp, "background": backgroundHelp, "drafts": draftsHelp,
+                                "settings": settingsHelp, "analytics": analyticsHelp, "accounts": accountsHelp, "pr": prHelp, "repos": reposHelp]
 
-    private struct Usage: Error { let message: String }
-    private struct Failure: Error { let message: String }
-    private struct HelpRequested: Error {}
+    struct Usage: Error { let message: String }
+    struct Failure: Error { let message: String }
+    struct HelpRequested: Error {}
 
     /// The binary is both the app and `pullping`: a first argument without a leading `-` (or `--help`, `-h`), or `pullping` alone,
     /// is a command, never a second app instance; no arguments and `-psn_…` / `-NSDocumentRevisionsDebugMode YES` launch the app.
@@ -414,7 +442,7 @@ public enum AutomationCLI {
         return !first.hasPrefix("-") || ["--help", "-h", "--version"].contains(first)
     }
 
-    private static let writeOptions: Set<String> = ["name", "on", "prompt", "prompt-file", "cwd", "scope", "repos", "actors", "agent", "command",
+    private static let writeOptions: Set<String> = ["name", "on", "prompt", "prompt-file", "cwd", "scope", "repos", "actors", "my-review", "agent", "command",
                                                     "launcher", "custom-command", "repeat", "pr", "session", "expires", "by", "target", "background"]
     private static let writeFlags: Set<String> = ["ask", "auto", "enable", "disable", "json"]
 
@@ -422,16 +450,20 @@ public enum AutomationCLI {
     /// An unreadable file or a failed save is one stderr line and exit 1 whatever the command printed, also with `--quiet`.
     /// `installed`: whether a launcher's app is installed (the app asks NSWorkspace); `--launcher` takes only those.
     /// `state`: the tracked pull requests, read only when a command needs them (`session find`). `version`: the app's
-    /// (`--version`, `setup status`).
+    /// (`--version`, `setup status`). `prefs`: the app's preferences (`settings`, `accounts`; the app passes `Prefs.domain()`).
+    /// `appRunning`: whether PullPing runs, for what `pr` and `repos` say about their queued change.
     public static func run(_ args: [String], store: AutomationStore, env: [String: String], now: Date,
                            installed: (Launcher) -> Bool = { _ in true },
-                           state: () -> TrackedState = { TrackedState() }, version: String = "") -> (output: String, error: String, status: Int32) {
-        let result = dispatch(args, store: store, env: env, now: now, installed: installed, state: state, version: version)
+                           state: () -> TrackedState = { TrackedState() }, version: String = "", prefs: Prefs = .memory(),
+                           appRunning: () -> Bool = { false }) -> (output: String, error: String, status: Int32) {
+        let result = dispatch(args, store: store, env: env, now: now, installed: installed, state: state, version: version, prefs: prefs,
+                              appRunning: appRunning)
         return store.failure.map { ("", "pullping: \($0)", 1) } ?? result
     }
 
     private static func dispatch(_ args: [String], store: AutomationStore, env: [String: String], now: Date,
-                                 installed: (Launcher) -> Bool, state: () -> TrackedState, version: String) -> (output: String, error: String, status: Int32) {
+                                 installed: (Launcher) -> Bool, state: () -> TrackedState, version: String, prefs: Prefs,
+                                 appRunning: () -> Bool) -> (output: String, error: String, status: Int32) {
         let group = args.first ?? "--help"
         do {
             let command = args.dropFirst().first ?? "--help"
@@ -442,6 +474,7 @@ public enum AutomationCLI {
             case "handler": return (try handler(command, rest, store: store, env: env, now: now, installed: installed), "", 0)
             case "runs": return (try runs(Array(args.dropFirst()), store: store), "", 0)
             case "activity": return (try activity(Array(args.dropFirst()), env: env, now: now), "", 0)
+            case "analytics": return (try analytics(Array(args.dropFirst()), env: env, now: now), "", 0)
             case "automations": return (try master(command, rest, store: store, env: env), "", 0)
             case "kinds": return (try kindList(Array(args.dropFirst())), "", 0)
             case "launchers": return (try launcherList(Array(args.dropFirst()), installed: installed), "", 0)
@@ -450,6 +483,9 @@ public enum AutomationCLI {
             case "setup": return (try setup(command, rest, store: store, env: env, installed: installed, version: version), "", 0)
             case "background": return (try background(command, rest, store: store, env: env, now: now, state: state), "", 0)
             case "drafts": return (try drafts(command, rest, store: store, env: env, now: now), "", 0)
+            case "settings": return (try settings(command, rest, prefs: prefs), "", 0)
+            case "accounts": return (try accounts(command, rest, prefs: prefs), "", 0)
+            case "pr", "repos": return (try queue(group, command, rest, prefs: prefs, env: env, now: now, state: state, appRunning: appRunning), "", 0)
             case "--version", "version": return (version.isEmpty ? "unknown (a development build)" : version, "", 0)
             case "--help", "help", "-h": return (help, "", 0)
             default: throw Usage(message: "unknown command '\(group)'")
@@ -472,7 +508,7 @@ public enum AutomationCLI {
     }
 
     /// `--key value` options and bare `--flag`s; anything else is positional. `--help` anywhere prints the help.
-    private static func parse(_ args: [String], options: Set<String>, flags: Set<String>) throws -> (values: [String: String], flags: Set<String>, positional: [String]) {
+    static func parse(_ args: [String], options: Set<String>, flags: Set<String>) throws -> (values: [String: String], flags: Set<String>, positional: [String]) {
         var values: [String: String] = [:], set: Set<String> = [], positional: [String] = []
         var i = 0
         while i < args.count {
@@ -490,7 +526,7 @@ public enum AutomationCLI {
         return (values, set, positional)
     }
 
-    private static func noArguments(_ positional: [String]) throws {
+    static func noArguments(_ positional: [String]) throws {
         if let extra = positional.first { throw Usage(message: "unexpected argument \(extra)") }
     }
 
@@ -677,7 +713,7 @@ public enum AutomationCLI {
     static func apply(_ values: [String: String], _ flags: Set<String>, to a: inout Automation, hook: Bool, env: [String: String], now: Date,
                       installed: (Launcher) -> Bool = { _ in true }) throws {
         let wasAutomatic = a.mode == .auto && a.enabled
-        if let other = (hook ? ["scope", "repos"] : ["pr", "expires"]).first(where: { values[$0] != nil }) {
+        if let other = (hook ? ["scope", "repos", "my-review"] : ["pr", "expires"]).first(where: { values[$0] != nil }) {
             throw Usage(message: hook ? "--\(other) is for rules only: a hook matches its one pull request"
                                       : other == "expires" ? "--expires is for hooks only: rules don't expire" : "--\(other) is for hooks only")
         }
@@ -693,10 +729,16 @@ public enum AutomationCLI {
         if let prompt = values["prompt"] { a.prompt = prompt }
         if let cwd = values["cwd"] { a.workingDirectory = try directory(cwd, hook: hook, env: env) }
         if let scope = values["scope"] { a.scope = try choice(scope, "--scope") }
+        if let review = values["my-review"] {
+            guard review == "any" || MyReviewCondition(rawValue: review) != nil else {
+                throw Usage(message: "--my-review must be none, changes-requested, approved, commented or any")
+            }
+            a.myReview = MyReviewCondition(rawValue: review)  // any: nil
+        }
         if let repos = values["repos"] {
             a.repos = list(repos)
-            if let bad = a.repos.first(where: { $0.wholeMatch(of: #/[A-Za-z0-9_.-]+\/([A-Za-z0-9_.-]+|\*)/#) == nil }) {
-                throw Usage(message: "--repos: expected owner/name or owner/*, got \(bad)")
+            if let bad = a.repos.first(where: { $0.wholeMatch(of: #/!?[A-Za-z0-9_.-]+\/([A-Za-z0-9_.-]+|\*)/#) == nil }) {
+                throw Usage(message: "--repos: expected owner/name, owner/* or either with a leading ! (leave out), got \(bad)")
             }
         }
         if let actors = values["actors"] { a.actors = list(actors) }
@@ -811,7 +853,7 @@ public enum AutomationCLI {
 
     private static func encode(_ value: some Encodable) throws -> String { String(decoding: try AutomationStore.encoder.encode(value), as: UTF8.self) }
 
-    private static func json(_ object: Any) -> String {
+    static func json(_ object: Any) -> String {
         String(decoding: (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data(), as: UTF8.self)
     }
 
@@ -833,7 +875,7 @@ public enum AutomationCLI {
         let rows = [
             ("id", a.id.uuidString.lowercased()), ("name", a.name), ("enabled", a.enabled ? "on" : "off"), ("kinds", a.kinds.isEmpty && a.id == Automation.handlerID ? "all" : kindNames(a).joined(separator: ",")),
             ("scope", a.scope.rawValue), ("repos", a.repos.joined(separator: ",")), ("actors", a.actors.joined(separator: ",")),
-            ("mode", a.mode.rawValue), ("agent", a.agent.rawValue), ("command", a.agentCommand), ("target", a.target ?? "default"),
+            ("my review", a.myReview?.rawValue ?? "any"), ("mode", a.mode.rawValue), ("agent", a.agent.rawValue), ("command", a.agentCommand), ("target", a.target ?? "default"),
             ("launcher", a.launcher.rawValue), ("custom command", a.customCommand), ("cwd", a.workingDirectory), ("runs per PR", "\(a.maxRunsPerPR)"),
             ("pr", a.pr.map { "\($0.repo)#\($0.number)" } ?? ""), ("session", a.sessionID ?? ""), ("expires", a.expiresAt?.ISO8601Format() ?? ""),
             ("source", a.source), ("by", a.by), ("created", a.createdAt.ISO8601Format()),
@@ -1084,10 +1126,21 @@ public enum AutomationCLI {
         }
         let pr = try ref(values["pr"])
         let entries = Array(ActivityLog.read(ActivityLog.defaultURL(env)).reversed()
-            .filter { e in (since.map { e.at >= $0 } ?? true) && (pr.map { $0.matches(e.repo, e.number) } ?? true) }.prefix(limit))
+            .filter { e in e.kind != .action && (since.map { e.at >= $0 } ?? true) && (pr.map { $0.matches(e.repo, e.number) } ?? true) }.prefix(limit))
         if flags.contains("json") { return try encode(entries) }
         guard !entries.isEmpty else { return "No activity." }
         return entries.map { e in [stamp(e.at), e.prID == nil ? "-" : "\(e.repo) #\(e.number)", e.what, "→ \(e.outcome)", e.title].joined(separator: "  ") }.joined(separator: "\n")
+    }
+
+    private static func analytics(_ args: [String], env: [String: String], now: Date) throws -> String {
+        let (values, flags, positional) = try parse(args, options: ["since"], flags: ["json"])
+        try noArguments(positional)
+        let since = try values["since"].map { raw in
+            guard let date = sinceDate(raw, now: now) else { throw Usage(message: "--since: expected an ISO date or a number with m, h or d (30m, 2d), got \(raw)") }
+            return date
+        }
+        let report = UsageReport.make(ActivityLog.read(ActivityLog.defaultURL(env)), since: since)
+        return flags.contains("json") ? try encode(report) : report.text
     }
 
     /// `30m`, `1h`, `2d`, `2026-11-01` (local midnight) or a full ISO-8601 date.

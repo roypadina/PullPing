@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import PullPingCore
 
 let environment = ProcessInfo.processInfo.environment
@@ -16,8 +16,15 @@ if AutomationCLI.isCLIInvocation(arguments, program: CommandLine.arguments[0]) {
         Task { finish(await RunCLI.run(arguments, env: environment)) }
         dispatchMain()
     }
+    if arguments.starts(with: ["session", "prune"]) {
+        Task { finish(await RunCLI.prune(arguments, env: environment)) }
+        dispatchMain()
+    }
     finish(AutomationCLI.run(arguments, store: AutomationStore(url: AutomationStore.defaultURL, repair: false), env: environment, now: Date(),
-                             installed: { $0.isInstalled }, state: { RunCLI.trackedState(environment) }, version: AppVersion.current))
+                             installed: { $0.isInstalled }, state: { RunCLI.trackedState(environment) }, version: AppVersion.current,
+                             prefs: .domain(), appRunning: {
+                                 NSRunningApplication.runningApplications(withBundleIdentifier: Prefs.appDomain).contains { $0.processIdentifier != getpid() }
+                             }))
 } else if environment["PULLPING_SMOKE"] == "1" {
     Task {
         exit(await SmokeRunner.run(token: environment["PULLPING_TOKEN"] ?? "", statePath: environment["PULLPING_STATE"]))

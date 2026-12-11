@@ -33,6 +33,7 @@ extension GitHubClient {
         s.title = raw.title
         s.url = raw.url
         s.authorLogin = raw.author?.login ?? "ghost"
+        s.authorIsBot = raw.author?.isBot ?? false
         s.body = raw.body
         s.isIssue = raw.__typename == "Issue"
         s.isDraft = raw.isDraft ?? false
@@ -85,7 +86,8 @@ extension GitHubClient {
                             body: item.body ?? "", url: item.url.flatMap(URL.init(string:)), reviewState: item.state,
                             commentCount: item.comments?.totalCount ?? 0, commentPath: comment?.path, commentBody: comment?.body,
                             detail: item.afterCommit?.abbreviatedOid ?? item.currentTitle ?? item.label?.name
-                                ?? item.stateReason.map { $0.lowercased().replacingOccurrences(of: "_", with: " ") })
+                                ?? item.stateReason.map { $0.lowercased().replacingOccurrences(of: "_", with: " ") },
+                            actorIsBot: item.author?.isBot ?? false)
     }
 }
 

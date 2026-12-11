@@ -23,13 +23,17 @@ struct PanelAction {
     /// A note panel instead of a pull request's (`pr` is then a placeholder): its title, text and `actions`.
     var note: (title: String, text: String)?
     /// Settings › Pop-ups, resolved once when the panel appears (`NotificationPanels.add`).
-    var style = AlertStyle.hairline
+    var style = AlertStyle.island
     /// A Capsule or Island kept open: the pin, or an automation offer to answer.
     var pinned = false
     /// The group block's items, newest first (each a pull request's or a note's model, as its own panel would have it).
     var rows: [PanelModel] = []
     /// The group block's open rows and room (Settings › Pop-ups › Updates in a group).
     let block = PopupBlockState()
+    /// The account's login: "@login" is highlighted in the quote.
+    var me: String?
+    /// Snoozed from the pop-up and back: when it was snoozed ("⏰ Snoozed 1 h ago").
+    var snoozedAt: Date?
 
     init(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, actions: [PanelAction] = []) {
         self.pr = pr; self.events = events; self.alert = alert; self.account = account; self.actions = actions
@@ -52,7 +56,7 @@ extension AlertStyle {
 private final class NotificationNSPanel: NSPanel {}
 
 /// Clicks reach the buttons even though the panel never becomes key.
-private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
@@ -72,6 +76,8 @@ final class NotificationPanels {
         var autoHide: Int
         /// The pointer is on it: the hide timer waits for it to leave (a row dropped or joined mid-read restarts nothing).
         var hovering = false
+        /// Where the pointer is: the pop-up, or its detail card or menu (`PopupFloatPanels`); `hovering` is either.
+        var onPopup = false, onChild = false
         var hide: Task<Void, Never>?
         /// Changes that arrived while the pointer was on it: they would move or resize what it points at, so they wait for it
         /// to leave (`held`).
@@ -89,6 +95,8 @@ final class NotificationPanels {
     private var nextAnnouncement = Date.distantPast
     /// A button on the pop-up is running: what it changes (its row goes) applies at once, pointer or not.
     private var acting = false
+    /// Tooltips, the detail card and the Snooze menu of the pop-up on screen.
+    private let floats = PopupFloatPanels()
     private static let margin: CGFloat = 12
     private static let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
     /// Settings › Pop-ups' Preview panel.
@@ -178,11 +186,13 @@ final class NotificationPanels {
     var isPreviewShowing: Bool { current?.prID == Self.previewID }
 
     /// `actions`: Run and Handle with Agent buttons, offers first.
-    func show(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, autoHide: Int, actions: [PanelAction] = []) {
-        if held({ [weak self] in self?.show(pr: pr, events: events, alert: alert, account: account, autoHide: autoHide, actions: actions) }) { return }
+    /// `snoozedAt`: a pop-up snoozed from the pop-up coming back (`Store.tick`).
+    func show(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, autoHide: Int, actions: [PanelAction] = [], snoozedAt: Date? = nil) {
+        if held({ [weak self] in self?.show(pr: pr, events: events, alert: alert, account: account, autoHide: autoHide, actions: actions, snoozedAt: snoozedAt) }) { return }
         endPreview()
         if let model = model(showing: pr.id) {
             model.pr = pr
+            model.snoozedAt = snoozedAt ?? model.snoozedAt
             // A new reminder replaces the old one: "still waiting" once, not a line per interval.
             if events.contains(where: { $0.kind == .reviewReminder }) { model.events.removeAll { $0.kind == .reviewReminder } }
             model.events += events.filter { new in !model.events.contains { $0.id == new.id } }
@@ -204,7 +214,9 @@ final class NotificationPanels {
             announce(model)
             return
         }
-        place(PanelModel(pr: pr, events: events, alert: alert, account: account, actions: actions), autoHide: autoHide)
+        let model = PanelModel(pr: pr, events: events, alert: alert, account: account, actions: actions)
+        model.snoozedAt = snoozedAt
+        place(model, autoHide: autoHide)
     }
 
     /// An alert that is not about a pull request, with its buttons (e.g. "a CLI change made this automation automatic"); a
@@ -225,6 +237,7 @@ final class NotificationPanels {
 
     /// A new item: its own panel, or a row of the group block (a lone panel on screen folds into a new block with it).
     private func place(_ model: PanelModel, autoHide: Int) {
+        model.me = store?.account(model.pr.accountID)?.login
         switch Self.placement(shown: current?.prID) {
         case .own:
             add(prID: model.pr.id, model, autoHide: autoHide)
@@ -243,6 +256,7 @@ final class NotificationPanels {
             remove()
             add(prID: Self.digestID, block, autoHide: autoHide, style: .digest)
         }
+        Analytics.shown(model, style: current?.prID == Self.digestID ? .digest : model.style, offered: Self.hasOffer(model))
     }
 
     /// Settings › Pop-ups: a made-up notification of `c` in `style`. It stays until closed and its buttons only close it. Never goes
@@ -267,6 +281,7 @@ final class NotificationPanels {
             return
         } else if let real = current {
             real.hide?.cancel()
+            floats.detach(real.panel)
             real.panel.orderOut(nil)
             (parked, current) = (real, nil)
         }
@@ -289,6 +304,7 @@ final class NotificationPanels {
         // Queued even when not shown yet: its `show` may be waiting for the pointer too.
         if entry(for: prID) === current, held({ [weak self] in self?.dismiss(prID: prID) }) { return }
         guard let entry = entry(for: prID), entry.prID == prID || entry.model.rows.contains(where: { $0.pr.id == prID }) else { return }
+        Analytics.left(prID, .resolved)  // a button that caused it logged first
         let gone = entry.prID == prID || entry.model.rows.count == 1
         if !gone {
             // shortcut: a block down to one row stays a block (no shape change under the pointer) until it hides or is closed.
@@ -306,6 +322,7 @@ final class NotificationPanels {
 
     /// Everything goes, also what waited for the pointer.
     func dismissAll() {
+        [current, parked].compactMap { $0 }.forEach { Analytics.left($0.model, .closedAll) }
         remove(restore: false, replay: false)
         if let parked { close(parked) }
         parked = nil
@@ -359,32 +376,25 @@ final class NotificationPanels {
         let entry = Entry(prID: prID, panel: panel, model: model, autoHide: autoHide)
         let close = { [weak self, weak entry] in
             guard let self, let entry, self.current === entry else { return }
+            Analytics.left(entry.model, .dismissed)
             self.remove()
         }
         let content = NotificationContent(
             model: model,
             onOpen: { [weak self] in
                 guard let self, let store, !preview else { return close() }
-                if prID != Self.digestID { act { store.open(prID) } } else { close(); MainWindow.shared.show() }
+                if prID != Self.digestID { Analytics.left(prID, .open); act { store.open(prID) } } else { Analytics.left(model, .openApp); close(); MainWindow.shared.show() }
             },
-            onSnooze: { [weak self] in
-                guard !preview else { return close() }
-                Self.popUpSnoozeMenu { option in self?.act { self?.store?.snooze([prID], option) } }
-            },
-            onMute: { [weak self] in if preview { close() } else { self?.act { self?.store?.setMuted([prID], true) } } },
+            onSnooze: { [weak self] option in if preview { close() } else { self?.snooze(prID, option) } },
+            onMute: { [weak self] in if preview { close() } else { Analytics.left(prID, .mute); self?.act { self?.store?.setMuted([prID], true) } } },
             onDismiss: close,
-            openPR: { [weak self] id in if preview { close() } else { self?.act { self?.store?.open(id) } } },
-            dismissPR: { [weak self] id in if preview { close() } else { self?.act { self?.dismiss(prID: id) } } },
-            snoozePR: { [weak self] id in
-                if preview { close() } else { Self.popUpSnoozeMenu { option in self?.act { self?.store?.snooze([id], option) } } }
-            },
-            mutePR: { [weak self] id in if preview { close() } else { self?.act { self?.store?.setMuted([id], true) } } },
+            openPR: { [weak self] id in if preview { close() } else { Analytics.left(id, .open); self?.act { self?.store?.open(id) } } },
+            dismissPR: { [weak self] id in if preview { close() } else { Analytics.left(id, .dismissedRow); self?.act { self?.dismiss(prID: id) } } },
+            snoozePR: { [weak self] id, option in if preview { close() } else { self?.snooze(id, option) } },
+            mutePR: { [weak self] id in if preview { close() } else { Analytics.left(id, .mute); self?.act { self?.store?.setMuted([id], true) } } },
             onHover: { [weak self, weak entry] hovering in
-                guard let self, let entry, self.current === entry else { return }
-                entry.hovering = hovering
-                if hovering { entry.hide?.cancel(); return }
-                self.flush(entry)  // what arrived meanwhile, in order
-                if self.current === entry { self.scheduleHide(seconds: entry.autoHide) }
+                guard let self, let entry else { return }
+                self.hover(entry, popup: hovering)
             },
             onPin: { [weak self, weak entry] in
                 guard let self, let entry, self.current === entry else { return }
@@ -392,18 +402,48 @@ final class NotificationPanels {
                 // Unpinned, the pointer is still on the pin: leaving the panel restarts the hide timer.
                 if model.pinned { entry.hide?.cancel() }
             })
-        let host = FirstMouseHostingView(rootView: content)
+        let host = FirstMouseHostingView(rootView: content.environment(\.popupFloats, floats.floats))
         host.sizingOptions = []
         panel.contentView = host
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         current = entry
+        attachFloats(entry)
         scheduleHide(seconds: autoHide)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.25  // a fade only: no slide, so Reduce Motion needs no special case
             panel.animator().alphaValue = 1
         }
         announce(model)
+    }
+
+    /// The pointer moved onto or off the pop-up (`popup`) or its detail card or menu (`child`): on either, the hide timer and
+    /// changes wait (`held`); off both, what arrived meanwhile comes, in order, and the timer restarts.
+    private func hover(_ entry: Entry, popup: Bool? = nil, child: Bool? = nil) {
+        guard current === entry else { return }
+        if let popup { entry.onPopup = popup }
+        if let child { entry.onChild = child }
+        let hovering = entry.onPopup || entry.onChild
+        guard hovering != entry.hovering else { return }
+        entry.hovering = hovering
+        if hovering { entry.hide?.cancel(); return }
+        flush(entry)
+        if current === entry { scheduleHide(seconds: entry.autoHide) }
+    }
+
+    private func attachFloats(_ entry: Entry) {
+        floats.attach(entry.panel, inset: entry.model.style.inset) { [weak self, weak entry] inside in
+            guard let self, let entry else { return }
+            self.hover(entry, child: inside)
+        }
+    }
+
+    /// The pop-up's Snooze ⌄ for one item: a time hides it and brings the same pop-up back then; nil (When it changes) only
+    /// hides it, the next update notifies as usual.
+    private func snooze(_ prID: String, _ option: Snooze?) {
+        let events = model(showing: prID)?.events ?? []
+        Analytics.left(prID, .snooze, detail: option?.title ?? "When it changes")
+        act { store?.snoozePopup(prID, option, events: events) }
     }
 
     /// Banners hide after `seconds`; alerts stay. Hover cancels (see `onHover`).
@@ -416,6 +456,7 @@ final class NotificationPanels {
         entry.hide = Task { [weak self, weak entry] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, let self, let entry, self.current === entry else { return }
+            Analytics.left(entry.model, .autoHidden)
             self.remove()
         }
     }
@@ -430,6 +471,7 @@ final class NotificationPanels {
             parked = nil
             current = back
             back.panel.orderFrontRegardless()
+            attachFloats(back)
             scheduleHide(seconds: back.autoHide)
         }
         let pending = entry.pending
@@ -439,6 +481,7 @@ final class NotificationPanels {
 
     private func close(_ entry: Entry) {
         entry.hide?.cancel()
+        floats.detach(entry.panel)
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.15
             entry.panel.animator().alphaValue = 0
@@ -454,7 +497,7 @@ final class NotificationPanels {
     private func announce(_ model: PanelModel) {
         let item = model.rows.first ?? model
         var text = item.note.map { "\($0.title). \($0.text)" }
-            ?? "\(item.events.last.map { Notify.reason($0, pr: item.pr)?.panelTitle ?? $0.kind.label } ?? "Update"): \(item.pr.repo) number \(item.pr.number), \(item.pr.title)"
+            ?? "\(Notify.lead(item.events, pr: item.pr).map { $0.reason?.panelTitle ?? $0.event.kind.label } ?? "Update"): \(item.pr.repo) number \(item.pr.number), \(item.pr.title)"
         if !model.rows.isEmpty { text = "\(model.rows.count) updates. Newest: \(text)" }
         let at = max(Date(), nextAnnouncement)
         nextAnnouncement = at.addingTimeInterval(0.5)
@@ -476,16 +519,6 @@ final class NotificationPanels {
         let height = min(size.height, visible.height - 2 * margin)
         return NSRect(x: visible.maxX - margin - style.expanded.width - style.inset, y: visible.maxY - margin - height,
                       width: size.width, height: height)
-    }
-
-    /// AppKit menu at the mouse: a SwiftUI `Menu` does not open reliably in a panel that is never key.
-    static func popUpSnoozeMenu(_ pick: @escaping (Snooze) -> Void) {
-        let menu = NSMenu()
-        for option in Snooze.allCases {
-            let item = ClosureMenuItem(title: option.title) { pick(option) }
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 }
 
@@ -512,13 +545,14 @@ typealias PopupShape = AlertStyle
 struct NotificationContent: View {
     let model: PanelModel
     let onOpen: () -> Void
-    let onSnooze: () -> Void
+    /// Snooze ⌄: a time, or nil for When it changes.
+    let onSnooze: (Snooze?) -> Void
     let onMute: () -> Void
     let onDismiss: () -> Void
     /// A block row: open its pull request, drop the row (after a Run, or its ✕), snooze or mute it.
     var openPR: (String) -> Void = { _ in }
     var dismissPR: (String) -> Void = { _ in }
-    var snoozePR: (String) -> Void = { _ in }
+    var snoozePR: (String, Snooze?) -> Void = { _, _ in }
     var mutePR: (String) -> Void = { _ in }
     let onHover: (Bool) -> Void
     var onPin: () -> Void = {}
@@ -531,16 +565,40 @@ struct NotificationContent: View {
                   block: model.block)
     }
 
-    /// The event that asks the most of me (`Notify.lead`): the panel's title, symbol and level.
+    /// The event that asks the most of me (`Notify.lead`): the panel's title, symbol and level, and its words.
     private var lead: (event: PREvent, reason: NeedReason?)? { Notify.lead(model.events, pr: model.pr) }
     /// "now", "4 min", "2 h", "3 d".
     // shortcut: set when the row is built, it doesn't tick; use a TimelineView if groups stay up for long.
-    static func ago(_ date: Date, now: Date = Date()) -> String {
-        let minutes = Int(now.timeIntervalSince(date) / 60)
-        return minutes < 1 ? "now" : minutes < 60 ? "\(minutes) min" : minutes < 1440 ? "\(minutes / 60) h" : "\(minutes / 1440) d"
-    }
+    static func ago(_ date: Date, now: Date = Date()) -> String { PopupText.age(date, now: now) }
 
     private var noun: String { model.pr.isIssue ? "issue" : "pull request" }
+    private var short: String { model.pr.isIssue ? "issue" : "PR" }
+
+    /// What a Run button does, in its tooltip.
+    static func runHelp(_ title: String) -> String {
+        switch title {
+        case "Resume Session": "Resume Session: switch to the agent session already working on this PR"
+        case "Resume Earlier": "Resume Earlier: continue the agent session found for this PR"
+        case "New Session": "New Session: start a fresh agent session for this PR"
+        case "Handle with Agent": "Handle with Agent: start an agent on this PR with your handler prompt"
+        case "Triage": "Triage: draft labels and a reply in the background (nothing is posted)"
+        default: "\(title): start the agent in a terminal"
+        }
+    }
+
+    /// Snooze ⌄'s menu: a time brings the same pop-up back then; When it changes waits for the next update; Mute silences it.
+    static func snoozeMenu(noun: String, _ pick: @escaping (Snooze?) -> Void, mute: @escaping () -> Void) -> [PopupMenuItem] {
+        [PopupMenuItem(title: "Hide now, show this pop-up again:", header: true)]
+            + Snooze.allCases.map { option in PopupMenuItem(title: option.menuTitle) { pick(option) } }
+            + [PopupMenuItem(title: "When it changes (next update only)") { pick(nil) },
+               PopupMenuItem(divider: true), PopupMenuItem(title: "Silence instead", header: true),
+               PopupMenuItem(title: "Mute this \(noun)…", run: mute)]
+    }
+
+    /// "riley pushed 4e1d0aa", "CI passed", "sam approved": another update in "+N more".
+    static func shortLine(_ event: PREvent) -> String {
+        event.kind == .newCommits && !event.summary.isEmpty ? "\(event.actor) \(event.summary)" : event.line
+    }
 
     var content: PopupContent {
         if !model.rows.isEmpty {
@@ -553,9 +611,8 @@ struct NotificationContent: View {
                 behavior: .alwaysOpen,
                 rows: model.rows.map { row in
                     let id = row.pr.id
-                    var line = NotificationContent(model: row, onOpen: { openPR(id) }, onSnooze: { snoozePR(id) }, onMute: { mutePR(id) },
+                    var line = NotificationContent(model: row, onOpen: { openPR(id) }, onSnooze: { snoozePR(id, $0) }, onMute: { mutePR(id) },
                                                    onDismiss: { dismissPR(id) }, onHover: { _ in }).content
-                    line.meta = [line.meta, row.events.last.map { Self.ago($0.at) }].compactMap { $0 }.joined(separator: " · ")
                     line.actions.append(PopupAction(title: "Dismiss", symbol: "xmark", display: .icon, padding: 7,
                                                     help: "Remove it from the group", run: { dismissPR(id) }))
                     (line.id, line.urgent) = (id, NotificationPanels.isUrgent(row))
@@ -570,40 +627,79 @@ struct NotificationContent: View {
                                 },
                                 behavior: .alwaysOpen)
         }
-        // Run buttons need the room: the other buttons go icon-only (help and VoiceOver keep their words), the account goes.
+        // Run buttons need the room: the other buttons go icon-only (tooltips and VoiceOver keep their words), the account goes.
         let compact = !model.actions.isEmpty
-        let latest = model.events.last
+        let pr = model.pr
         var actions: [PopupAction] = []
         let runs = model.actions.filter { $0.menu == nil }
         for (index, action) in runs.prefix(2).enumerated() {
-            actions.append(PopupAction(title: action.title, symbol: "play.fill", prominent: index == 0, priority: 1,
-                                       help: "\(action.title): start the agent in a terminal", run: { action.run(); onDismiss() }))
+            // The second (New Session) goes icon-only: the main one keeps its words beside Snooze ⌄.
+            actions.append(PopupAction(title: action.title, symbol: index == 0 ? "play.fill" : "plus.circle", display: index == 0 ? .titleAndIcon : .icon,
+                                       prominent: index == 0, padding: index == 0 ? 10 : 7, priority: 1,
+                                       help: Self.runHelp(action.title), run: { Analytics.ran(pr.id, action.id); action.run(); onDismiss() }))
         }
         if runs.count > 2 {
             actions.append(PopupAction(title: "+\(runs.count - 2)", help: "\(runs.count - 2) more in the pull request's menu"))
         }
         if let more = model.actions.first(where: { $0.menu != nil }) {
             // An AppKit menu at the mouse (a SwiftUI Menu doesn't open reliably in a panel that is never key).
-            actions.append(PopupAction(title: more.title, symbol: "chevron.down", display: .icon, padding: 4, run: {
-                if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true { onDismiss() }
+            actions.append(PopupAction(title: more.title, symbol: "chevron.down", display: .icon, padding: 4, help: "More agent choices", run: {
+                if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true { Analytics.ran(pr.id, more.id); onDismiss() }
             }))
         }
-        actions.append(PopupAction(title: "Snooze…", symbol: "moon.zzz", display: compact ? .icon : .title, padding: compact ? 7 : 10,
-                                   help: "Snooze this \(noun)", run: onSnooze))
-        actions.append(PopupAction(title: model.pr.isIssue ? "Mute Issue" : "Mute PR", symbol: "bell.slash", display: compact ? .icon : .title,
-                                   padding: compact ? 7 : 10, help: "Stop notifications and reminders for this \(noun)", run: onMute))
-        let title = lead.map { $0.reason?.panelTitle ?? $0.event.kind.label } ?? "Update"
+        actions.append(PopupAction(title: "Snooze", symbol: "moon.zzz", display: compact ? .icon : .titleAndIcon, padding: compact ? 7 : 10,
+                                   help: "Snooze: hide it now, show this pop-up again later",
+                                   menu: Self.snoozeMenu(noun: short, onSnooze, mute: onMute)))
+        actions.append(PopupAction(title: pr.isIssue ? "Mute Issue" : "Mute PR", symbol: "bell.slash", display: compact ? .icon : .title,
+                                   padding: compact ? 7 : 10, help: "Mute: no more pop-ups or reminders for this \(short)", run: onMute))
+
+        // The words come from the lead event, the one the title is about; the rest are "+N more".
+        let event = lead?.event
+        let now = Date()
+        let sentence = event.flatMap { PopupText.sentence($0, reason: lead?.reason, pr: pr, now: now) }
+        let said = event.flatMap { $0.excerpt ?? PopupText.excerpt($0.summary) }
+        let others = model.events.reversed().filter { $0.id != event?.id }.map(Self.shortLine)
+        var chips = event.map { ["\(Self.ago($0.at, now: now)) ago"] } ?? []
+        if !pr.isIssue {
+            let checks = pr.checks.filter { $0.state == .success }.count
+            switch pr.ci {
+            case .success, .failure: chips.append(pr.ci == .success ? "CI ✓ \(checks)/\(pr.checks.count)" : "CI ✕ \(pr.checks.count - checks)/\(pr.checks.count)")
+            case .pending: chips.append("CI running")
+            case .none: break
+            }
+            let approvals = pr.reviewers.filter { $0.state == "APPROVED" }.count
+            if approvals > 0 { chips.append("\(approvals) approval\(approvals == 1 ? "" : "s")") }
+        }
         return PopupContent(
             level: lead.map { $0.reason?.look.level ?? $0.event.kind.level } ?? .neutral,
             symbol: lead.map { $0.reason?.look.symbol ?? $0.event.kind.symbol } ?? "bell",
-            state: title,
-            stateDetail: model.events.count > 1 ? "\(model.events.count) updates" : nil,
-            title: model.pr.title,
-            meta: "\(model.pr.repo) #\(model.pr.number)",
-            detail: latest.map { $0.summary.isEmpty ? $0.line : "\($0.actor): \($0.summary)" },
+            state: lead.map { $0.reason?.panelTitle ?? $0.event.kind.label } ?? "Update",
+            stateDetail: [model.events.count > 1 ? "\(model.events.count) updates" : nil,
+                          model.snoozedAt.map { "⏰ Snoozed \(Self.ago($0, now: now)) ago" }].compactMap { $0 }.joined(separator: " · ").nilIfEmpty,
+            title: pr.title,
+            meta: "\(pr.repo) #\(pr.number)",
+            branch: pr.isIssue ? nil : pr.headRef,
+            subMeta: pr.isIssue ? "Issue · opened by \(pr.authorLogin)" : nil,
+            who: event.map { [$0.actor == "CI" ? nil : $0.actor, Self.ago($0.at, now: now)].compactMap { $0 }.joined(separator: " · ") },
+            context: sentence == nil && said != nil ? event.flatMap { PopupText.context($0, isIssue: pr.isIssue) } : nil,
+            detail: sentence ?? said ?? event?.line,
+            highlight: model.me.map { "@" + $0 },
+            others: others,
+            author: pr.roles.contains(.author) ? "you" : pr.authorLogin.nilIfEmpty,
+            chips: chips,
             badge: compact ? nil : model.account.map { ($0, "person.crop.circle") },
             primary: PopupAction(title: "Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
-                                 prominent: !compact, padding: compact ? 7 : 10, help: "Open the \(noun) in the browser", run: onOpen),
-            actions: actions)
+                                 prominent: !compact, padding: compact ? 7 : 10, help: "Open the \(short) on GitHub", run: onOpen),
+            actions: actions,
+            id: pr.id)
     }
+}
+
+extension Snooze {
+    /// The pop-up's Snooze menu: "In 15 Minutes", "Tomorrow at 9:00".
+    var menuTitle: String { self == .tomorrow ? title : "In \(title)" }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

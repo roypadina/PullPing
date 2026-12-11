@@ -115,6 +115,15 @@ final class AutomationMatcherTests: XCTestCase {
         XCTAssertTrue(plan([event("E", .merged, by: me, own: true)], [p], [rule([.merged], mode: .auto)]).auto.count == 1)
     }
 
+    /// A bot's event silenced by `ignoreBots` (`isOwn`, `bot`) neither starts nor offers a rule.
+    func testIgnoredBotEventsNeverTrigger() {
+        var e = event("E", .comment, by: "claude", own: true)
+        e.bot = true
+        XCTAssertFalse(AutomationMatcher.eligible(e, pr: pr(), me: me))
+        let result = plan([e], [pr()], [rule([.comment], mode: .auto), rule([.comment])])
+        XCTAssertEqual(result.auto.count + result.offers.count, 0)
+    }
+
     func testDuplicateCooldownAndMaxRuns() {
         let a = rule(mode: .auto), now = t0.addingTimeInterval(3600)
         func record(_ eventID: String, minutesAgo: Double, ok: Bool = true) -> RunRecord {
@@ -149,6 +158,56 @@ final class AutomationMatcherTests: XCTestCase {
         failed.ok = false  // nothing was started, so no agent pushed
         XCTAssertEqual(plan([push], [pr()], [a], runs: [failed], now: later).auto.count, 1)
         XCTAssertEqual(plan([event(at: later)], [pr()], [a], runs: [ran], now: later).auto.count, 1)  // other kinds stay automatic
+    }
+
+    /// On someone else's pull request an agent of mine only reviews: new commits after its run stay automatic.
+    func testNewCommitsOnOthersPRStayAutomaticAfterARun() {
+        let a = rule([.newCommits], mode: .auto), later = t0.addingTimeInterval(3600)
+        let ran = RunRecord(automationID: a.id, prID: "PR_1", eventID: "old", at: t0, ok: true, detail: "")
+        let push = event("head:abc", .newCommits, by: "bob", at: later)
+        XCTAssertEqual(plan([push], [pr(mine: false)], [a], runs: [ran], now: later).auto.count, 1)
+        XCTAssertEqual(plan([push], [pr(mine: true)], [a], runs: [ran], now: later).offers.count, 1)
+    }
+
+    /// `!pattern` leaves repositories out: alone it means "every repository but", with plain patterns "these, minus".
+    func testRepoExclusions() {
+        func fits(_ repos: [String], _ repo: String) -> Bool {
+            var a = rule()
+            a.repos = repos
+            return AutomationMatcher.matches(a, pr: pr(repo: repo), event: event(), me: me)
+        }
+        XCTAssertFalse(fits(["!acme/*", "!Globex-Corp/*"], "globex-corp/api"))
+        XCTAssertFalse(fits(["!acme/*", "!Globex-Corp/*"], "acme/tools"))
+        XCTAssertTrue(fits(["!acme/*", "!Globex-Corp/*"], "octo-org/widgets"))
+        XCTAssertTrue(fits(["octo-org/*", "!octo-org/legacy"], "octo-org/widgets"))
+        XCTAssertFalse(fits(["octo-org/*", "!octo-org/legacy"], "octo-org/legacy"))
+        XCTAssertFalse(fits(["octo-org/*", "!octo-org/legacy"], "other/widgets"))
+        XCTAssertFalse(fits(["!octo-org/widgets"], "Octo-Org/Widgets"))
+    }
+
+    func testMyReviewCondition() {
+        func reviewed(_ state: String?) -> TrackedPR {
+            var p = pr(mine: false)
+            p.myReview = state.map { MyReview(state: $0, commitOID: nil, submittedAt: t0) }
+            return p
+        }
+        func fires(_ c: MyReviewCondition?, _ state: String?) -> Bool {
+            var a = rule()
+            a.myReview = c
+            return AutomationMatcher.matches(a, pr: reviewed(state), event: event(), me: me)
+        }
+        XCTAssertTrue(fires(nil, "APPROVED"))
+        XCTAssertTrue(fires(.notReviewed, nil))
+        XCTAssertTrue(fires(.notReviewed, "DISMISSED"))
+        XCTAssertFalse(fires(.notReviewed, "COMMENTED"))
+        XCTAssertTrue(fires(.changesRequested, "CHANGES_REQUESTED"))
+        XCTAssertFalse(fires(.changesRequested, "APPROVED"))
+        XCTAssertTrue(fires(.approved, "APPROVED"))
+        XCTAssertTrue(fires(.commented, "COMMENTED"))
+        XCTAssertFalse(fires(.commented, nil))
+        var a = rule()
+        a.myReview = .approved
+        XCTAssertEqual(AutomationMatcher.applicable([a], pr: reviewed(nil)).count, 1, "the Run menu still offers it")
     }
 
     func testCurrentIsTheSavedEnabledUnexpiredAutomation() {

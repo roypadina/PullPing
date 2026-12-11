@@ -23,14 +23,9 @@ public enum AlertStyle: String, Codable, Sendable, CaseIterable {
 public enum PopupCase: String, Codable, Sendable, CaseIterable, CodingKeyRepresentable {
     case review, fix, direct, ready, comments, update, note
 
-    /// The default ladder: a full card for what needs action, a pill for the rest, a dark pill for the quiet ones.
-    public var defaultStyle: AlertStyle {
-        switch self {
-        case .review, .fix, .note: .hairline
-        case .direct, .ready: .capsule
-        case .comments, .update: .island
-        }
-    }
+    /// The Island for every case (0.11.0; before: Hairline for reviews, fixes and notes, Capsule for mentions and ready, Island
+    /// for the rest). Settings › Pop-ups can still pick Hairline or Capsule per case.
+    public var defaultStyle: AlertStyle { .island }
 
     /// A panel's lead reason; nil (an event shown only for its Run offer) is `update`.
     public static func of(_ reason: NeedReason?) -> PopupCase {
@@ -56,6 +51,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public static let activityOptions = [7, 30, 90]
     /// Seconds a row stays selected in the window before it is marked read; -1 = never.
     public static let markReadOptions = [0, 1, 2, 5, -1]
+    /// Days after merge or close a linked session is dropped (`sessionCleanupDays`).
+    public static let sessionCleanupOptions = [3, 7, 14, 30, 60]
 
     public static let defaultStyles: [EventKind: NotificationStyle] = Dictionary(uniqueKeysWithValues: EventKind.allCases.map {
         ($0, [.reviewChangesRequested, .ciFailed, .merged].contains($0) ? .alert : .banner)
@@ -117,6 +114,15 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var alertStyles: [PopupCase: AlertStyle] = [:]
     /// Settings › Pop-ups › Updates in a group: the group block's rows open on a click, one at a time, or are all open.
     public var groupRows = GroupRows.clickToExpand
+    /// Bots and CI stay quiet: comments, reviews and mentions by a GitHub App, an issue or pull request a bot opened, and CI
+    /// passed/failed neither notify (panel, phone, unread) nor start or offer automations; they still show in the list and the
+    /// activity log ("not shown: a bot"). Conflicts and Ready to merge still notify: they are the pull request's state, not bot
+    /// chatter. Applies to events from the next poll on, not to earlier ones. Off by default.
+    public var ignoreBots = false
+    /// Settings → Automations → Linked Sessions: once a day, drop the session links of pull requests and issues merged or closed
+    /// `sessionCleanupDays` ago, looking up on GitHub the ones PullPing no longer tracks (`SessionCleanup`).
+    public var sessionCleanup = true
+    public var sessionCleanupDays = 14
 
     public init() {}
 
@@ -152,6 +158,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
         activityDays = try value(.activityDays, activityDays)
         markReadSeconds = try value(.markReadSeconds, markReadSeconds)
         singleKeyShortcuts = try value(.singleKeyShortcuts, singleKeyShortcuts)
+        ignoreBots = try value(.ignoreBots, ignoreBots)
+        sessionCleanup = try value(.sessionCleanup, sessionCleanup)
+        sessionCleanupDays = try value(.sessionCleanupDays, sessionCleanupDays)
         // Never throws: an unknown case or style is dropped (that case keeps its default).
         // shortcut: one non-string value drops the whole map (all defaults); per-entry decode if it ever matters.
         let raw = (try? c.decodeIfPresent([String: String].self, forKey: .alertStyles)) ?? nil

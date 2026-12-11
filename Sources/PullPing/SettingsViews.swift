@@ -244,7 +244,7 @@ struct PopupStyleTab: View {
             } header: {
                 Text("Pop-up Style")
             } footer: {
-                Text("Hairline is a full card. Capsule is a one-line pill and Island a dark pill: both open when you point at them, and the pin keeps one open. Notifications with a Run button and PullPing's own messages open fully. A change applies to the next notification.").formFooter()
+                Text("Island is a dark card, always open; Capsule is a one-line pill that opens when you point at it, and its pin keeps it open. Notifications with a Run button and PullPing's own messages open fully. A change applies to the next notification.").formFooter()
             }
             Section {
                 GroupRowsPicker(rows: $store.settings.groupRows) { NotificationPanels.shared.showDigestPreview() }
@@ -972,6 +972,11 @@ struct AutomationsTab: View {
             }
             .disabled(!store.automationsEnabled)
             Section {
+                Toggle("Clean up session links of finished pull requests", isOn: $store.settings.sessionCleanup)
+                Picker("After", selection: $store.settings.sessionCleanupDays) {
+                    ForEach(AppSettings.sessionCleanupOptions, id: \.self) { Text("\($0) days").tag($0) }
+                }
+                .disabled(!store.settings.sessionCleanup)
                 if store.links.isEmpty { Text("No linked sessions. Agents link themselves with `pullping session set`.").foregroundStyle(.secondary) }
                 ForEach(store.links, id: \.pr) { link in  // one session may link several pull requests
                     HStack {
@@ -983,7 +988,7 @@ struct AutomationsTab: View {
             } header: {
                 Text("Linked Sessions")
             } footer: {
-                Text("A link is dropped an hour after the pull request is merged or closed, and 30 days after it was set.").formFooter()
+                Text("A link is dropped an hour after a tracked pull request is merged or closed, and 30 days after it was set. Clean up also drops, once a day, links of pull requests PullPing no longer tracks, looked up on GitHub; one it can't look up stays (`pullping session prune`).").formFooter()
             }
             .disabled(!store.automationsEnabled)
             Section("Recent Runs") {
@@ -1277,10 +1282,17 @@ struct RuleEditorSheet: View {
                             Text("Others").tag(AutomationScope.others)
                         }
                         .pickerStyle(.radioGroup)
-                        TextField("Repositories", text: $repos, prompt: Text(verbatim: "owner/name, owner/*"))
+                        Picker("My review", selection: $rule.myReview) {
+                            Text("Any").tag(MyReviewCondition?.none)
+                            Text("Not reviewed").tag(MyReviewCondition?.some(.notReviewed))
+                            Text("Changes requested").tag(MyReviewCondition?.some(.changesRequested))
+                            Text("Approved").tag(MyReviewCondition?.some(.approved))
+                            Text("Commented").tag(MyReviewCondition?.some(.commented))
+                        }
+                        TextField("Repositories", text: $repos, prompt: Text(verbatim: "owner/name, owner/*, !owner/*"))
                         TextField("Only from", text: $actors, prompt: Text("login, login"))
                     } footer: {
-                        Text("Mine: pull requests and issues you opened. Others: ones you review, are assigned to, are mentioned in or comment on. Empty repositories: all of them. Empty Only from: anyone.").formFooter()
+                        Text("Mine: pull requests and issues you opened. Others: ones you review, are assigned to, are mentioned in or comment on. Empty repositories: all of them; !owner/name or !owner/* leaves those out. Empty Only from: anyone. My review: run only while your own review is in that state (Not reviewed includes your own pull requests).").formFooter()
                     }
                     Section {
                         Picker("Mode", selection: $rule.mode) {

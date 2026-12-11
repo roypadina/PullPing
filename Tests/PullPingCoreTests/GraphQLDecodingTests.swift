@@ -221,4 +221,12 @@ final class GraphQLDecodingTests: XCTestCase {
         XCTAssertEqual(CIState(conclusion: nil), .pending)
         XCTAssertEqual(CIState(conclusion: "STALE"), .pending)
     }
+
+    /// `__typename` "Bot" on a comment's author marks the node; an author without it (older fixtures) is a person.
+    func testBotAuthorTypename() throws {
+        let bot = try GitHubClient.decoder.decode(RawPR.Item.self, from: Data(#"{ "__typename": "IssueComment", "id": "IC_1", "createdAt": "2026-10-29T10:00:00Z", "body": "hi", "author": { "__typename": "Bot", "login": "claude" } }"#.utf8))
+        XCTAssertEqual(GitHubClient.timelineNode(bot)?.actorIsBot, true)
+        let person = try GitHubClient.decoder.decode(RawPR.Item.self, from: Data(#"{ "__typename": "IssueComment", "id": "IC_2", "createdAt": "2026-10-29T10:00:00Z", "author": { "login": "alice" } }"#.utf8))
+        XCTAssertEqual(GitHubClient.timelineNode(person)?.actorIsBot, false)
+    }
 }

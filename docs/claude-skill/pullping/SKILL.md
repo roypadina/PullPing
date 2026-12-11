@@ -55,6 +55,9 @@ pullping rule add --name "Answer comments" --on comment --scope mine --session l
 - Check a prompt without starting anything: `pullping run <id> --pr owner/repo#12 --dry-run`. Without `--dry-run` it opens a terminal now.
 - What ran: `pullping runs` (`--json`). Everything off or on: `pullping automations off|on|status`.
 - What happened on a pull request and whether the user was notified: `pullping activity --pr <url> [--since 2d] [--json]`.
+- Narrow a rule: `--repos '!octo-org/*'` (or `!owner/name`) leaves repositories out; `--my-review none|changes-requested|approved|commented|any` runs only while the user's own review is in that state (e.g. `--on newCommits --my-review changes-requested` for re-reviews).
+- Linked sessions of finished pull requests clean themselves up (Settings, 14 days); `pullping session prune --dry-run` lists what would go now.
+- App settings, only when the user asks: `pullping settings list|get|set|reset <key>` (values in JSON; `settings set ignoreBots true` silences bot and CI events), `pullping accounts list|enable|disable`, `pullping pr mute|unmute|snooze|hide|unhide|read <ref>`, `pullping repos mute|unmute|exclude|include <owner/name>`. Pop-up usage, local only: `pullping analytics [--since 7d]`.
 - Exit status 1 = not found, ambiguous, blocked, or `automations.json` unreadable or not saved (the reason is on stderr; an unreadable file is left as it is); 2 = usage error, nothing written.
 
 Rules of conduct:

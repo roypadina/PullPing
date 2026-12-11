@@ -110,6 +110,7 @@ one? I would add one line to <the file below>. (default: yes)". Show the exact l
   that id from inside a Codex session (an environment variable); otherwise skip this question for Codex.
 
 On a yes, append the line with your own file tools (never rewrite the file), then read it back to the user.
+Links of finished pull requests clean themselves up (14 days after merge or close; `pullping session prune --dry-run` lists them now).
 
 Then ask: "May PullPing look through your agent history (Claude Code and Codex transcripts on this Mac) to find an
 earlier session for a pull request that has none linked? It reads them on your Mac only. (default: no)". On a yes:
@@ -229,3 +230,6 @@ Show what changed (the commands you ran) and how to undo it: `pullping automatio
 `pullping background off` background runs;
 Settings → Automations in PullPing shows and edits all of it; `pullping targets rm <id>`, `pullping prompts reset
 <scenario>` and `pullping rule rm <id>` undo single changes.
+
+Every other app setting (notifications, pop-ups, ignoring bots…) is `pullping settings list` and `pullping settings set
+<key> <value>`; change one only when the user asks for it.

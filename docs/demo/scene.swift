@@ -82,9 +82,9 @@ private func dismissButtonCenter(_ img: CGImage) -> CGPoint {
     let p = c.data!.assumingMemoryBound(to: UInt8.self), bpr = c.bytesPerRow
     var (minX, maxX, minY, maxY) = (Int.max, 0, Int.max, 0)
     for y in 0..<Int(34 * Demo.scale) {
-        for x in Int(360 * Demo.scale)..<img.width {
+        for x in (img.width - Int((24 + 24) * Demo.scale))..<(img.width - Int(24 * Demo.scale)) {  // the card's last 24 pt, inside the 24 pt inset
             let o = y * bpr + x * 4
-            if p[o + 3] == 255, Int(p[o]) + Int(p[o + 1]) + Int(p[o + 2]) > 3 * 140 {
+            if p[o + 3] > 200, Int(p[o]) + Int(p[o + 1]) + Int(p[o + 2]) > 3 * 100 {  // the Island's grey xmark on black
                 minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
             }
         }
@@ -103,7 +103,7 @@ private func dismissButtonCenter(_ img: CGImage) -> CGPoint {
     let now = Date()  // only ever compared with Store.now a few ms later: "just now" / "now" come out the same on every render
     store.setTracked { state in
         state.prs = state.prs.filter { keep.contains($0.key) }
-        // EventEngine.swift:78: a direct review request is recorded with an empty summary, so the panel reads "carol requested your review".
+        // EventEngine.swift:78: a direct review request is recorded with an empty summary, so the panel reads "carol asked you to review".
         state.prs["PR_3"]?.events[0].summary = ""
         if arrived {
             // Poller.swift:216 / Store.handle: the poll that delivered the request stamps lastPollAt (header "Updated just now", Theme.swift:128),
@@ -152,9 +152,11 @@ private let glyphSize: CGFloat = 18  // menubar.png is 18x18 pt; NSStatusBarButt
     let pr3 = busy.tracked.prs["PR_3"]!
     let alert = busy.settings.needStyle(.toReview) == .alert
     let model = PanelModel(pr: pr3, events: pr3.events, alert: alert, account: busy.login(for: pr3))
-    let note = capture(NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in }),
-                       size: CGSize(width: Theme.panelWidth, height: Theme.panelHeight))
-    let noteOrigin = CGPoint(x: W - Theme.panelWidth - 12, y: Demo.barHeight + 12)  // NotificationPanels.frame(slot: 0): 12 pt margin, top right
+    // The Island draws its own card, shadow and transparent inset: capture the panel's whole frame (`AlertStyle.panelSize`).
+    let note = capture(NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }),
+                       size: model.style.panelSize)
+    // NotificationPanels.frame: 12 pt margin, top right; the card sits `inset` in from the frame's sides, at its top.
+    let noteOrigin = CGPoint(x: W - 12 - model.style.expanded.width - model.style.inset, y: Demo.barHeight + 12)
     let dismiss = dismissButtonCenter(note)
     let dismissAt = CGPoint(x: noteOrigin.x + dismiss.x, y: noteOrigin.y + dismiss.y)
 
@@ -193,7 +195,7 @@ private let glyphSize: CGFloat = 18  // menubar.png is 18x18 pt; NSStatusBarButt
         let c = Canvas()
         _ = drawBar(c, count: t >= arrive ? after : before)
         let a = ramp(t, arrive, arrive + 0.25) * (1 - ramp(t, click2, click2 + 0.15))
-        if a > 0 { c.panel(note, at: noteOrigin, radius: PopupTheme.nativeGlass.cardRadius, alpha: CGFloat(a)) }
+        if a > 0 { c.draw(note, at: noteOrigin, alpha: CGFloat(a)) }  // no kit material: the Island card is opaque
         let click = path2.click(t)
         c.cursor(at: path2.position(t), alpha: CGFloat(ramp(t, 1.30, 1.50)), press: click.press, pulse: click.pulse)
         return c.image
