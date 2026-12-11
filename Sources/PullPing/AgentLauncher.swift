@@ -122,6 +122,16 @@ enum AgentLauncher {
         }
     }
 
+    /// The links' session ids that run in Ghostex now, from one `ghostex sessions` (`SessionCleanup` keeps them); none without Ghostex.
+    static func runningInGhostex(_ links: [SessionLink]) async -> Set<String> {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let list = ghostex(GhostexSessions.sessions, environment: LaunchPlanner.launchEnvironment(ProcessInfo.processInfo.environment))
+                continuation.resume(returning: Set(links.map(\.sessionID).filter { id in list.map { GhostexSessions.running($0, sessionID: id) } ?? false }))
+            }
+        }
+    }
+
     /// stdout of `ghostex <args>` in a login shell (same timeout as a launch), via a file like stderr above; nil on failure.
     private static func ghostex(_ args: [String], environment: [String: String]) -> Data? {
         try? FileManager.default.createDirectory(at: runsDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

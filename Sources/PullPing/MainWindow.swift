@@ -64,6 +64,7 @@ final class MainWindow {
 
     func show(select id: String? = nil) {
         guard let store else { return }
+        if window?.isVisible != true { Analytics.windowOpened() }
         if let id { store.reveal(id) }
         if window == nil {
             let host = NSHostingController(rootView: MainView(store: store))

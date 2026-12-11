@@ -31,7 +31,7 @@ enum GraphQL {
         ... on PullRequest {
           id number title url isDraft state merged mergedAt closedAt updatedAt headRefOid headRefName body
           reviewDecision mergeStateStatus isInMergeQueue autoMergeRequest { enabledAt }
-          author { login avatarUrl }
+          author { __typename login avatarUrl }
           repository { nameWithOwner url isPrivate }
           assignees(first: 10) { nodes { login } }
           reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug name } } } }
@@ -45,8 +45,8 @@ enum GraphQL {
           timelineItems(first: 50, since: $since, after: $after, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_DISMISSED_EVENT, RENAMED_TITLE_EVENT, LABELED_EVENT, UNLABELED_EVENT]) {
             pageInfo { hasNextPage endCursor }
             nodes { __typename
-              ... on IssueComment { id createdAt url body author { login } }
-              ... on PullRequestReview { id submittedAt url body state author { login } comments(first: 1) { totalCount nodes { body path } } }
+              ... on IssueComment { id createdAt url body author { __typename login } }
+              ... on PullRequestReview { id submittedAt url body state author { __typename login } comments(first: 1) { totalCount nodes { body path } } }
               ... on ReadyForReviewEvent { id createdAt actor { login } }
               ... on ConvertToDraftEvent { id createdAt actor { login } }
               ... on MergedEvent { id createdAt actor { login } }
@@ -62,13 +62,13 @@ enum GraphQL {
         }
         ... on Issue {
           id number title url issueState: state stateReason closedAt updatedAt createdAt body
-          author { login avatarUrl }
+          author { __typename login avatarUrl }
           repository { nameWithOwner url isPrivate }
           assignees(first: 10) { nodes { login } }
           timelineItems(first: 50, since: $since, after: $after, itemTypes: [ISSUE_COMMENT, CLOSED_EVENT, REOPENED_EVENT, RENAMED_TITLE_EVENT, LABELED_EVENT, UNLABELED_EVENT]) {
             pageInfo { hasNextPage endCursor }
             nodes { __typename
-              ... on IssueComment { id createdAt url body author { login } }
+              ... on IssueComment { id createdAt url body author { __typename login } }
               ... on ClosedEvent { id createdAt actor { login } stateReason }
               ... on ReopenedEvent { id createdAt actor { login } }
               ... on RenamedTitleEvent { id createdAt actor { login } currentTitle }
@@ -81,6 +81,17 @@ enum GraphQL {
       rateLimit { cost remaining resetAt }
     }
     """
+
+    /// `count` items by owner, name and number (`$o0 $n0 $k0`, …), aliased `i0`, `i1`, …: a pull request or an issue, for
+    /// `SessionCleanup`. A repository or number that isn't there (or not visible to the token) is null with a NOT_FOUND
+    /// error beside the data. No rateLimit: the data decodes as one dictionary of aliases.
+    static func items(_ count: Int) -> String {
+        let variables = (0..<count).map { "$o\($0): String!, $n\($0): String!, $k\($0): Int!" }.joined(separator: ", ")
+        let fields = (0..<count).map {
+            "i\($0): repository(owner: $o\($0), name: $n\($0)) { issueOrPullRequest(number: $k\($0)) { ... on PullRequest { state closedAt mergedAt } ... on Issue { issueState: state closedAt } } }"
+        }
+        return "query Items(\(variables)) {\n" + fields.joined(separator: "\n") + "\n}"
+    }
 }
 
 public struct RateLimit: Codable, Sendable, Equatable {
@@ -107,7 +118,12 @@ struct Nodes<T: Decodable>: Decodable {
     var items: [T] { nodes?.compactMap { $0 } ?? [] }
 }
 
-struct Login: Decodable { var login: String }
+struct Login: Decodable {
+    var login: String
+    /// "User", "Bot", "Organization"…; asked only where a bot's action matters (`AppSettings.ignoreBots`), nil elsewhere.
+    var __typename: String?
+    var isBot: Bool { __typename == "Bot" }
+}
 
 struct MeData: Decodable {
     struct Viewer: Decodable { var login: String; var avatarUrl: URL? }

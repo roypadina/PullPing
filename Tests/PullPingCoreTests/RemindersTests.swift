@@ -151,4 +151,23 @@ final class RemindersTests: XCTestCase {
         XCTAssertEqual(label(now.addingTimeInterval(3 * 86_400 + 3600)), "Mon, 9:00 AM")
         XCTAssertEqual(label(Remind.Option.week.date(from: now, calendar: utc)), "Jan 22, 9:00 AM")
     }
+
+    /// A pop-up snoozed from the pop-up comes back once, with what it showed, when `snoozedUntil` passes; state files from
+    /// before the field still load.
+    func testSnoozeBack() throws {
+        var pr = TrackedPR(id: "P", accountID: UUID(), firstTrackedAt: t0)
+        XCTAssertNil(Remind.snoozeBack(&pr, now: t0), "none set")
+        let shown = PREvent(id: "E1", prID: "P", kind: .mentioned, actor: "sam", at: t0, summary: "@dana look", url: nil, isOwn: false)
+        pr.snoozedUntil = t0.addingTimeInterval(3600)
+        pr.snoozedPopup = SnoozedPopup(at: t0, events: [shown])
+        XCTAssertNil(Remind.snoozeBack(&pr, now: t0.addingTimeInterval(3599)), "not yet")
+        let back = Remind.snoozeBack(&pr, now: t0.addingTimeInterval(3600))
+        XCTAssertEqual(back?.events, [shown])
+        XCTAssertEqual(back?.at, t0)
+        XCTAssertNil(pr.snoozedPopup)
+        XCTAssertNil(Remind.snoozeBack(&pr, now: t0.addingTimeInterval(7200)), "once")
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(pr)) as! [String: Any]
+        json["snoozedPopup"] = nil
+        XCTAssertNoThrow(try JSONDecoder().decode(TrackedPR.self, from: JSONSerialization.data(withJSONObject: json)))
+    }
 }

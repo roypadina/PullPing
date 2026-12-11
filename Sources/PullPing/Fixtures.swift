@@ -53,6 +53,11 @@ enum Fixtures {
         return entries.compactMap { $0 }
     }
 
+    /// "feature/add-retry-with-backoff": a made-up head branch from a title's first four words.
+    static func branch(_ title: String) -> String {
+        "feature/" + title.lowercased().split { !$0.isLetter && !$0.isNumber }.prefix(4).joined(separator: "-")
+    }
+
     /// One banner (approved, mine), one alert (CI failed, mine), one review request (someone else's).
     static func demoEvents(_ store: Store) -> [PREvent] {
         ["PR_1", "PR_2", "PR_3"].compactMap { store.tracked.prs[$0]?.events.last }
@@ -72,6 +77,7 @@ enum Fixtures {
             pr.mergeState = "CLEAN"
             pr.lastReadAt = ago(600)
             edit(&pr)
+            if !pr.isIssue { pr.headRef = branch(title) }
             pr.updatedAt = pr.events.last?.at ?? ago(900)
             return pr
         }
@@ -262,7 +268,7 @@ extension PanelModel {
         digest.style = .digest
         digest.rows = items.prefix(count).map { c, repo, number, title, minutes in
             let row = sample(c, id: "SAMPLE-\(number)")
-            (row.pr.repo, row.pr.number, row.pr.title) = (repo, number, title)
+            (row.pr.repo, row.pr.number, row.pr.title, row.pr.headRef) = (repo, number, title, Fixtures.branch(title))
             row.events = row.events.map { var event = $0; event.at = now.addingTimeInterval(-minutes * 60); return event }
             return row
         }
@@ -281,8 +287,10 @@ extension PanelModel {
         pr.authorLogin = "dana"
         pr.roles = [.author]
         pr.mergeState = "CLEAN"
+        pr.headRef = "feature/export-rate-limits"
         func event(_ kind: EventKind, _ actor: String, _ summary: String = "") -> [PREvent] {
-            [PREvent(id: "SAMPLE-\(c.rawValue)", prID: pr.id, kind: kind, actor: actor, at: now, summary: summary, url: nil, isOwn: false)]
+            // Now, so Preview reads "now", not the fixed date's age.
+            [PREvent(id: "SAMPLE-\(c.rawValue)", prID: pr.id, kind: kind, actor: actor, at: Date(), summary: summary, url: nil, isOwn: false)]
         }
         var events: [PREvent] = []
         var actions: [PanelAction] = []
@@ -295,7 +303,7 @@ extension PanelModel {
             events = event(.reviewChangesRequested, "sam", "Handle the expired session case too.")
         case .direct:
             (pr.authorLogin, pr.roles) = ("riley", [.commenter])
-            events = event(.mentioned, "jordan", "Can you check the retry limit here?")
+            events = event(.mentioned, "jordan", "@dana can you check the retry limit here?")
         case .ready:
             (pr.reviewDecision, pr.ci) = ("APPROVED", .success)
             events = event(.reviewApproved, "jordan", "Looks good.")
@@ -309,10 +317,111 @@ extension PanelModel {
             break
         }
         let model = PanelModel(pr: pr, events: events, alert: true, account: "@dana", actions: actions)
+        model.me = "dana"
         if c == .note {
             model.note = ("Example message", "PullPing's own messages look like this, for example when an automation changed.")
             model.actions = [PanelAction(id: UUID(), title: "Notification Settings") {}]
         }
         return model
+    }
+
+    /// One pop-up per kind of text, for the review renders (`test_renderStyles` › Pop-up text): a bot's markdown mention, a
+    /// review-comment mention, review requested, re-review, changes requested, CI failed, conflicts, ready to merge, a new
+    /// issue, three updates in one panel, a snoozed pop-up back, and a note. Public-clean, fixed data; never saved.
+    static func textScenarios(now: Date = Date()) -> [(name: String, model: PanelModel)] {
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        func model(_ name: String, number: Int, title: String, branch: String?, author: String = "riley", roles: Set<Role> = [.commenter],
+                   _ events: [PREvent], edit: (inout TrackedPR) -> Void = { _ in }) -> (name: String, model: PanelModel) {
+            var pr = TrackedPR(id: "TEXT-\(name)", accountID: Fixtures.personal.id, firstTrackedAt: ago(3000))
+            (pr.repo, pr.number, pr.title, pr.headRef, pr.authorLogin, pr.roles) = ("acme/api", number, title, branch, author, roles)
+            pr.url = URL(string: "https://example.com/acme/api/pull/\(number)")!
+            pr.mergeState = "CLEAN"
+            pr.checks = (1...9).map { CheckSummary(name: "check-\($0)", state: .success, url: nil) }
+            pr.ci = .success
+            edit(&pr)
+            let model = PanelModel(pr: pr, events: events.map { var e = $0; e.prID = pr.id; return e }, alert: true, account: nil)
+            model.me = "dana"
+            return (name, model)
+        }
+        func event(_ id: String, _ kind: EventKind, _ actor: String, _ minutes: Double, _ summary: String = "", body: String? = nil,
+                   path: String? = nil) -> PREvent {
+            var e = PREvent(id: id, prID: "", kind: kind, actor: actor, at: ago(minutes), summary: summary, url: nil, isOwn: false)
+            e.excerpt = body.flatMap { PopupText.excerpt($0, me: "dana") }
+            e.path = path
+            return e
+        }
+        let botBody = """
+            **Claude finished @dana's task in 18s** —— [View job](https://example.com/acme/api/actions/runs/1)
+
+            ---
+            ### Summary
+            Added `RateLimiter` and a migration for `export_limits`.
+
+            @dana the migration touches live data — needs your OK before merge.
+            """
+        let issue = model("issue", number: 88, title: "Hidden rows come back after waking from sleep on a second display", branch: nil, author: "sam", roles: [],
+                          [event("opened:I", .issueOpened, "sam", 60, "### Describe the bug",
+                                 body: "### Describe the bug\nAfter waking from sleep with an external display connected, every hidden row shows again until I toggle twice.\n\n**Version:** 1.8.1")]) {
+            $0.isIssue = true
+            $0.watched = true
+        }
+        let review = "@dana is this the retry policy we agreed for the sync? I think we said max 5 with jitter\n(+2 more)"
+        let snoozed = model("snoozed", number: 230, title: "Retry the sync forever on 429?", branch: "fix/sync-retry",
+                            [event("mention:R2", .mentioned, "sam", 62, "src/sync/job.go: @dana is this…", body: review, path: "src/sync/job.go")])
+        snoozed.1.snoozedAt = ago(60)
+        return [
+            model("mention-bot", number: 214, title: "Retry flaky uploads with backoff", branch: "fix/upload-retry",
+                  [event("C1", .mentioned, "claude", 2, "**Claude finished @dana's task in 18s** —— [View job](…)", body: botBody)]),
+            model("mention-review", number: 230, title: "Retry the sync forever on 429?", branch: "fix/sync-retry",
+                  [event("mention:R1", .mentioned, "sam", 6, "src/sync/job.go: @dana is this…", body: review, path: "src/sync/job.go")]),
+            model("review-requested", number: 812, title: "Add dark mode to the settings page", branch: "feat/settings-dark-mode",
+                  roles: [.reviewRequested], [event("rr:1", .reviewRequested, "riley", 0)]) { $0.ci = .pending },
+            model("re-review", number: 250, title: "Cache parsed config between runs", branch: "feat/config-cache", roles: [.reviewer],
+                  [event("head:9f2c1ab", .newCommits, "riley", 15, "pushed 9f2c1ab")]) {
+                $0.headOID = "9f2c1ab"
+                $0.myReview = MyReview(state: "CHANGES_REQUESTED", commitOID: "1111111", submittedAt: ago(2 * 1440))
+            },
+            model("changes-requested", number: 25, title: "Pop-ups: show repo, branch and what a mention says", branch: "feat/popup-clarity",
+                  author: "dana", roles: [.author],
+                  [event("R3", .reviewChangesRequested, "jordan", 3, "**Please split the migration**…",
+                         body: "**Please split the migration** into its own PR — it touches live data and I want it reviewed separately.")]) {
+                $0.reviewDecision = "CHANGES_REQUESTED"
+            },
+            model("ci-failed", number: 290, title: "Batch the sync requests", branch: "feature/sync-batches", author: "dana", roles: [.author],
+                  [event("ci:a:failure", .ciFailed, "CI", 0, "build, lint, test-unit, test-ui, docs")]) {
+                $0.ci = .failure
+                $0.checks = ["build", "lint", "test-unit", "test-ui", "docs"].map { CheckSummary(name: $0, state: .failure, url: nil) }
+                    + (1...4).map { CheckSummary(name: "shard-\($0)", state: .success, url: nil) }
+            },
+            model("conflicts", number: 290, title: "Batch the sync requests", branch: "feature/sync-batches", author: "dana", roles: [.author],
+                  [event("conflict:a", .conflicts, "CI", 4, "conflicts with the base branch")]) { $0.mergeState = "DIRTY" },
+            model("ready", number: 61, title: "Group block: fix height when 2 rows open", branch: "fix/group-height", author: "dana", roles: [.author],
+                  [event("ready:a", .readyToMerge, "CI", 0)]) {
+                $0.reviewDecision = "APPROVED"
+                $0.reviewers = [ReviewSummary(login: "jordan", state: "APPROVED", submittedAt: ago(5), requested: false)]
+            },
+            issue,
+            model("coalesced", number: 214, title: "Retry flaky uploads with backoff", branch: "fix/upload-retry",
+                  [event("head:4e1d0aa", .newCommits, "riley", 3, "pushed 4e1d0aa"),
+                   event("C2", .mentioned, "jordan", 2, "@dana can you OK the migration?", body: "@dana can you OK the migration? It runs on live data tonight."),
+                   event("ci:b:success", .ciPassed, "CI", 1)]),
+            snoozed,
+            ("note", sample(.note, id: "note:x")),
+        ]
+    }
+
+    /// The group block of the renders: seven items, newest first, the first opened by a click and every other row closed.
+    static func textDigest(now: Date = Date()) -> PanelModel {
+        let all = textScenarios(now: now)
+        let rows = ["mention-bot", "mention-review", "review-requested", "changes-requested", "ci-failed", "issue", "ready"]
+            .compactMap { name in all.first { $0.name == name }?.model }
+        let digest = PanelModel(pr: TrackedPR(id: NotificationPanels.digestID, accountID: Fixtures.personal.id, firstTrackedAt: now),
+                                events: [], alert: true, account: nil)
+        digest.style = .digest
+        digest.rows = rows
+        digest.block.expanded = rows[0].pr.id
+        digest.block.closed = Set(rows.map(\.pr.id))  // urgent rows (fixes) start open: closed here so one row shows open
+        digest.block.closed.remove(rows[0].pr.id)
+        return digest
     }
 }

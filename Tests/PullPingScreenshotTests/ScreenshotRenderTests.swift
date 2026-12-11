@@ -26,12 +26,12 @@ final class ScreenshotRenderTests: XCTestCase {
             try save("status-panel", StatusPanelView(store: store), NSSize(width: 380, height: 520))
             // Light only: offscreen, the dark sidebar's vibrant text renders black on near-black.
             if !dark { try save("main-window", MainView(store: store), NSSize(width: 1100, height: 680)) }
-            try save("notification-banner", panel(PanelModel(pr: pr("PR_1"), events: Array(pr("PR_1").events.suffix(1)), alert: false, account: "@dana")),
-                     NSSize(width: Theme.panelWidth + 40, height: Theme.panelHeight + 40))
-            try save("notification-alert", panel(PanelModel(pr: pr("PR_2"), events: pr("PR_2").events, alert: true, account: "@dana")),
-                     NSSize(width: Theme.panelWidth + 40, height: Theme.panelHeight + 40))
-            try save("notification-issue", panel(PanelModel(pr: pr("I_1"), events: pr("I_1").events, alert: false, account: "@dana")),
-                     NSSize(width: Theme.panelWidth + 40, height: Theme.panelHeight + 40))
+            try save("notification-banner", panel(PanelModel(pr: pr("PR_1"), events: Array(pr("PR_1").events.suffix(1)), alert: false, account: "@dana"), height: 200),
+                     NSSize(width: Theme.panelWidth + 48 + 40, height: 200 + 40))
+            try save("notification-alert", panel(PanelModel(pr: pr("PR_2"), events: pr("PR_2").events, alert: true, account: "@dana"), height: 200),
+                     NSSize(width: Theme.panelWidth + 48 + 40, height: 200 + 40))
+            try save("notification-issue", panel(PanelModel(pr: pr("I_1"), events: pr("I_1").events, alert: false, account: "@dana"), height: 200),
+                     NSSize(width: Theme.panelWidth + 48 + 40, height: 200 + 40))
             try save("settings-accounts", AccountsTab(store: store), NSSize(width: 650, height: AccountsTab.height))
             try save("settings-notifications", NotificationsTab(store: store), NSSize(width: 650, height: NotificationsTab.height))
             try save("settings-phone", PhoneTab(store: store), NSSize(width: 650, height: PhoneTab.height))
@@ -43,7 +43,7 @@ final class ScreenshotRenderTests: XCTestCase {
             let digest = PanelModel.sampleDigest(5)
             digest.style = .digest
             // The card's own height: the live panel is sized for five open rows, the picture is not.
-            digest.block.room = digest.block.height(NotificationContent(model: digest, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in }).content.rows)
+            digest.block.room = digest.block.height(NotificationContent(model: digest, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).content.rows)
             try save("notification-digest", panel(digest), NSSize(width: digest.style.panelSize.width + 40, height: digest.block.room + digest.style.inset + 40))
         }
     }
@@ -88,8 +88,8 @@ final class ScreenshotRenderTests: XCTestCase {
         store.setFindSessions(false)  // reloads the store's copy
         store.mutateRepoFolders { $0.roots = ["~/Code", "~/src"] }  // also reloads the store's copy
         try save("settings-automations", AutomationsTab(store: store), NSSize(width: 650, height: 1070))  // down to the rules, Open With and the Background Runs group
-        // From the top (title, events, scope) down to the agent and session rows; the bottom edge falls before Prompt.
-        try render(RuleEditorSheet(store: store, rule: review), size: NSSize(width: 560, height: 960), dark: false,
+        // From the top (title, events, scope) down to the agent and session rows; the bottom edge falls on the gap after Session, before Prompt.
+        try render(RuleEditorSheet(store: store, rule: review), size: NSSize(width: 560, height: 946), dark: false,
                    to: URL(fileURLWithPath: dir).appendingPathComponent("rule-editor.png"))
         let pr = { store.tracked.prs[$0]! }
         let handle = PanelModel(pr: pr("PR_9"), events: Array(pr("PR_9").events.suffix(1)), alert: false, account: "@dana",
@@ -99,11 +99,12 @@ final class ScreenshotRenderTests: XCTestCase {
                                           PanelAction(id: Automation.handlerID, title: "New Session") {},
                                           PanelAction(id: Automation.handlerMenuActionID, title: "More agent options", run: {}) { NSMenu() }])
         let panels = VStack(spacing: 10) {
-            NotificationContent(model: resume, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
-            NotificationContent(model: handle, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+            // Each card, not its panel's empty room below.
+            NotificationContent(model: resume, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).frame(height: 210, alignment: .top)
+            NotificationContent(model: handle, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).frame(height: 190, alignment: .top)
         }
         .padding(20)
-        try save("notification-agent", panels, NSSize(width: Theme.panelWidth + 40, height: Theme.panelHeight * 2 + 50))
+        try save("notification-agent", panels, NSSize(width: Theme.panelWidth + 48 + 40, height: 210 + 190 + 50))
     }
 
     /// Main window › Activity, light only: the list column with its day sections and badges.
@@ -612,8 +613,10 @@ final class ScreenshotRenderTests: XCTestCase {
     }
 
     /// The panel on a plain backdrop with room for its edge.
-    private func panel(_ model: PanelModel) -> some View {
-        NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+    /// `height`: the card's room, not the panel's empty area below it.
+    private func panel(_ model: PanelModel, height: CGFloat? = nil) -> some View {
+        NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }, forceExpanded: true)
+            .frame(height: height, alignment: .top)
             .padding(20)
             .background(Color(nsColor: .windowBackgroundColor))
     }

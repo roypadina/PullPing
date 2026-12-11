@@ -44,9 +44,9 @@ enum GuideApp {
                   title: "A notification means it needs you",
                   text: "A panel appears at the top right when something needs you, and it never takes the keyboard. Settings › Notifications sets Off, Banner or Alert for each reason. Merges, passing CI and the rest go to Activity.",
                   picture: "A notification panel: a review request.", art: .notifications),
-        GuidePage(tour: "pop-up-style", introduced: "0.9.0", updated: "0.10.0", changed: "Two or more at once now share one card: click a row to open it.",
+        GuidePage(tour: "pop-up-style", introduced: "0.9.0", updated: "0.11.0", changed: "Every case is an Island now, with the repository, branch and what was said.",
                   title: "Choose how notifications look",
-                  text: "Reviews and fixes get a Hairline card, the rest a Capsule or Island pill that opens when you point at it. Two or more at once share one card: click a row to open it. Change them in Settings › Pop-ups, with Preview.",
+                  text: "Every notification is an Island: a dark card with the repository, branch and what was said. Point at it for a detail card; two or more at once share one card. Pick Hairline or Capsule per case in Settings › Pop-ups.",
                   picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and Updates in a group set to Click to expand.", art: .popupLadder),
         GuidePage(tour: "window", introduced: "0.8.0",
                   title: "Every list in one window",
@@ -71,7 +71,7 @@ enum GuideApp {
                   picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar"),
         GuidePage(news: "pop-up-styles", introduced: "0.9.0",
                   title: "New pop-up styles",
-                  text: "Notifications now come in three styles: Hairline is a full card, Capsule a one-line pill and Island a dark pill. Point at a pill to open it, or pin it open. Two or more at once share one card, newest first.",
+                  text: "Notifications come in three styles: Hairline is a full card, Capsule a one-line pill and Island a dark card. Point at a Capsule to open it, or pin it open. Two or more at once share one card, newest first.",
                   picture: "A review request as a Hairline card, a mention as a Capsule and a new comment as an Island.", art: .popupStyles,
                   guide: "pop-up-style"),
         GuidePage(news: "digest", introduced: "0.9.0", updated: "0.10.0", changed: "Click a row to open it; nothing moves other pop-ups any more.",
@@ -79,11 +79,16 @@ enum GuideApp {
                   text: "Two or more notifications share one card, newest first, and nothing moves under your pointer. Click a row to see its buttons; fixes and Run offers start open. Settings › Pop-ups › Updates in a group can keep every row open.",
                   picture: "A group of four pull request updates: the review request opened by a click, with Snooze, Mute PR and Dismiss; the changes-requested row open on its own; two rows closed; and Open PullPing.",
                   art: .popupDigest, guide: "pop-up-style"),
-        GuidePage(news: "style-per-case", introduced: "0.9.0",
+        GuidePage(news: "style-per-case", introduced: "0.9.0", updated: "0.11.0", changed: "Every case starts as an Island; Hairline and Capsule stay a choice.",
                   title: "A style for each case",
-                  text: "Reviews and fixes open as a Hairline card, mentions and ready-to-merge as a Capsule, quieter ones as an Island. Two or more at once share one card. Change it all in Settings › Pop-ups, with Preview and Restore Defaults.",
+                  text: "Every case opens as an Island, with the repository, branch and what was said. Pick Hairline or Capsule for any case in Settings › Pop-ups, with Preview and Restore Defaults. Two or more at once share one card.",
                   picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and Updates in a group set to Click to expand.", art: .popupLadder,
                   guide: "pop-up-style"),
+        GuidePage(news: "snooze-back", introduced: "0.11.0",
+                  title: "Snoozed pop-ups come back",
+                  text: "Snooze ⌄ on a pop-up hides it and shows the same pop-up again in 15 minutes, an hour, three hours or tomorrow at 9:00. When it changes waits for the next update; Mute this PR… silences it.",
+                  picture: "A notification panel: a review request, with Open, Snooze and Mute PR.", art: .notifications,
+                  guide: "remind-me"),
     ]
 }
 
@@ -106,7 +111,7 @@ struct GuidePicture: View {
         case .agents: agents
         case .popupStyles: popupStyles
         case .popupLadder: popupLadder
-        case .popupDigest: popup(.review, .digest, scale: 0.52, rows: 4, open: 0)
+        case .popupDigest: popup(.review, .digest, scale: 0.4, rows: 4, open: 0)
         }
     }
 
@@ -267,7 +272,8 @@ struct GuidePicture: View {
 
     private func panel(_ pr: TrackedPR, actions: [PanelAction] = []) -> some View {
         NotificationContent(model: PanelModel(pr: pr, events: pr.events, alert: true, account: "@alex", actions: actions),
-                            onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+                            onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }, forceExpanded: true)
+            .frame(height: 190, alignment: .top)  // the card, not the panel's empty room below it
     }
 
     private var notifications: some View {
@@ -367,9 +373,10 @@ struct GuidePicture: View {
     private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat, rows: Int = 2, open: Int? = nil) -> some View {
         let model = style == .digest ? PanelModel.sampleDigest(rows) : PanelModel.sample(c)
         model.style = style
-        let view = NotificationContent(model: model, onOpen: {}, onSnooze: {}, onMute: {}, onDismiss: {}, onHover: { _ in })
+        let view = NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in })
         model.block.expanded = open.map { model.rows[$0].pr.id }
-        let height = style == .digest ? model.block.height(view.content.rows) : style.collapsed?.height ?? style.expanded.height
+        // An open card sizes to its text inside the panel's frame: the sample's card is under 180 pt.
+        let height = style == .digest ? model.block.height(view.content.rows) : style.collapsed?.height ?? 180
         return view
             .frame(width: Theme.panelWidth, height: height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
@@ -380,14 +387,14 @@ struct GuidePicture: View {
     private var popupStyles: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 16) {
             ForEach([(AlertStyle.hairline, PopupCase.review, "A full card, always open"), (.capsule, .direct, "A one-line pill that opens up"),
-                     (.island, .comments, "A dark pill that opens up")], id: \.0) { style, c, line in
+                     (.island, .comments, "A dark card, always open")], id: \.0) { style, c, line in
                 GridRow {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(style.name).font(.callout.weight(.semibold))
                         Text(line).font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(width: 130, alignment: .leading)
-                    popup(c, style, scale: 0.82)
+                    popup(c, style, scale: style == .capsule ? 0.6 : 0.44)
                 }
             }
         }
@@ -397,11 +404,11 @@ struct GuidePicture: View {
     private var popupLadder: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach([(AlertStyle.hairline, PopupCase.review, "reviews, fixes"), (.capsule, .direct, "mentions, ready"),
-                         (.island, .comments, "comments, updates")], id: \.0) { style, c, cases in
+                ForEach([(AlertStyle.island, PopupCase.direct, "every case"), (.hairline, .review, "a choice"),
+                         (.capsule, .fix, "a choice")], id: \.0) { style, c, cases in
                     VStack(alignment: .leading, spacing: 3) {
                         (Text(style.name).fontWeight(.semibold) + Text(verbatim: " · \(cases)").foregroundStyle(.secondary)).font(.caption)
-                        popup(c, style, scale: 0.45)
+                        popup(c, style, scale: style == .capsule ? 0.4 : 0.34)
                     }
                 }
             }

@@ -47,16 +47,19 @@ final class SettingsTests: XCTestCase {
         settings.menuBarDot = false
         settings.alertStyles[.note] = .capsule
         settings.groupRows = .alwaysExpanded
+        settings.ignoreBots = true
         XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)), settings)
     }
 
-    /// Nobody chose: a full card for what needs action, a pill for the rest, a dark pill for the quiet ones.
+    func testIgnoreBotsDefaultsOff() throws {
+        XCTAssertFalse(try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8)).ignoreBots)
+    }
+
+    /// Nobody chose: the Island for every case.
     func testAlertStyleLadder() {
         let settings = AppSettings()
         XCTAssertTrue(settings.alertStyles.isEmpty)
-        let expected: [PopupCase: AlertStyle] = [.review: .hairline, .fix: .hairline, .note: .hairline, .direct: .capsule,
-                                                 .ready: .capsule, .comments: .island, .update: .island]
-        for c in PopupCase.allCases { XCTAssertEqual(settings.alertStyle(for: c), expected[c], c.rawValue) }
+        for c in PopupCase.allCases { XCTAssertEqual(settings.alertStyle(for: c), .island, c.rawValue) }
     }
 
     /// Unknown cases and styles drop to the default; a wrong type never throws (that would reset every setting).
@@ -64,13 +67,13 @@ final class SettingsTests: XCTestCase {
         func decode(_ json: String) throws -> AppSettings { try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8)) }
         let s = try decode(#"{"alertStyles":{"review":"island","fix":"classic","bogus":"capsule","ready":"digest"}}"#)
         XCTAssertEqual(s.alertStyle(for: .review), .island)
-        XCTAssertEqual(s.alertStyle(for: .fix), .hairline)
-        XCTAssertEqual(s.alertStyle(for: .ready), .capsule, "Digest is never a per-case style")
+        XCTAssertEqual(s.alertStyle(for: .fix), .island)
+        XCTAssertEqual(s.alertStyle(for: .ready), .island, "Digest is never a per-case style")
         XCTAssertEqual(s.alertStyles.count, 1)
         XCTAssertEqual(s.groupRows, .clickToExpand, "saved before the group block: Click to expand")
         for json in [#"{"alertStyles":"island","pollIntervalMinutes":10}"#, #"{"alertStyles":{"review":3},"pollIntervalMinutes":10}"#] {
             let t = try decode(json)
-            XCTAssertEqual(t.alertStyle(for: .review), .hairline, json)
+            XCTAssertEqual(t.alertStyle(for: .review), .island, json)
             XCTAssertEqual(t.pollIntervalMinutes, 10, json)
         }
     }

@@ -154,6 +154,26 @@ public enum RepoLocator {
     }
 }
 public enum RunMode: String, Codable, Sendable, CaseIterable { case ask, auto }
+/// A rule's condition on my own review of the pull request (`TrackedPR.myReview`), checked when an event would trigger it.
+/// Raw values are the `--my-review` words and what automations.json stores.
+public enum MyReviewCondition: String, Codable, Sendable, CaseIterable {
+    /// I have no review on it, or only a dismissed one. Pull requests and issues I opened count here (`myReview` is nil there).
+    /// Not `none`: as an Optional's value that would read as nil.
+    case notReviewed = "none"
+    /// My latest deciding review (`MyReview`) is this one.
+    case changesRequested = "changes-requested"
+    case approved, commented
+
+    /// Whether my review state (`MyReview.state`; nil = no review) satisfies the condition.
+    public func holds(_ state: String?) -> Bool {
+        switch self {
+        case .notReviewed: state == nil || state == "DISMISSED"
+        case .changesRequested: state == "CHANGES_REQUESTED"
+        case .approved: state == "APPROVED"
+        case .commented: state == "COMMENTED"
+        }
+    }
+}
 /// Like phoneMine/phoneOthers: `mine` = pull requests and issues I opened (role .author).
 public enum AutomationScope: String, Codable, Sendable, CaseIterable { case any, mine, others }
 
@@ -206,10 +226,14 @@ public struct Automation: Identifiable, Codable, Sendable, Equatable {
     public var enabled = true
     public var kinds: Set<EventKind>
     public var scope = AutomationScope.any
-    /// "owner/name" or "owner/*", case-insensitive; empty = every repository. Ignored on hooks.
+    /// "owner/name" or "owner/*", case-insensitive; "!owner/name" / "!owner/*" leave those out; no plain pattern = every repository
+    /// (`AutomationMatcher.fits`). Ignored on hooks.
     public var repos: [String] = []
     /// Logins whose events count; empty = anyone. Compared case-insensitively.
     public var actors: [String] = []
+    /// Rules only: triggers only while my own review of the pull request is in this state (`AutomationMatcher.matches`); nil =
+    /// whatever it is. The Run menu still offers the rule.
+    public var myReview: MyReviewCondition?
     public var mode = RunMode.ask
     public var agent = AgentKind.claude
     /// Executable or shell function used instead of `claude`/`codex` (e.g. a wrapper); empty = the agent's own name.
@@ -268,6 +292,7 @@ public struct Automation: Identifiable, Codable, Sendable, Equatable {
         scope = value(.scope, scope)
         repos = value(.repos, repos)
         actors = value(.actors, actors)
+        myReview = value(.myReview, myReview)
         mode = value(.mode, mode)
         agent = value(.agent, agent)
         agentCommand = value(.agentCommand, agentCommand)

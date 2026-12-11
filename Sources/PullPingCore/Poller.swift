@@ -269,7 +269,7 @@ public actor Poller {
                                                      watchedSince: snapshot.isIssue ? IssueWatch.since(snapshot.repo, patterns: watchPatterns, since: watchSince,
                                                                                                        excluded: s.excludedIssueRepos, now: t)
                                                         .map { max($0, lastPoll) } : nil,
-                                                     ownLogins: ownLogins, now: t)
+                                                     ownLogins: ownLogins, ignoreBots: s.ignoreBots, now: t)
                     state.prs[snapshot.id] = pr
                     // A muted repository's new item starts muted; its events still go out (the App logs them "not shown: muted").
                     if isNew { RepoMute.apply(&state.prs[snapshot.id]!, muted: state.mutedRepos) }

@@ -1,0 +1,120 @@
+import Foundation
+
+/// A pop-up's words, pure: GitHub markdown cleaned to plain text (`excerpt`), who did it where (`context`), and a sentence per
+/// notification type (`sentence`). `PREvent.summary` stays as it is: ntfy, agent prompts and the CLI read it.
+public enum PopupText {
+    static let excerptCap = 400
+
+    /// Plain text from GitHub markdown: links read as their words, no images, HTML, `**`, headers, rules or code fences, and a
+    /// bot's "—— View job" link gone. One line per paragraph, empty lines dropped.
+    public static func clean(_ markdown: String) -> String {
+        var text = markdown
+        let rules: [(String, String)] = [
+            (#"<!--[\s\S]*?-->"#, ""),                 // HTML comments (bot metadata)
+            (#"!\[[^\]]*\]\([^)]*\)"#, ""),            // images
+            (#"\[([^\]]+)\]\([^)]*\)"#, "$1"),         // links → their words
+            (#"[ \t]*—+[ \t]*View (job|run)\b"#, ""),  // a bot's job link, once it is words
+            (#"</?(details|summary|sub|sup|br|p|div|span|img|b|i|em|strong|kbd|code|pre|a|table|tr|td|th|ul|ol|li|h[1-6])\b[^>\n]*>"#, ""),  // HTML tags, not Array<String>
+            (#"(?m)^[ \t]*```[^\n]*$"#, ""),           // code fences
+            (#"`([^`\n]+)`"#, "$1"),                   // inline code
+            (#"(?m)^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$"#, ""),  // rules (---, ***)
+            (#"\*\*|__"#, ""),                         // bold
+            (#"(?m)^[ \t]*#{1,6}[ \t]*"#, ""),         // headers
+            (#"(?m)^[ \t]*>[ \t]?"#, ""),              // quote marks
+        ]
+        for (pattern, template) in rules {
+            text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
+
+    /// `clean`, the paragraphs joined into one text of at most 400 characters. With `me`, the first paragraph after the opening
+    /// one that names `@me` comes first (a bot's "finished @me's task" opener is not what it asks); nil when nothing is left.
+    public static func excerpt(_ markdown: String, me: String? = nil) -> String? {
+        var paragraphs = clean(markdown).components(separatedBy: "\n").filter { !$0.isEmpty }
+        if let me, let hit = paragraphs.indices.dropFirst().first(where: { EventEngine.mentions(paragraphs[$0], me) }) {
+            paragraphs.insert(paragraphs.remove(at: hit), at: 0)
+        }
+        let text = paragraphs.joined(separator: " ")
+        guard !text.isEmpty else { return nil }
+        return text.count > excerptCap ? String(text.prefix(excerptCap - 1)) + "…" : text
+    }
+
+    /// Where it was said: "in a comment", "in a review on src/App.swift", "in the PR description"; nil for events that say
+    /// nothing (CI, pushes, requests).
+    public static func place(_ event: PREvent, isIssue: Bool) -> String? {
+        let review = "in a review" + (event.path.map { " on \($0)" } ?? "")
+        switch event.kind {
+        case .reviewApproved, .reviewChangesRequested, .reviewCommented: return review
+        case .comment: return "in a comment"
+        case .mentioned:
+            if event.id.hasPrefix("mention:") { return review }
+            if event.id.hasPrefix("body:") { return isIssue ? "in the issue" : "in the PR description" }
+            return "in a comment"
+        default: return nil
+        }
+    }
+
+    /// "claude mentioned you in a comment", "sam requested changes in a review on api/limits.go"; nil when there is no
+    /// person or no text (CI, pushes, requests, a new issue).
+    public static func context(_ event: PREvent, isIssue: Bool) -> String? {
+        guard event.actor != "CI", let place = place(event, isIssue: isIssue) else { return nil }
+        let what: String = switch event.kind {
+        case .mentioned: "mentioned you"
+        case .reviewChangesRequested: "requested changes"
+        case .reviewApproved: "approved"
+        default: "commented"
+        }
+        return place == "in a comment" && what == "commented" ? "\(event.actor) commented" : "\(event.actor) \(what) \(place)"
+    }
+
+    /// One sentence for the types whose text is not someone's words: who asked for my review, which checks failed, what is
+    /// ready, how long a review waited. nil = show the event's own text (`excerpt`, else `summary`).
+    public static func sentence(_ event: PREvent, reason: NeedReason?, pr: TrackedPR, now: Date) -> String? {
+        let reviewed = pr.myReview?.submittedAt.map { " (you reviewed \(age($0, now: now)) ago)" } ?? ""
+        switch event.kind {
+        case .reviewRequested:
+            if event.summary.hasPrefix("via team ") { return "\(event.actor) asked team \(event.summary.dropFirst(9)) to review" }
+            return reason == .reReview ? "\(event.actor) asked you to review again\(reviewed)" : "\(event.actor) asked you to review"
+        case .newCommits where reason == .reReview:
+            return "\(event.actor) \(event.summary.isEmpty ? "pushed" : event.summary) after your review\(reviewed)"
+        case .reviewDismissed where reason == .reReview:
+            return "\(event.actor) dismissed your review"
+        case .ciFailed:
+            var failed = pr.checks.filter { $0.state == .failure }.map(\.name)
+            if failed.isEmpty { failed = event.summary.components(separatedBy: ", ").filter { !$0.isEmpty } }
+            switch failed.count {
+            case 0: return "CI failed"
+            case 1: return "\(failed[0]) failed"
+            default:
+                return "\(failed.count) checks failed: " + (failed.prefix(3) + (failed.count > 3 ? ["+\(failed.count - 3)"] : [])).joined(separator: " · ")
+            }
+        case .conflicts:
+            return "Conflicts with the base branch — update the branch"
+        case .readyToMerge, .reviewApproved, .ciPassed:
+            guard reason == .readyToMerge else { return nil }
+            let approvers = pr.reviewers.filter { $0.state == "APPROVED" }.map(\.login)
+            let passed = pr.checks.filter { $0.state == .success }.count
+            let parts = [approvers.isEmpty ? nil : "Approved by " + approvers.joined(separator: ", "),
+                         pr.checks.isEmpty ? nil : "\(passed) of \(pr.checks.count) checks passed"].compactMap { $0 }
+            return parts.isEmpty ? "Approved and all checks passed" : parts.joined(separator: " · ")
+        case .assigned:
+            return "\(event.actor) assigned you"
+        case .reviewReminder:
+            let r = Reminders.reason(pr) ?? .toReview
+            if r == .reReview { return "Still waiting on your re-review" }
+            let waited = age(Reminders.requested(pr, r), now: now)
+            return "Still waiting on \(r == .teamToReview ? "your team's" : "your") review — requested \(waited) ago by \(pr.authorLogin)"
+        case .merged: return "\(event.actor) merged it"
+        case .closed: return "Closed" + (event.summary.isEmpty ? "" : " \(event.summary)")
+        default: return nil
+        }
+    }
+
+    /// "now", "4 min", "2 h", "3 d".
+    public static func age(_ date: Date, now: Date) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        return minutes < 1 ? "now" : minutes < 60 ? "\(minutes) min" : minutes < 1440 ? "\(minutes / 60) h" : "\(minutes / 1440) d"
+    }
+}

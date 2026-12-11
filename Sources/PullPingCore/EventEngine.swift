@@ -7,9 +7,10 @@ public enum EventEngine {
 
     /// `watchedSince`: when watching the issue's repository began (`IssueWatch.since`), or the last poll if later; nil = not watched.
     /// `ownLogins`: every PullPing account's login, lowercased: an issue I opened from another account is not new to me.
+    /// `ignoreBots` (`AppSettings.ignoreBots`): events by a bot or CI's result are silent like my own (`PREvent.bot`).
     public static func diff(old: TrackedPR?, snapshot s: PRSnapshot, me: String, accountID: UUID,
                             inRequestedSearch: Bool, inReviewedSearch: Bool, watchedSince: Date? = nil, ownLogins: Set<String> = [],
-                            now: Date) -> (pr: TrackedPR, events: [PREvent]) {
+                            ignoreBots: Bool = false, now: Date) -> (pr: TrackedPR, events: [PREvent]) {
         let isNew = old == nil
         let meLower = me.lowercased()
         func mine(_ login: String?) -> Bool { login?.lowercased() == meLower }
@@ -17,19 +18,27 @@ public enum EventEngine {
         var seen = Set(pr.seenEventIDs)
         var events: [PREvent] = []
 
-        func add(_ id: String, _ kind: EventKind, _ actor: String, _ at: Date, _ summary: String, _ url: URL?, silent: Bool) {
+        /// `bot`: by a bot or CI (`PREvent.bot`); silent with `ignoreBots`, and its mention doesn't make me `.mentioned`.
+        /// `text`: the full body the event quotes (`PREvent.excerpt`), `path` its inline comment's file.
+        func add(_ id: String, _ kind: EventKind, _ actor: String, _ at: Date, _ summary: String, _ url: URL?, silent: Bool, bot: Bool = false,
+                 text: String? = nil, path: String? = nil) {
             guard seen.insert(id).inserted else { return }
             pr.seenEventIDs.append(id)
-            var event = PREvent(id: id, prID: s.id, kind: kind, actor: actor, at: at, summary: String(summary.prefix(120)), url: url, isOwn: silent)
+            let quiet = ignoreBots && bot
+            var event = PREvent(id: id, prID: s.id, kind: kind, actor: actor, at: at, summary: String(summary.prefix(120)), url: url,
+                                isOwn: silent || quiet)
             if silent && isNew { event.seeded = true }
+            if bot { event.bot = true }
+            event.excerpt = text.flatMap { PopupText.excerpt($0, me: meLower) }
+            event.path = path
             events.append(event)
-            if kind == .mentioned && !mine(actor) { pr.roles.insert(.mentioned) }
+            if kind == .mentioned && !mine(actor) && !quiet { pr.roles.insert(.mentioned) }
         }
 
         // A new issue in a repository I watch, opened by someone else after watching began (`IssueWatch.since`).
         if isNew, s.isIssue, let since = watchedSince, !mine(s.authorLogin), !ownLogins.contains(s.authorLogin.lowercased()),
            let created = s.createdAt, created >= since {
-            add("opened:\(s.id)", .issueOpened, s.authorLogin, created, firstLine(s.body), s.url, silent: false)
+            add("opened:\(s.id)", .issueOpened, s.authorLogin, created, firstLine(s.body), s.url, silent: false, bot: s.authorIsBot, text: s.body)
         }
 
         // Timeline. A new PR's seeded history is silent, except recent mentions of me by others.
@@ -47,12 +56,17 @@ public enum EventEngine {
                                                "ReopenedEvent": .reopened, "ReviewDismissedEvent": .reviewDismissed]
             switch node.type {
             case "IssueComment":
-                add(node.id, mentionsMe ? .mentioned : .comment, node.actor, node.at, firstLine(node.body), node.url, silent: silent)
+                add(node.id, mentionsMe ? .mentioned : .comment, node.actor, node.at, firstLine(node.body), node.url, silent: silent, bot: node.actorIsBot,
+                    text: node.body)
             case "PullRequestReview":
                 let kinds: [String: EventKind] = ["APPROVED": .reviewApproved, "CHANGES_REQUESTED": .reviewChangesRequested, "COMMENTED": .reviewCommented]
                 guard let kind = kinds[node.reviewState ?? ""] else { continue }  // PENDING, DISMISSED (dismissal has its own event)
-                add(node.id, kind, node.actor, node.at, reviewSummary(node), node.url, silent: own || isNew)
-                if mentionsMe { add("mention:" + node.id, .mentioned, node.actor, node.at, reviewSummary(node), node.url, silent: silent) }
+                let (text, path) = reviewText(node)
+                add(node.id, kind, node.actor, node.at, reviewSummary(node), node.url, silent: own || isNew, bot: node.actorIsBot, text: text, path: path)
+                if mentionsMe {
+                    add("mention:" + node.id, .mentioned, node.actor, node.at, reviewSummary(node), node.url, silent: silent, bot: node.actorIsBot,
+                        text: text, path: path)
+                }
             case "ClosedEvent":
                 if mergedMinutes.contains(minute(node.at)) { seen.insert(node.id); pr.seenEventIDs.append(node.id) }  // merged says it
                 else { add(node.id, .closed, node.actor, node.at, node.detail.map { "as \($0)" } ?? "", s.url, silent: silent) }
@@ -80,7 +94,7 @@ public enum EventEngine {
             if (s.ci == .success || s.ci == .failure) && (headChanged || s.ci != old.ci) {
                 let failed = s.checks.filter { $0.state == .failure }
                 add("ci:\(s.headOID):\(s.ci.rawValue)", s.ci == .success ? .ciPassed : .ciFailed, "CI", now,
-                    failed.map(\.name).joined(separator: ", "), failed.first?.url ?? s.url, silent: false)
+                    failed.map(\.name).joined(separator: ", "), failed.first?.url ?? s.url, silent: false, bot: true)
             }
             // Once per head (the id dedupes); not for a pull request already conflicted when it was last refreshed. Actor "CI" =
             // no person, as for CI events.
@@ -102,7 +116,7 @@ public enum EventEngine {
             add("assign:\(me):\(stamp)", .assigned, s.authorLogin, now, "", s.url, silent: mine(s.authorLogin))
         }
         if isNew && !mine(s.authorLogin) && mentions(s.body, meLower) {
-            add("body:\(s.id)", .mentioned, s.authorLogin, now, firstLine(s.body), s.url, silent: false)
+            add("body:\(s.id)", .mentioned, s.authorLogin, now, firstLine(s.body), s.url, silent: false, bot: s.authorIsBot, text: s.body)
         }
 
         // Roles: requested/assigned follow the snapshot, the rest only grow.
@@ -137,7 +151,8 @@ public enum EventEngine {
         pr.updatedAt = s.updatedAt
         pr.closedAt = s.closedAt
         // Ready to merge with no event of its own: mergeStateStatus was still UNKNOWN when CI passed or the approval came (GitHub
-        // computes it lazily), or a blocking review went away. Not when this refresh's CI or approval event already says it.
+        // computes it lazily), or a blocking review went away. Not when this refresh's CI or approval event already says it
+        // (one silenced by `ignoreBots` doesn't).
         if let old, Attention.bucket(old) != .merge, Attention.bucket(pr) == .merge,
            !events.contains(where: { [.ciPassed, .reviewApproved].contains($0.kind) && !$0.isOwn }) {
             // Once per head, by design: GitHub's merge state flickers through UNKNOWN on the same commit, and a second panel
@@ -168,6 +183,12 @@ public enum EventEngine {
         guard body.isEmpty, let path = node.commentPath else { return body }
         let more = node.commentCount > 1 ? " (+\(node.commentCount - 1) more)" : ""
         return "\(path): \(firstLine(node.commentBody ?? ""))".prefix(120 - more.count) + more
+    }
+
+    /// A review's text for its excerpt: its body, else its first inline comment ("(+N more)") and that comment's file.
+    static func reviewText(_ node: TimelineNode) -> (text: String, path: String?) {
+        guard firstLine(node.body).isEmpty, let path = node.commentPath else { return (node.body, nil) }
+        return ((node.commentBody ?? "") + (node.commentCount > 1 ? "\n(+\(node.commentCount - 1) more)" : ""), path)
     }
 
     static func minute(_ date: Date) -> Int { Int(date.timeIntervalSince1970 / 60) }

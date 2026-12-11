@@ -63,7 +63,7 @@ brew install --cask roypadina/tap/pullping
 - **Repositories.** Mute a whole repository (its new pull requests and issues too), leave repositories out of Issues in My Repositories, and narrow the window or the panel to one repository without changing any count.
 - **Keyboard friendly.** Arrow keys and Return in the panel, menu commands with shortcuts, single keys on a focused list (O, U, M, H, R; Settings → Shortcuts), VoiceOver announcements for new notifications and for what a key did.
 - **`pullping://` links** for Shortcuts and Raycast.
-- Universal binary, no third-party dependencies, no analytics.
+- Universal binary, no third-party dependencies, no telemetry (`pullping analytics` reads only the local activity log).
 
 ## Requirements
 
@@ -182,14 +182,14 @@ app is never interrupted. Everything else is listed in [Activity](#activity) wit
 - **Defaults:** Alert for review requested, re-review, changes requested, CI failed, mentioned, assigned and new issue; Banner for team review, conflicts, new comments and ready to merge.
 - **The panel's title says what is asked of you:** "Review requested", "Re-review needed", "Changes requested", "CI failed", "Ready to merge"…
 - **One panel per pull request.** Several events on the same pull request merge into one panel.
-- **Pop-up styles:** **Hairline** (a full card), **Capsule** (a one-line pill) or **Island** (a dark pill), chosen per kind of notification in **Settings → Pop-ups**, with Preview and Restore Defaults. By default reviews and fixes show as a Hairline card, mentions, assignments and ready to merge as a Capsule, and new comments and other updates as an Island. Point at a pill to open it (the panels below it move down to make room); its pin keeps it open. State is always a symbol and a word, never colour alone.
-- **Group:** when two or more notifications are on screen together, they share one card that never moves other windows: newest first, one row per pull request, issue or PullPing message, up to five rows plus "+N more" and **Open PullPing**. Click a row to open it in place and see its buttons (**Open** or **Run**, **Snooze…**, **Mute**, **Dismiss**); changes requested, CI failures, conflicts, Run offers and PullPing's own messages start open. **Settings → Pop-ups → Updates in a group**: **Click to expand** (default) or **Always expanded**. A single notification keeps its own style.
+- **Pop-up styles:** **Island** (a dark card, the default for every kind of notification), **Hairline** (a glass card) or **Capsule** (a one-line pill that opens when you point at it), chosen per kind of notification in **Settings → Pop-ups**, with Preview and Restore Defaults. Each pop-up says who did what and where: the repository, branch, who said it and what (your @login highlighted), with a detail card when you point at it and a **Snooze ⌄** menu that brings it back later. State is always a symbol and a word, never colour alone.
+- **Group:** when two or more notifications are on screen together, they share one card that never moves other windows: newest first, one row per pull request, issue or PullPing message, up to five rows plus "+N more" and **Open PullPing**. A closed row shows the title, repository and branch; click it to open it in place and see what was said and its buttons (**Open** or **Run**, **Snooze ⌄**, **Mute**, **Dismiss**); changes requested, CI failures, conflicts, Run offers and PullPing's own messages start open. **Settings → Pop-ups → Updates in a group**: **Click to expand** (default) or **Always expanded**. A single notification keeps its own style.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/notification-digest-dark.png"><img src="docs/screenshots/notification-digest.png" width="460" alt="A group of five pull request updates, newest first: each row with its state, repository and title; the changes-requested and Run Deploy Preview rows open with their buttons; Open PullPing at the bottom"></picture></p>
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-popups-dark.png"><img src="docs/screenshots/settings-popups.png" width="560" alt="Settings, Pop-ups tab: a style and a Preview button for each kind of notification, the Updates in a group choice (Click to expand), and Restore Defaults"></picture></p>
 
-- **On each panel:** **Open** (opens the pull request and marks it read), **Snooze** (15 minutes, 1 hour, 3 hours, tomorrow 9:00), **Mute PR** (**Mute Issue** on an issue), and a close button.
+- **On each panel:** **Open** (opens the pull request and marks it read), **Snooze ⌄** (hides it now and shows the same pop-up again in 15 minutes, 1 hour, 3 hours or tomorrow at 9:00, marked "Snoozed … ago"; **When it changes** waits for the next update; **Mute this PR…**), **Mute PR** (**Mute Issue** on an issue), and a close button. Every button has a tooltip.
 - **Review reminders:** while a review or re-review waits on you (a team request too, while its notification is on), the panel shows again every 15, 30, 60 (default), 120 or 240 minutes, or never. It stops when you review, the request is removed, the pull request is merged or closed, or you mute or snooze it. A reminder comes right after PullPing checks GitHub, and a review panel left on screen closes by itself once you have reviewed.
 - **Remind Me** (row menu, Pull Request menu, ⌃⌘R or R): at the time you pick, the pull request is new and in Needs Me again, with an Alert panel titled **Reminder** (and your phone, if you tick Reminder in Settings → Phone). Reading it ends the reminder.
 - **Mute** keeps a pull request listed but silences its panels and reminders and leaves it out of the menu-bar count.
@@ -197,7 +197,7 @@ app is never interrupted. Everything else is listed in [Activity](#activity) wit
   it the same way or in Settings → Repositories, or unmute one of its items on its own. **Snooze Notifications** silences them for a while and does nothing when it ends; Remind Me brings the item back. **Stop Tracking** removes the pull request and ignores it from then on (Edit → Undo brings it back).
 - **Pause:** right-click the menu-bar icon → **Pause Notifications** for 1 hour, 3 hours or until tomorrow 9:00. Panels, phone notifications and reminders stay quiet until then.
 - **Phone (ntfy):** in **Settings → Phone**, enter a server (default `https://ntfy.sh`) and a topic, subscribe to the same topic in the ntfy phone app, then tick the kinds of event to send, for your own pull requests and for others. Nothing is sent until you tick one. Sends follow the same rules as panels (never your own actions, never muted, snoozed or paused pull requests) but are chosen per kind of event, not per reason, so a merge can still go to your phone. An optional access token (for a protected server) and a fallback topic URL (used when the server fails) are kept in your login keychain. **Send Test Notification** checks the setup.
-- Your own actions never notify you. An optional sound plays once when panels appear. Every action on a panel also exists in the menu-bar panel and the menus, for keyboard and VoiceOver use.
+- Your own actions never notify you. **Ignore bots** (`pullping settings set ignoreBots true`) keeps events by bots and CI results just as quiet. An optional sound plays once when panels appear. Every action on a panel also exists in the menu-bar panel and the menus, for keyboard and VoiceOver use.
 
 ### Activity
 
@@ -241,8 +241,9 @@ your version; it never turns on automatic runs or the search through your agent 
 ### Rules, hooks and Handle with Agent
 
 - **Rules**, in **Settings → Automations → Add Rule…**: the kinds of event (comment, CI failed, review approved, …),
-  which pull requests (Any, Mine, Others, optionally only some repositories `owner/name` or `owner/*` and only events
-  by some logins), a prompt, a working directory (default `{repo_dir}`, below), the agent and where it opens (the
+  which pull requests (Any, Mine, Others, optionally only some repositories `owner/name` or `owner/*`, `!owner/name` or
+  `!owner/*` to leave some out, only events by some logins, and **My review**: only while your own review is none,
+  changes requested, approved or commented), a prompt, a working directory (default `{repo_dir}`, below), the agent and where it opens (the
   default under Open With, below, or another one). A rule runs at most 3 times per pull request unless you change it
   (1 to 10).
   **Try with Latest Pull Request** runs it right away so you can check the prompt.
@@ -337,7 +338,9 @@ overrides it. Codex resumes by id (`--agent codex --session <thread id>`). A rul
 choose **The pull request's linked session** in its editor (`--session linked`); it then runs only on pull requests
 with a link. Links show in **Settings → Automations → Linked Sessions** and in the main window's detail
 (`pullping session list|show|rm`), and are dropped an hour after the pull request is merged or closed, a day after it
-stops being tracked, and 30 days after they were set.
+stops being tracked, and 30 days after they were set. **Clean up session links of finished pull requests** (on by
+default, after 14 days) also drops, once a day, the links of merged or closed pull requests PullPing no longer tracks,
+looked up on GitHub; `pullping session prune [--older-than <days>] [--dry-run]` does it now.
 
 If the session's folder is gone, Resume Session starts in `{worktree_dir}` (else the main worktree, the repository, the
 fallback folder) and says so in Recent Runs: Claude Code 2.1.223 and later and Codex resume a session by id from any
@@ -443,7 +446,7 @@ pullping hook add --pr "$(gh pr view --json url -q .url)" --on reviewApproved,re
 ```
 
 Everything the Automations tab does has a command: `pullping rule|hook add|edit|show|list|enable|disable|rm`,
-`pullping session set|show|list|rm|find|resume` (linked and earlier sessions; `resume --no-prompt`, `--target <id>`), `pullping handler show|set|on|off` (Handle with Agent;
+`pullping session set|show|list|rm|find|resume|prune` (linked and earlier sessions; `prune` drops the links of finished pull requests; `resume --no-prompt`, `--target <id>`), `pullping handler show|set|on|off` (Handle with Agent;
 `handler run --pr <ref> --dry-run` prints what a click would start), `pullping targets list|add|edit|default|rm` (Open
 With), `pullping prompts list|show|set|reset` (Prompts), `pullping setup guide|prompt|status` (the agent setup),
 `pullping run <id> --pr <ref>` (Run Automation; `--dry-run` only prints what it would start), `pullping runs` (Recent
@@ -451,7 +454,11 @@ Runs), `pullping automations on|off|status`, `pullping automations folders|fallb
 `pullping kinds` (the event names), `pullping launchers` (where it can open), `pullping background
 on|off|status|set|run|list|cancel` and `pullping drafts list|show|discard` ([background runs](#background-runs-and-drafts);
 `background run review|summarize|triage --pr <ref> --dry-run` prints the agent's command line and prompt; no command posts a draft) and
-`pullping activity` (the [Activity](#activity) list). Every reader takes `--json` and
+`pullping activity` (the [Activity](#activity) list), `pullping analytics` (what you do with pop-ups and how automations
+run; local only, no titles or text). Every app setting and switch has one too: `pullping settings list|get|set|reset|path`
+(e.g. `settings set ignoreBots true`; a value PullPing would not keep is refused), `pullping accounts list|enable|disable`,
+`pullping pr mute|unmute|snooze|hide|unhide|read <ref>` and `pullping repos mute|unmute|exclude|include <owner/name>`;
+tokens and sign-in stay in Settings → Accounts. Every reader takes `--json` and
 prints what `automations.json` stores, so an agent can read an automation and write it back with flags.
 `pullping --help`, `pullping rule --help` and `pullping hook --help` list every option (Codex: `--agent codex --session
 <thread id>`; `--auto` starts without asking). It works while PullPing is not running: the app picks changes up within
@@ -571,7 +578,7 @@ only through the toggle you turn on yourself.
 - **Only `api.github.com`, `github.com` and `avatars.githubusercontent.com` are contacted** (`github.com` for Sign in with GitHub and the daily update check, whose download comes from `release-assets.githubusercontent.com`; the avatars host for account pictures), plus your ntfy server once you set up phone notifications: it receives the title, repository and latest activity of the pull requests you chose to send, and a footer line naming the sender as `pullping@<your Mac's short hostname>`.
 - **Background runs** (off by default) give your agent, on your Mac, the pull request's diff and discussion and your
   clone's files; the agent's own provider (Anthropic, OpenAI) receives what it reads, as in any session you start.
-- **No analytics, no telemetry, no crash reporting, no accounts on any other service.**
+- **No telemetry, no crash reporting, no accounts on any other service.** `pullping analytics` counts what you do with pop-ups from the local activity log; nothing leaves your Mac.
 
 ## Uninstall
 

@@ -73,6 +73,18 @@ public struct SupportPromptState: Codable, Equatable, Sendable {
         return Notify.reason(event, pr: pr).map(trouble.contains) == true ? .stress : nil
     }
 
+    /// The receipt's "Kept quiet": others' updates, and bot or CI events `ignoreBots` silenced, that asked nothing of you and
+    /// had no panel. Seeded history is neither.
+    public static func keptQuiet(_ events: [PREvent], pr: TrackedPR, pinged: [PREvent]) -> Int {
+        events.filter { e in (!e.isOwn || e.bot == true) && e.seeded != true && Notify.reason(e, pr: pr) == nil && !pinged.contains { $0.id == e.id } }.count
+    }
+
+    /// The receipt's "Agent runs started": rule and agent runs that started, one per run (a background run's first step;
+    /// not its later steps, nor setting switches or session-link removals, which carry no pull request).
+    public static func agentRunsStarted(_ entries: [ActivityEntry]) -> Int {
+        entries.filter { $0.kind == .run && $0.ok == true && $0.prID != nil && ($0.stage == nil || $0.stage == .started) }.count
+    }
+
     /// Nothing waits on you that weighs: no review or re-review asked of you, nothing to fix on yours, no reminder of yours
     /// due. Team requests, mentions and comments don't count.
     public static func calm(_ prs: [TrackedPR]) -> Bool {

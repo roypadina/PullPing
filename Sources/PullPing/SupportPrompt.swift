@@ -21,6 +21,7 @@ final class SupportPrompt {
     private static let updatesKey = "supportUpdatesPinged"
     private static let quietKey = "supportUpdatesQuiet"
     private static let mergedKey = "supportPRsMerged"
+    private static let agentRunsKey = "supportAgentRuns"
     private static let stateKey = "supportPrompt"
     private static var appVersion: String { AppVersion.current }
 
@@ -56,7 +57,7 @@ final class SupportPrompt {
         let d = UserDefaults.standard
         let updates = pinged.filter { $0.kind != .reviewReminder && $0.kind != .reminder }.count
         if updates > 0 { d.set(d.integer(forKey: Self.updatesKey) + updates, forKey: Self.updatesKey) }
-        let quiet = events.filter { e in !e.isOwn && e.seeded != true && Notify.reason(e, pr: pr) == nil && !pinged.contains { $0.id == e.id } }.count
+        let quiet = SupportPromptState.keptQuiet(events, pr: pr, pinged: pinged)
         if quiet > 0 { d.set(d.integer(forKey: Self.quietKey) + quiet, forKey: Self.quietKey) }
         if events.contains(where: { $0.kind == .merged }) { d.set(d.integer(forKey: Self.mergedKey) + 1, forKey: Self.mergedKey) }
         for event in events {
@@ -66,6 +67,14 @@ final class SupportPrompt {
             case nil: break
             }
         }
+    }
+
+    /// Activity entries (`Store.record`, real store only): counts the agent runs that started.
+    func recorded(_ entries: [ActivityEntry]) {
+        let runs = SupportPromptState.agentRunsStarted(entries)
+        guard runs > 0 else { return }
+        let d = UserDefaults.standard
+        d.set(d.integer(forKey: Self.agentRunsKey) + runs, forKey: Self.agentRunsKey)
     }
 
     /// CI failed or changes requested on yours, or an automation run failed: no card for an hour.
@@ -139,7 +148,7 @@ final class SupportPrompt {
         showing = true
         let d = UserDefaults.standard
         SupportPanel.show(updates: d.integer(forKey: Self.updatesKey), quiet: d.integer(forKey: Self.quietKey), merged: d.integer(forKey: Self.mergedKey),
-                          since: d.object(forKey: Self.installDateKey) as? Date ?? Date(),
+                          agentRuns: d.integer(forKey: Self.agentRunsKey), since: d.object(forKey: Self.installDateKey) as? Date ?? Date(),
                           statusItemWindow: StatusItem.shared.iconWindow,
                           onAnswer: { [weak self] answer in self?.answer(answer, record: record) },
                           onClosed: { [weak self] in self?.showing = false })
@@ -203,7 +212,7 @@ enum SupportPanel {
     /// Transparent room around the card: shadow on top/right, coffee burst on left/bottom.
     static let insets = EdgeInsets(top: 12, leading: 48, bottom: 48, trailing: 12)
 
-    static func show(updates: Int, quiet: Int, merged: Int, since: Date, statusItemWindow: NSWindow?,
+    static func show(updates: Int, quiet: Int, merged: Int, agentRuns: Int, since: Date, statusItemWindow: NSWindow?,
                      onAnswer: @escaping (SupportPromptState.Answer) -> Void,
                      onClosed: @escaping @MainActor () -> Void) {
         guard panel == nil else { return }
@@ -220,7 +229,7 @@ enum SupportPanel {
         p.isOpaque = false
         p.hidesOnDeactivate = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        let host = NSHostingView(rootView: SupportPromptView(updates: updates, quiet: quiet, merged: merged, since: since))
+        let host = NSHostingView(rootView: SupportPromptView(updates: updates, quiet: quiet, merged: merged, agentRuns: agentRuns, since: since))
         p.contentView = host
         let size = host.fittingSize
         let visible = screen.visibleFrame  // card lands 12pt in from the top-right corner (= the insets)
@@ -306,6 +315,7 @@ struct SupportPromptView: View {
     let updates: Int  // pinged in a panel
     let quiet: Int  // others' updates that asked nothing of you
     let merged: Int  // tracked pull requests seen merged
+    var agentRuns = 0  // agent runs started: rules, Run and background runs (`SupportPromptState.agentRunsStarted`)
     let since: Date  // counting starts at the first launch of the version with the card
     var settled = false  // start fully printed, no entry animation (screenshot renders)
 
@@ -388,6 +398,7 @@ struct SupportPromptView: View {
                 .font(.system(size: 10, design: .monospaced)).foregroundStyle(faded)
                 .padding(.bottom, 6)
             if updates > 0 { row("Updates pinged", updates.formatted()) }
+            if agentRuns > 0 { row("Agent runs started", agentRuns.formatted()) }
             if quiet > 0 { row("Kept quiet", quiet.formatted()) }
             if merged > 0 { row("Tracked PRs merged", merged.formatted()) }
             row("Price paid", "$0.00")

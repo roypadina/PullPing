@@ -84,6 +84,14 @@ public enum Remind {
         return event
     }
 
+    /// A pop-up snoozed until a time comes back once `snoozedUntil` passed: what it showed, and the field is cleared (it comes
+    /// back once). nil = not due. Whether it still asks is the pop-up's usual check (`Notify.reason`, muted, paused).
+    public static func snoozeBack(_ pr: inout TrackedPR, now: Date) -> SnoozedPopup? {
+        guard let back = pr.snoozedPopup, (pr.snoozedUntil ?? .distantPast) <= now else { return nil }
+        pr.snoozedPopup = nil
+        return back
+    }
+
     /// "Today, 3:00 PM", "Tomorrow, 9:00 AM", "Mon, 9:00 AM" (within 7 days), "Nov 24, 9:00 AM".
     public static func label(_ date: Date, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)

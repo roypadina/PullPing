@@ -18,6 +18,7 @@ final class AutomationStoreTests: XCTestCase {
         a.scope = .mine
         a.repos = ["octo-org/*"]
         a.actors = ["alice"]
+        a.myReview = .changesRequested
         a.mode = .auto
         a.agent = .codex
         a.agentCommand = "cx"

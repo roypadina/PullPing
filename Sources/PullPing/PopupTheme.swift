@@ -51,6 +51,8 @@ struct PopupTheme: Identifiable {
     var smallFont: Font
     var buttonFont: Font
     var iconFont: Font
+    /// A branch name.
+    var monoFont: Font
 
     // Radii.
     var cardRadius: CGFloat
@@ -88,6 +90,7 @@ struct PopupTheme: Identifiable {
         stateFont: .system(size: 12, weight: .semibold), titleFont: .system(size: 14, weight: .semibold),
         rowTitleFont: .system(size: 13, weight: .semibold), metaFont: .system(size: 12), smallFont: .system(size: 11),
         buttonFont: .callout.weight(.semibold), iconFont: .system(size: 11, weight: .semibold),
+        monoFont: .system(size: 11, design: .monospaced),
         cardRadius: 10, capsuleRadius: 22, islandRadius: 18, islandOpenRadius: 20, buttonRadius: 7)
 
     /// Every theme; renders and the contrast test loop over it.

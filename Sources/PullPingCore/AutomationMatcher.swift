@@ -29,14 +29,17 @@ public enum AutomationMatcher {
         return pattern.hasSuffix("/*") ? repo.hasPrefix(pattern.dropLast()) : pattern == repo
     }
 
-    /// Hooks: their pull request (repo + number). Rules: scope and repositories. Kinds and actors aside. A linked-session
-    /// automation fits only pull requests with a link in `sessions`.
+    /// Hooks: their pull request (repo + number). Rules: scope and repositories: any plain pattern (none = every repository) and
+    /// no `!pattern` (`!owner/*` leaves those out). Kinds and actors aside. A linked-session automation fits only pull requests
+    /// with a link in `sessions`.
     static func fits(_ a: Automation, _ pr: TrackedPR, sessions: [SessionLink] = []) -> Bool {
         if a.usesLinkedSession && !sessions.contains(where: { $0.pr.matches(pr.repo, pr.number) }) { return false }
         if let ref = a.pr { return ref.repo.lowercased() == pr.repo.lowercased() && ref.number == pr.number }
         let mine = pr.roles.contains(.author)
         guard a.scope == .any || (a.scope == .mine) == mine else { return false }
-        return a.repos.isEmpty || a.repos.contains { repoMatches($0, pr.repo) }
+        let (excluded, included) = (a.repos.filter { $0.hasPrefix("!") }, a.repos.filter { !$0.hasPrefix("!") })
+        if excluded.contains(where: { repoMatches(String($0.dropFirst()), pr.repo) }) { return false }
+        return included.isEmpty || included.contains { repoMatches($0, pr.repo) }
     }
 
     /// The pull request's Run Automation menu: enabled rules that fit it plus its hooks.
@@ -44,9 +47,11 @@ public enum AutomationMatcher {
         automations.filter { $0.enabled && fits($0, pr, sessions: sessions) }
     }
 
+    /// `myReview`: a trigger condition only, so the Run menu (`applicable`) still lists the rule.
     public static func matches(_ a: Automation, pr: TrackedPR, event: PREvent, me: String, sessions: [SessionLink] = []) -> Bool {
         a.enabled && a.kinds.contains(event.kind) && fits(a, pr, sessions: sessions) && eligible(event, pr: pr, me: me)
             && (a.actors.isEmpty || a.actors.contains { $0.lowercased() == event.actor.lowercased() })
+            && (a.myReview?.holds(pr.myReview?.state) ?? true)
     }
 
     /// Why this run may not start, or nil. `manual` (Run menu, Run button, Try) skips the cooldown and the failure cap, never the duplicate check.
@@ -82,9 +87,11 @@ public enum AutomationMatcher {
                     guard background, BackgroundQueue.eligible(action, pr: pr) == nil,
                           !(action != .summarize && BackgroundQueue.handled(action, prID: pr.id, head: pr.headOID, runs: runs)) else { continue }
                 }
-                // New commits after this automation started an agent here may be that agent's push (the head commit's author
-                // can't tell: an unlinked git identity, a cherry-pick): offer it, never start it on its own.
-                let isAuto = a.mode == .auto && !(event.kind == .newCommits && runs.contains { $0.automationID == a.id && $0.prID == pr.id && $0.ok })
+                // New commits on my pull request after this automation started an agent here may be that agent's push (the head
+                // commit's author can't tell: an unlinked git identity, a cherry-pick): offer it, never start it on its own. On
+                // others' pull requests an agent of mine reviews and never pushes.
+                let agentPush = event.kind == .newCommits && pr.roles.contains(.author) && runs.contains { $0.automationID == a.id && $0.prID == pr.id && $0.ok }
+                let isAuto = a.mode == .auto && !agentPush
                 guard !claimed.contains("\(a.id)|\(pr.id)"),
                       blocked(a, prID: pr.id, eventID: event.id, runs: runs, now: now, manual: !isAuto) == nil else { continue }
                 claimed.insert("\(a.id)|\(pr.id)")
