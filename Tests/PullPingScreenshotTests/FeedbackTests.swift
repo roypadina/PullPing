@@ -103,7 +103,7 @@ final class FeedbackUsageTests: XCTestCase {
         let settings = store.usageSettings()
         let report = UsageData.report(installDate: Date(timeIntervalSinceNow: -10 * 86400), settings: settings,
                                       counts: ["popupsShown": 3], now: Date())
-        XCTAssertEqual(Set(report.keys), ["app", "install", "day", "version", "build", "os", "arch", "lang", "installAge", "settings", "counts"])
+        XCTAssertEqual(Set(report.keys), ["app", "install", "day", "version", "build", "os", "arch", "lang", "installAge", "settings", "counts", "otherApps"])
         XCTAssertEqual(Set(settings.keys), [
             "accounts", "pollMinutes", "notifications", "sound", "autoHide", "reminderMinutes", "inboxLayout", "badgeMode", "menuBarIcon",
             "menuBarDot", "phonePush", "phoneSelfHosted", "trackIssues", "watchOwnedIssues", "watchedRepos", "excludedRepos", "ignoreBots",

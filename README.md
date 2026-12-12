@@ -584,6 +584,7 @@ only through the toggle you turn on yourself.
 
 - a random ID made on your Mac (not tied to you, your Mac or your GitHub accounts), the day, the app version and build, the macOS major version (for example 27), Apple Silicon or Intel, and your language;
 - how long ago you first ran a version with the Ko-fi card (about when you installed), in ranges (0, 1, 2–7, 8–30, 31–90, 91+ days);
+- which of my other apps are installed on this Mac: only their names, checked against a fixed list of my apps (for example MeetAlert or PullPing);
 - which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as how many accounts, the check interval, phone push on/off, Ignore bots, the pop-up style per case and how many rules ([the full list](Sources/PullPing/UsageSettings.swift), `usageSettings()`);
 - counts since the last report: pop-ups shown, opened, snoozed, muted and closed, main windows opened, agent runs started, and which button you chose on the feedback and Ko-fi cards.
 
