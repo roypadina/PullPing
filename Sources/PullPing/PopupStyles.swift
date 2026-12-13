@@ -68,6 +68,8 @@ struct PopupContent {
     /// The main action: the Capsule keeps it in its top row, so it never moves when the pill opens.
     var primary: PopupAction?
     var actions: [PopupAction] = []
+    /// A run started or failed: this line replaces the buttons (`actionRow`, a group row's buttons).
+    var run: RunLine?
     var behavior = Behavior.collapsible
     /// Digest: one row per item, newest first (each row's level, symbol, state, meta, title, detail and actions). It shows at
     /// most `PopupBlockLayout.maxRows` and as many as fit, then "+N more".
@@ -346,8 +348,12 @@ struct PopupView: View {
             if open {
                 VStack(alignment: .leading, spacing: 0) {
                     quoteBlock(row, lines: PopupBlockLayout.quoteLines(row))
-                    HStack(spacing: 6) {
-                        ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in button(action, plain: false) }
+                    Group {
+                        if let run = row.run { runLine(run, lines: 1) } else {
+                            HStack(spacing: 6) {
+                                ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in button(action, plain: false) }
+                            }
+                        }
                     }
                     .frame(height: 26).padding(.top, 8)
                 }
@@ -435,7 +441,28 @@ struct PopupView: View {
     }
 
     /// The button row; `badge`: the trailing label after a spacer.
-    func actionRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
+    @ViewBuilder func actionRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
+        if let run = content.run { runLine(run, lines: 2) } else { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
+    }
+
+    /// What a run on the item is doing, in place of its buttons: a spinner while it starts, the agent's symbol once it runs, a
+    /// warning and the error when it didn't start.
+    func runLine(_ run: RunLine, lines: Int) -> some View {
+        HStack(spacing: 7) {
+            switch run.phase {
+            case .starting: ProgressView().controlSize(.small).frame(width: 16, height: 16)
+            case .running: Text(Image(systemName: "apple.terminal")).foregroundStyle(tint(theme.hue(.good)))
+            case .failed: Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundStyle(tint(theme.hue(.bad)))
+            }
+            Text(verbatim: run.text).foregroundStyle(tint(run.phase == .failed ? theme.ink : theme.secondaryInk)).lineLimit(lines)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(theme.rowTitleFont)
+        .frame(minHeight: 26, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    func buttonRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
         HStack(spacing: 6) {
             if includePrimary, let primary = content.primary { button(primary, plain: plain) }
             ForEach(Array(content.actions.enumerated()), id: \.offset) { _, action in button(action, plain: plain) }

@@ -157,6 +157,37 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertTrue(row.actions.contains { $0.title == "Snooze" && $0.menu != nil } && row.actions.contains { $0.title == "Mute PR" }, "the item's own actions")
     }
 
+    /// A run started or failed on a pull request: its pop-up shows the run line instead of its buttons and opens to show it; a
+    /// group row starts open and a failed row keeps the block up; a running line ends only if no newer line replaced it.
+    func test_runLine() {
+        let model = PanelModel.sample(.comments)
+        model.actions = [PanelAction(id: Automation.handlerID, title: "Handle with Agent") {}]
+        func content(_ m: PanelModel) -> PopupContent {
+            NotificationContent(model: m, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).content
+        }
+        XCTAssertNil(content(model).run)
+        let starting = RunLine(phase: .starting, text: "Starting Handle with Agent…")
+        NotificationPanels.apply(starting, to: model)
+        XCTAssertEqual(content(model).run, starting, "the line replaces the action row")
+        XCTAssertTrue(model.pinned, "a Capsule or Island opens to show it")
+
+        let running = RunLine(phase: .running, text: "Agent running · Handle with Agent in Ghostex")
+        XCTAssertTrue(NotificationPanels.dismissesRun(scheduled: running, now: running))
+        XCTAssertFalse(NotificationPanels.dismissesRun(scheduled: running, now: nil), "a failure cleared it: stays")
+        XCTAssertFalse(NotificationPanels.dismissesRun(scheduled: running, now: RunLine(phase: .running, text: running.text)), "a newer run")
+
+        let digest = PanelModel.sampleDigest(3)
+        digest.alert = false
+        digest.rows.forEach { $0.alert = false; $0.actions = [] }
+        let row = digest.rows[1]
+        XCTAssertFalse(NotificationPanels.isUrgent(row) && Notify.popupCase(row.events, pr: row.pr) != .fix)
+        NotificationPanels.apply(RunLine(phase: .running, text: "Agent running"), to: row)
+        XCTAssertTrue(NotificationPanels.isUrgent(row), "its group row starts open")
+        XCTAssertEqual(content(digest).rows.map { $0.run != nil }, [false, true, false], "only that pull request's row")
+        NotificationPanels.apply(RunLine(phase: .failed, text: "Couldn't start: no terminal"), to: row)
+        XCTAssertTrue(NotificationPanels.staysUp(digest), "a failure stays until closed")
+    }
+
     /// The hide timer leaves alerts, pinned panels and a block with an alert or an offer row; a block of banners hides.
     func test_staysUp() {
         let digest = PanelModel.sampleDigest(6)

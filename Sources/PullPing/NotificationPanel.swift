@@ -13,6 +13,16 @@ struct PanelAction {
     var symbol: String? = nil
 }
 
+/// A run PullPing started, or failed to start, on a pull request: its pop-up (or group row) shows this line instead of its
+/// buttons. Running, it goes `NotificationPanels.runDismissSeconds` later; a failure stays until closed.
+struct RunLine: Equatable {
+    enum Phase: Equatable { case starting, running, failed }
+    var phase: Phase
+    var text: String
+    /// One line per update: a later line cancels an earlier one's dismissal.
+    var id = UUID()
+}
+
 /// What one panel shows; coalescing updates it in place.
 @MainActor @Observable final class PanelModel {
     var pr: TrackedPR
@@ -34,6 +44,8 @@ struct PanelAction {
     var me: String?
     /// Snoozed from the pop-up and back: when it was snoozed ("⏰ Snoozed 1 h ago").
     var snoozedAt: Date?
+    /// A run on it started or failed: shown instead of the buttons (`NotificationPanels.setRun`).
+    var run: RunLine?
 
     init(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, actions: [PanelAction] = []) {
         self.pr = pr; self.events = events; self.alert = alert; self.account = account; self.actions = actions
@@ -95,6 +107,9 @@ final class NotificationPanels {
     private var nextAnnouncement = Date.distantPast
     /// A button on the pop-up is running: what it changes (its row goes) applies at once, pointer or not.
     private var acting = false
+    /// Run lines by pull request, for a pop-up that comes after its run started (an automatic run starts before its pop-up shows).
+    private var runs: [String: RunLine] = [:]
+    static let runDismissSeconds = 5
     /// Tooltips, the detail card and the Snooze menu of the pop-up on screen.
     private let floats = PopupFloatPanels()
     private static let margin: CGFloat = 12
@@ -123,13 +138,13 @@ final class NotificationPanels {
     /// A group row that starts open, like its lone panel would be: a note, an offer to answer, or a fix (changes requested,
     /// CI failed, conflicts).
     static func isUrgent(_ model: PanelModel) -> Bool {
-        model.note != nil || hasOffer(model) || Notify.popupCase(model.events, pr: model.pr) == .fix
+        model.note != nil || model.run != nil || hasOffer(model) || Notify.popupCase(model.events, pr: model.pr) == .fix
     }
 
     /// A panel the hide timer leaves alone: an alert, a pinned one, or a block holding an alert or an offer to answer among the
     /// rows it shows (its Run button would go before it can be used; a lone panel with an offer starts pinned).
     static func staysUp(_ model: PanelModel) -> Bool {
-        model.alert || model.pinned || model.rows.prefix(PopupBlockLayout.maxRows).contains { $0.alert || hasOffer($0) }
+        model.alert || model.pinned || model.rows.prefix(PopupBlockLayout.maxRows).contains { $0.alert || hasOffer($0) || $0.run?.phase == .failed }
     }
 
     /// Whether a change waits for the pointer to leave: it does while the pointer is on the pop-up, unless one of the pop-up's
@@ -203,6 +218,7 @@ final class NotificationPanels {
             }
             model.actions = model.actions.filter { !Self.handlerIDs.contains($0.id) } + model.actions.filter { Self.handlerIDs.contains($0.id) }
             model.alert = model.alert || alert
+            if let line = runs[pr.id] { Self.apply(line, to: model) }
             if let block = current, block.prID == Self.digestID, let row = block.model.rows.firstIndex(where: { $0 === model }) {
                 block.model.rows.insert(block.model.rows.remove(at: row), at: 0)  // newest first
                 block.model.alert = block.model.alert || alert
@@ -216,6 +232,7 @@ final class NotificationPanels {
         }
         let model = PanelModel(pr: pr, events: events, alert: alert, account: account, actions: actions)
         model.snoozedAt = snoozedAt
+        if let line = runs[pr.id] { Self.apply(line, to: model) }
         place(model, autoHide: autoHide)
     }
 
@@ -298,6 +315,40 @@ final class NotificationPanels {
         guard let model = model(showing: prID), store?.handler.handlerEvent(in: model.events) != nil else { return }
         model.actions = model.actions.filter { !Self.handlerIDs.contains($0.id) } + actions
     }
+
+    /// A run's line on the pull request's pop-up or group row, now or when it shows: its buttons give way to `line`. Running,
+    /// the pop-up (or row) goes `runDismissSeconds` later; failed, it stays until closed. True when a pop-up shows it.
+    /// Not held for the pointer: the click that started the run is usually still on it.
+    @discardableResult
+    func setRun(prID: String, _ line: RunLine) -> Bool {
+        runs[prID] = line.phase == .failed ? nil : line  // a failure is about this pop-up, not a later one
+        let model = model(showing: prID)
+        if let model {
+            Self.apply(line, to: model)
+            if line.phase == .failed { entry(for: prID)?.hide?.cancel() }
+        }
+        if line.phase == .running {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.runDismissSeconds))
+                guard let self, Self.dismissesRun(scheduled: line, now: self.runs[prID]) else { return }
+                self.runs[prID] = nil
+                if self.model(showing: prID)?.run == line { self.dismiss(prID: prID) }
+            }
+        }
+        return model != nil
+    }
+
+    /// The run line on a pop-up: it opens (a Capsule or Island is pinned, a group row starts open) to show it.
+    static func apply(_ line: RunLine, to model: PanelModel) {
+        model.run = line
+        model.pinned = true
+    }
+
+    /// A running line's timer ends it only if no newer line (a failure, another run) replaced it.
+    static func dismissesRun(scheduled: RunLine, now: RunLine?) -> Bool { now == scheduled }
+
+    /// The pull request's pop-up shows a run line: a button that started the run leaves it up.
+    func showsRun(_ prID: String) -> Bool { model(showing: prID)?.run != nil }
 
     /// Drops an item's pop-up or block row. A preview on screen stays: the item goes from the pop-up it set aside.
     func dismiss(prID: String) {
@@ -636,7 +687,11 @@ struct NotificationContent: View {
             // The second (New Session) goes icon-only: the main one keeps its words beside Snooze ⌄.
             actions.append(PopupAction(title: action.title, symbol: index == 0 ? "play.fill" : "plus.circle", display: index == 0 ? .titleAndIcon : .icon,
                                        prominent: index == 0, padding: index == 0 ? 10 : 7, priority: 1,
-                                       help: Self.runHelp(action.title), run: { Analytics.ran(pr.id, action.id); action.run(); onDismiss() }))
+                                       help: Self.runHelp(action.title), run: {
+                                           Analytics.ran(pr.id, action.id)
+                                           action.run()
+                                           if !NotificationPanels.shared.showsRun(pr.id) { onDismiss() }  // else its run line says what happened
+                                       }))
         }
         if runs.count > 2 {
             actions.append(PopupAction(title: "+\(runs.count - 2)", help: "\(runs.count - 2) more in the pull request's menu"))
@@ -644,7 +699,10 @@ struct NotificationContent: View {
         if let more = model.actions.first(where: { $0.menu != nil }) {
             // An AppKit menu at the mouse (a SwiftUI Menu doesn't open reliably in a panel that is never key).
             actions.append(PopupAction(title: more.title, symbol: "chevron.down", display: .icon, padding: 4, help: "More agent choices", run: {
-                if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true { Analytics.ran(pr.id, more.id); onDismiss() }
+                if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true {
+                    Analytics.ran(pr.id, more.id)
+                    if !NotificationPanels.shared.showsRun(pr.id) { onDismiss() }
+                }
             }))
         }
         actions.append(PopupAction(title: "Snooze", symbol: "moon.zzz", display: compact ? .icon : .titleAndIcon, padding: compact ? 7 : 10,
@@ -691,6 +749,7 @@ struct NotificationContent: View {
             primary: PopupAction(title: "Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
                                  prominent: !compact, padding: compact ? 7 : 10, help: "Open the \(short) on GitHub", run: onOpen),
             actions: actions,
+            run: model.run,
             id: pr.id)
     }
 }
