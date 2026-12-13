@@ -218,6 +218,7 @@ final class NotificationPanels {
             }
             model.actions = model.actions.filter { !Self.handlerIDs.contains($0.id) } + model.actions.filter { Self.handlerIDs.contains($0.id) }
             model.alert = model.alert || alert
+            if model.run?.phase == .failed { model.run = nil }  // news brings the buttons back
             if let line = runs[pr.id] { Self.apply(line, to: model) }
             if let block = current, block.prID == Self.digestID, let row = block.model.rows.firstIndex(where: { $0 === model }) {
                 block.model.rows.insert(block.model.rows.remove(at: row), at: 0)  // newest first
@@ -316,32 +317,43 @@ final class NotificationPanels {
         model.actions = model.actions.filter { !Self.handlerIDs.contains($0.id) } + actions
     }
 
-    /// A run's line on the pull request's pop-up or group row, now or when it shows: its buttons give way to `line`. Running,
-    /// the pop-up (or row) goes `runDismissSeconds` later; failed, it stays until closed. True when a pop-up shows it.
+    /// A run's line on the pull request's pop-up or group row, now or when it shows: its buttons give way to `line` (not an
+    /// offer's Run button: that one stays). Running, the pop-up (or row) goes `runDismissSeconds` after the run started, or
+    /// when the pointer leaves; failed, it stays until closed. True when a pop-up shows it.
     /// Not held for the pointer: the click that started the run is usually still on it.
     @discardableResult
     func setRun(prID: String, _ line: RunLine) -> Bool {
         runs[prID] = line.phase == .failed ? nil : line  // a failure is about this pop-up, not a later one
         let model = model(showing: prID)
-        if let model {
-            Self.apply(line, to: model)
-            if line.phase == .failed { entry(for: prID)?.hide?.cancel() }
+        if let model, Self.apply(line, to: model), line.phase == .failed {
+            entry(for: prID)?.hide?.cancel()
+            AccessibilityNotification.Announcement(line.text).post()
         }
         if line.phase == .running {
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(Self.runDismissSeconds))
                 guard let self, Self.dismissesRun(scheduled: line, now: self.runs[prID]) else { return }
                 self.runs[prID] = nil
-                if self.model(showing: prID)?.run == line { self.dismiss(prID: prID) }
+                self.dismissRun(prID: prID, line)
             }
         }
-        return model != nil
+        return model?.run == line
     }
 
-    /// The run line on a pop-up: it opens (a Capsule or Island is pinned, a group row starts open) to show it.
-    static func apply(_ line: RunLine, to model: PanelModel) {
+    /// The timed end of a running line: the pop-up or row goes only while it still shows that line (rechecked after the pointer).
+    private func dismissRun(prID: String, _ line: RunLine) {
+        if held({ [weak self] in self?.dismissRun(prID: prID, line) }) { return }
+        if model(showing: prID)?.run == line { dismiss(prID: prID) }
+    }
+
+    /// The run line on a pop-up: it opens (a Capsule or Island is pinned, a group row starts open) to show it. An offer to
+    /// answer keeps its Run button: only a failure replaces it. True when applied.
+    @discardableResult
+    static func apply(_ line: RunLine, to model: PanelModel) -> Bool {
+        guard line.phase == .failed || !hasOffer(model) else { return false }
         model.run = line
         model.pinned = true
+        return true
     }
 
     /// A running line's timer ends it only if no newer line (a failure, another run) replaced it.
@@ -411,7 +423,7 @@ final class NotificationPanels {
         // pointer. Restyle on coalesce if a quiet Island that turned into a CI failure should grow.
         let c: PopupCase = model.note != nil ? .note : Notify.popupCase(model.events, pr: model.pr)
         model.style = style ?? store?.settings.alertStyle(for: c) ?? c.defaultStyle
-        model.pinned = Self.hasOffer(model)  // an offer to answer starts open
+        model.pinned = Self.hasOffer(model) || model.run != nil  // an offer to answer, or a run line, starts open
         model.block.always = store?.settings.groupRows == .alwaysExpanded
         let frame = Self.frame(model.style, in: screen.visibleFrame)
         model.block.room = frame.height - model.style.inset

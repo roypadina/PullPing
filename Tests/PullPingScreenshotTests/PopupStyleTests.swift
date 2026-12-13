@@ -179,13 +179,21 @@ final class PopupStyleTests: XCTestCase {
         let digest = PanelModel.sampleDigest(3)
         digest.alert = false
         digest.rows.forEach { $0.alert = false; $0.actions = [] }
-        let row = digest.rows[1]
-        XCTAssertFalse(NotificationPanels.isUrgent(row) && Notify.popupCase(row.events, pr: row.pr) != .fix)
-        NotificationPanels.apply(RunLine(phase: .running, text: "Agent running"), to: row)
+        let row = digest.rows[2]
+        XCTAssertFalse(NotificationPanels.isUrgent(row), "a plain row starts closed")
+        XCTAssertTrue(NotificationPanels.apply(RunLine(phase: .running, text: "Agent running"), to: row))
         XCTAssertTrue(NotificationPanels.isUrgent(row), "its group row starts open")
-        XCTAssertEqual(content(digest).rows.map { $0.run != nil }, [false, true, false], "only that pull request's row")
-        NotificationPanels.apply(RunLine(phase: .failed, text: "Couldn't start: no terminal"), to: row)
+        XCTAssertEqual(content(digest).rows.map { $0.run != nil }, [false, false, true], "only that pull request's row")
+        XCTAssertFalse(NotificationPanels.staysUp(digest), "running: the hide timer may still take it")
+        NotificationPanels.apply(RunLine(phase: .failed, text: "no terminal · Couldn't start Handle with Agent"), to: row)
         XCTAssertTrue(NotificationPanels.staysUp(digest), "a failure stays until closed")
+
+        // An offer to answer keeps its Run button: a started run doesn't replace it, a failure does.
+        let offer = PanelModel.sample(.update)
+        XCTAssertTrue(NotificationPanels.hasOffer(offer))
+        XCTAssertFalse(NotificationPanels.apply(RunLine(phase: .running, text: "Agent running"), to: offer))
+        XCTAssertNil(offer.run)
+        XCTAssertTrue(NotificationPanels.apply(RunLine(phase: .failed, text: "no terminal"), to: offer))
     }
 
     /// The hide timer leaves alerts, pinned panels and a block with an alert or an offer row; a block of banners hides.

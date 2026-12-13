@@ -18,7 +18,7 @@ extension ScreenshotRenderTests {
         let lines: [(String, RunLine)] = [
             ("starting", RunLine(phase: .starting, text: "Starting Handle with Agent (new session · Comments)…")),
             ("running", RunLine(phase: .running, text: "Agent running · Handle with Agent (new session · Comments) in Ghostex")),
-            ("failed", RunLine(phase: .failed, text: "Couldn't start Handle with Agent: acme/api #214: Ghostex isn't running")),
+            ("failed", RunLine(phase: .failed, text: "Ghostex isn't running · Couldn't start Handle with Agent (new session · Comments)")),
         ]
         let styles: [AlertStyle] = [.capsule, .island, .hairline]
         for style in styles {
@@ -33,7 +33,9 @@ extension ScreenshotRenderTests {
         }
         let d = PanelModel.sampleDigest(3)
         d.style = .digest
+        d.rows.forEach { $0.actions = [] }
         NotificationPanels.apply(lines[1].1, to: d.rows[1])
+        NotificationPanels.apply(lines[2].1, to: d.rows[2])
         try shot(d, NSSize(width: AlertStyle.digest.panelSize.width + 32, height: AlertStyle.digest.panelSize.height + 32), true, "run-group")
     }
 }

@@ -330,7 +330,7 @@ extension Automation {
         Work in {worktree_dir} (branch {branch}).
         {resume_note}
         If you have no earlier context on this pull request, run `pullping session find --pr {pr_url} --link`; when it finds a session, hand off with `pullping session resume --pr {pr_url}` and stop, or read the transcript path it prints and continue here.
-        A new session: first link it so PullPing resumes it next time, `pullping session set --pr {pr_url} --session <this session's id> --agent <claude or codex> --quiet`.
+        A new session that `pullping session show --pr {pr_url}` doesn't list: link it so PullPing resumes it next time, `pullping session set --pr {pr_url} --session <this session's id; Claude Code: "$CLAUDE_CODE_SESSION_ID"> --agent <claude or codex> --quiet`.
         Read it with `gh pr view {pr_number} --repo {repo} --comments` and `gh pr diff {pr_number} --repo {repo}` (for an issue, `gh issue view`).
         {task}
         When the work is done, remove the branch checkouts and worktrees you made for it; then, with nothing waiting on me, end the session. When something needs me (a question, a decision, a failed step), ask and wait instead.

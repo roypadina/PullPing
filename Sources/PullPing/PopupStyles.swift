@@ -239,7 +239,7 @@ struct PopupView: View {
             itemLines(content, titleFont: theme.titleFont, titleLines: open ? 2 : 1).padding(.top, 4)
             if open {
                 quoteBlock(content, lines: content.detailLines).padding(.top, 7)
-                actionRow(includePrimary: true, plain: plain, badge: true).padding(.top, 10).padding(.leading, plain ? -8 : 0)
+                actionRow(includePrimary: true, plain: plain, badge: true).padding(.top, 10).padding(.leading, plain && content.run == nil ? -8 : 0)
             }
         }
     }
@@ -349,13 +349,19 @@ struct PopupView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     quoteBlock(row, lines: PopupBlockLayout.quoteLines(row))
                     Group {
-                        if let run = row.run { runLine(run, lines: 1) } else {
+                        if let run = row.run {
+                            HStack(spacing: 6) {
+                                runLine(run, lines: run.phase == .failed ? 2 : 1)
+                                Spacer(minLength: 4)
+                                if let close = row.actions.last, close.title == "Dismiss" { button(close, plain: false) }  // the row's ✕
+                            }
+                        } else {
                             HStack(spacing: 6) {
                                 ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in button(action, plain: false) }
                             }
                         }
                     }
-                    .frame(height: 26).padding(.top, 8)
+                    .frame(height: PopupBlockLayout.buttons(row)).padding(.top, 8)
                 }
                 .padding(.leading, 26)
                 .frame(height: PopupBlockLayout.openHeight(row) - PopupBlockLayout.top(row, open: true), alignment: .top)
@@ -442,7 +448,7 @@ struct PopupView: View {
 
     /// The button row; `badge`: the trailing label after a spacer.
     @ViewBuilder func actionRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
-        if let run = content.run { runLine(run, lines: 2) } else { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
+        if let run = content.run { runLine(run, lines: 3) } else { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
     }
 
     /// What a run on the item is doing, in place of its buttons: a spinner while it starts, the agent's symbol once it runs, a
@@ -594,8 +600,11 @@ enum PopupBlockLayout {
 
     /// Open: the top, who said it where, the quote, "+N more" and the buttons.
     static func openHeight(_ r: PopupContent) -> CGFloat {
-        top(r, open: true) + (r.context == nil ? 0 : 18) + CGFloat(quoteLines(r)) * line + (r.others.isEmpty ? 0 : 19) + 8 + 26 + 10
+        top(r, open: true) + (r.context == nil ? 0 : 18) + CGFloat(quoteLines(r)) * line + (r.others.isEmpty ? 0 : 19) + 8 + buttons(r) + 10
     }
+
+    /// The buttons' row, or the run line in its place (a failure's reason takes two lines).
+    static func buttons(_ r: PopupContent) -> CGFloat { r.run?.phase == .failed ? 40 : 26 }
 
     /// Lines `text` wraps to at `width` (at least 1, at most `max`); 0 for no text.
     static func lines(_ text: String?, font: NSFont, width: CGFloat, max: Int) -> Int {

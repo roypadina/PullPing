@@ -1152,9 +1152,10 @@ final class Store {
 
     /// A run that didn't start: a beep alone went unnoticed, so the pull request's pop-up (`prID`) says why in place of its
     /// buttons, or a note panel when it has none on screen (Recent Runs and the log keep it too).
-    private func runFailed(_ title: String, _ message: String, id: UUID, prID: String? = nil) {
+    /// `reason`: the line's words on the pull request's own pop-up (no "owner/repo #n:" there), first so a cut keeps it.
+    private func runFailed(_ title: String, _ message: String, id: UUID, prID: String? = nil, reason: String? = nil) {
         NSSound.beep()
-        if let prID, NotificationPanels.shared.setRun(prID: prID, RunLine(phase: .failed, text: "\(title): \(message)")) { return }
+        if let prID, NotificationPanels.shared.setRun(prID: prID, RunLine(phase: .failed, text: "\(reason ?? message) · \(title)")) { return }
         NotificationPanels.shared.show(note: message, title: title, id: id, actions: [])
     }
 
@@ -1196,7 +1197,8 @@ final class Store {
         if launching.contains(key) { return }
         if automation.usesLinkedSession && file.link(for: pr.repo, number: pr.number) == nil {
             AgentLauncher.log.info("run skipped: \(LaunchError.noLinkedSession.localizedDescription, privacy: .public)")
-            runFailed("\(automation.name) didn't run", "\(pr.repo) #\(pr.number): \(LaunchError.noLinkedSession.localizedDescription)", id: automation.id, prID: pr.id)
+            runFailed("\(automation.name) didn't run", "\(pr.repo) #\(pr.number): \(LaunchError.noLinkedSession.localizedDescription)", id: automation.id, prID: pr.id,
+                      reason: LaunchError.noLinkedSession.localizedDescription)
             return
         }
         launching.insert(key)
@@ -1210,7 +1212,7 @@ final class Store {
                 if error == nil, let link { $0.setLink(link) }
             }
             self.record([ActivityEntry(run: a, pr: pr, account: login, event: event?.kind, error: error, at: t, scenario: scenario, prompt: prompt)])
-            if let error { self.runFailed("Couldn't start \(name)", "\(pr.repo) #\(pr.number): \(error)", id: a.id, prID: pr.id) } else {
+            if let error { self.runFailed("Couldn't start \(name)", "\(pr.repo) #\(pr.number): \(error)", id: a.id, prID: pr.id, reason: error) } else {
                 NotificationPanels.shared.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"))
             }
             self.launching.remove(key)
@@ -1289,7 +1291,7 @@ final class Store {
         if let refusal {
             BackgroundRunner.log.info("background run not started: \(refusal, privacy: .public)")
             record([ActivityEntry(background: title, stage: .refused, pr: pr, account: account.login, runID: nil, error: refusal, at: t)])
-            if !auto { runFailed("\(title) didn't start", "\(pr.repo) #\(pr.number): \(refusal)", id: Automation.backgroundID, prID: prID) }
+            if !auto { runFailed("\(title) didn't start", "\(pr.repo) #\(pr.number): \(refusal)", id: Automation.backgroundID, prID: prID, reason: refusal) }
             return
         }
         pumpBackground()
