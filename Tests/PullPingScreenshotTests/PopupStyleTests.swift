@@ -194,6 +194,13 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertFalse(NotificationPanels.apply(RunLine(phase: .running, text: "Agent running"), to: offer))
         XCTAssertNil(offer.run)
         XCTAssertTrue(NotificationPanels.apply(RunLine(phase: .failed, text: "no terminal"), to: offer))
+        // A click on the Run button answers the offer: it leaves the model, so the run's line can show.
+        let asked = PanelModel.sample(.update)
+        asked.run = nil
+        let run = content(asked).actions.first { $0.title.hasPrefix("Run ") }
+        XCTAssertNotNil(run)
+        run?.run?()
+        XCTAssertFalse(NotificationPanels.hasOffer(asked), "the clicked offer is gone")
     }
 
     /// The hide timer leaves alerts, pinned panels and a block with an alert or an offer row; a block of banners hides.

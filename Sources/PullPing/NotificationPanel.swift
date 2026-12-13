@@ -701,6 +701,7 @@ struct NotificationContent: View {
                                        prominent: index == 0, padding: index == 0 ? 10 : 7, priority: 1,
                                        help: Self.runHelp(action.title), run: {
                                            Analytics.ran(pr.id, action.id)
+                                           model.actions.removeAll { $0.id == action.id }  // answered: its run line may take the row
                                            action.run()
                                            if !NotificationPanels.shared.showsRun(pr.id) { onDismiss() }  // else its run line says what happened
                                        }))
