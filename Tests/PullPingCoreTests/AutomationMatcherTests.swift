@@ -263,10 +263,26 @@ final class AutomationMatcherTests: XCTestCase {
         let ran = RunRecord(automationID: a.id, prID: "PR_1", eventID: "IC_1", at: t0, ok: true, detail: "")
         let done = plan([], [pr()], [a], runs: [ran], queue: queue)
         XCTAssertTrue(done.auto.isEmpty && done.queued.isEmpty)
+        var asked = a  // switched to Ask since it queued: comes back as an offer (the app shows its panel again)
+        asked.mode = .ask
+        let offer = plan([], [pr()], [asked], queue: queue)
+        XCTAssertEqual(offer.offers.map(\.event.id), ["IC_1"])
+        XCTAssertTrue(offer.auto.isEmpty && offer.queued.isEmpty)
         a.enabled = false
         let off = plan([], [pr()], [a], queue: queue)
         XCTAssertTrue(off.auto.isEmpty && off.queued.isEmpty)
         XCTAssertTrue(plan([], [], [rule(mode: .auto)], queue: queue).queued.isEmpty, "gone pull request")
+    }
+
+    func testAutoRunsPerPollSetting() {
+        let prefs = Prefs.memory()
+        func run(_ line: [String]) -> Int32 { AutomationCLI.run(line, store: AutomationStore(url: nil), env: [:], now: t0, prefs: prefs).status }
+        XCTAssertEqual(AppSettings().autoRunsPerPoll, AutomationMatcher.autoBudget)
+        XCTAssertEqual(run(["settings", "set", "autoRunsPerPoll", "0"]), 1, "0 would stall every automatic run")
+        XCTAssertEqual(run(["settings", "set", "autoRunsPerPoll", "4"]), 1, "only the listed choices")
+        XCTAssertEqual(run(["settings", "set", "autoRunsPerPoll", "5"]), 0)
+        let saved = prefs.data(DefaultsKey.settings).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) }
+        XCTAssertEqual(saved?.autoRunsPerPoll, 5)
     }
 
     func testQueuedRunsSurviveSaveAndLoad() throws {

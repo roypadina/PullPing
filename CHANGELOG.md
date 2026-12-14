@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- When more than 3 automatic runs matched in one check (for example 4 review requests arriving together), the extra ones turned into a Run button and never started on their own. They now queue and start on the next checks, in order, and the Activity log shows a "queued" line for each. The queue survives quitting PullPing. A queued run that no longer fits (rule turned off, already ran, pull request muted or gone) leaves the queue with its own Activity line.
+- When more than 3 automatic runs matched in one check (for example 4 review requests arriving together), the extra ones turned into a Run button and never started on their own. They now queue and start on the next checks, and the Activity log shows a "queued" line for each. The queue survives quitting PullPing. A queued run that no longer fits (rule turned off or removed, already ran, pull request muted, snoozed or no longer tracked, account turned off) leaves the queue; one whose rule now asks first shows its pop-up with the Run button again.
 
 ## [0.13.0] - 2026-12-14
 

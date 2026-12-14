@@ -83,7 +83,7 @@ public enum AutomationMatcher {
         guard settingsEnabled, !paused else { return ([], [], queue) }
         let budget = max(1, budget)
         var auto: [Match] = [], offers: [Match] = [], queued: [QueuedRun] = [], claimed = Set<String>()
-        // Queued runs first (oldest first), each for its own automation only, so an ask rule is never offered twice.
+        // Queued runs first (in queue order), each for its own automation only, so an ask rule is never offered twice.
         let earlier = queue.map { q in (q.event, automations.filter { $0.id == q.automationID }) }
         let fresh = events.sorted(by: { $0.at > $1.at }).map { ($0, automations) }
         for (event, candidates) in earlier + fresh {

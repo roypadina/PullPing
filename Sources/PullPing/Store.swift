@@ -450,6 +450,7 @@ final class Store {
                                           settingsEnabled: automationFile.enabled, paused: isPaused, accounts: accounts, now: now,
                                           sessions: automationFile.sessions, background: automationFile.background.enabled,
                                           queue: automationFile.queuedRuns, budget: settings.autoRunsPerPoll)
+        let wasQueued = Set(automationFile.queuedRuns.map { "\($0.event.prID)|\($0.event.id)" })
         saveQueue(plan.queued, started: plan.auto)
         // An automatic run never types into or focuses a session the user may be typing in: one open in Ghostex becomes an
         // offer with Go to Session.
@@ -470,7 +471,12 @@ final class Store {
         NotificationPanels.shared.dropStaleReviews(tracked.prs)
         // A new pull request's seeded history stays out of panels and the activity log. Own events go on: `show` logs them
         // and shows one only when an automation offers to run on it ("when I merge it, …").
-        show(report.events.filter { $0.seeded != true }, offers: plan.offers + live, live: live)
+        // A queued run that comes back as an offer (or live in Ghostex) has no event in this report: show its panel again
+        // with the button, without a second phone push or Activity line.
+        let inReport = Set(report.events.map { "\($0.prID)|\($0.id)" })
+        let replay = (plan.offers + live).map(\.event).filter { wasQueued.contains("\($0.prID)|\($0.id)") && !inReport.contains("\($0.prID)|\($0.id)") }
+        show(report.events.filter { $0.seeded != true } + replay, offers: plan.offers + live, live: live,
+             replayed: Set(replay.map { "\($0.prID)|\($0.id)" }))
     }
 
     /// Saves the run queue before any launch (a queued run that starts now leaves it, so it can't start twice) and logs
@@ -569,9 +575,12 @@ final class Store {
     /// making the panel an alert.
     /// `snoozedAt`: a pop-up snoozed from the pop-up coming back with what it showed: no phone push, Activity line or support
     /// count again (the first showing had them).
-    func show(_ events: [PREvent], offers: [AutomationMatcher.Match] = [], live: [AutomationMatcher.Match] = [], snoozedAt: Date? = nil) {
+    /// `replayed` ("prID|eventID"): events already pushed and logged on an earlier poll (a queued run back as an offer): panel only.
+    func show(_ events: [PREvent], offers: [AutomationMatcher.Match] = [], live: [AutomationMatcher.Match] = [], snoozedAt: Date? = nil,
+              replayed: Set<String> = []) {
         let t = Date()
-        if snoozedAt == nil { push(events, now: t) }
+        func isNew(_ e: PREvent) -> Bool { !replayed.contains("\(e.prID)|\(e.id)") }
+        if snoozedAt == nil { push(events.filter(isNew), now: t) }
         var shown = false
         var logged: [ActivityEntry] = []
         defer { record(logged) }
@@ -582,10 +591,10 @@ final class Store {
             let offered = Set(prOffers.map(\.event.id))
             let quiet = group.map { ActivityEntry.Quiet.reason($0, pr: pr, settings: settings, offered: offered.contains($0.id), now: t) }
             let styled = zip(group, quiet).filter { $0.1 == nil }.map { event, _ in (event, Notify.reason(event, pr: pr).map(settings.needStyle) ?? .alert) }
-            if persist, snoozedAt == nil { SupportPrompt.shared.observed(group, pr: pr, pinged: styled.map(\.0)) }
+            if persist, snoozedAt == nil { SupportPrompt.shared.observed(group.filter(isNew), pr: pr, pinged: styled.map(\.0).filter(isNew)) }
             let alert = !prOffers.isEmpty || styled.contains { $0.1 == .alert }
             let user = account(pr.accountID)?.login ?? ""
-            if snoozedAt == nil { logged += zip(group, quiet).map { event, quiet in
+            if snoozedAt == nil { logged += zip(group, quiet).filter { isNew($0.0) }.map { event, quiet in
                 ActivityEntry(event: event, pr: pr, account: user, panel: quiet != nil ? .notShown : alert ? .alert : .banner, quiet: quiet,
                               phone: settings.pushesToPhone(event, pr: pr, now: t), at: t)
             } }
