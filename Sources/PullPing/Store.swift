@@ -474,7 +474,8 @@ final class Store {
         // A queued run that comes back as an offer (or live in Ghostex) has no event in this report: show its panel again
         // with the button, without a second phone push or Activity line.
         let inReport = Set(report.events.map { "\($0.prID)|\($0.id)" })
-        let replay = (plan.offers + live).map(\.event).filter { wasQueued.contains("\($0.prID)|\($0.id)") && !inReport.contains("\($0.prID)|\($0.id)") }
+        var seen = inReport
+        let replay = (plan.offers + live).map(\.event).filter { wasQueued.contains("\($0.prID)|\($0.id)") && seen.insert("\($0.prID)|\($0.id)").inserted }
         show(report.events.filter { $0.seeded != true } + replay, offers: plan.offers + live, live: live,
              replayed: Set(replay.map { "\($0.prID)|\($0.id)" }))
     }
