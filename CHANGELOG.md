@@ -7,13 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- When more than 3 automatic runs matched in one check (for example 4 review requests arriving together), the extra ones turned into a Run button and never started on their own. They now queue and start on the next checks, in order, and the Activity log shows a "queued" line for each. The queue survives quitting PullPing. A queued run that no longer fits (rule turned off, already ran, pull request muted or gone) leaves the queue with its own Activity line.
+## [0.13.1] - 2026-12-14
 
 ### Added
 
 - `pullping settings set autoRunsPerPoll <1|2|3|5|10>`: how many automatic runs start per check (default 3); the rest queue.
+
+### Fixed
+
+- When more than 3 automatic runs matched in one check (for example 4 review requests arriving together), the extra ones turned into a Run button and never started on their own. They now queue and start on the next checks, in order, and the Activity log shows a "queued" line for each. The queue survives quitting PullPing. A queued run that no longer fits (rule turned off, already ran, pull request muted or gone) leaves the queue with its own Activity line.
 
 ## [0.13.0] - 2026-12-14
 
