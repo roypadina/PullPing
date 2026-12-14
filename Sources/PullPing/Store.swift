@@ -448,7 +448,9 @@ final class Store {
         reload()
         let plan = AutomationMatcher.plan(events: report.events, prs: tracked.prs, automations: automationFile.automations, runs: automationFile.runs,
                                           settingsEnabled: automationFile.enabled, paused: isPaused, accounts: accounts, now: now,
-                                          sessions: automationFile.sessions, background: automationFile.background.enabled)
+                                          sessions: automationFile.sessions, background: automationFile.background.enabled,
+                                          queue: automationFile.queuedRuns, budget: settings.autoRunsPerPoll)
+        saveQueue(plan.queued, started: plan.auto)
         // An automatic run never types into or focuses a session the user may be typing in: one open in Ghostex becomes an
         // offer with Go to Session.
         var live: [AutomationMatcher.Match] = []
@@ -469,6 +471,27 @@ final class Store {
         // A new pull request's seeded history stays out of panels and the activity log. Own events go on: `show` logs them
         // and shows one only when an automation offers to run on it ("when I merge it, …").
         show(report.events.filter { $0.seeded != true }, offers: plan.offers + live, live: live)
+    }
+
+    /// Saves the run queue before any launch (a queued run that starts now leaves it, so it can't start twice) and logs
+    /// each run that joins the queue, and each that leaves it without starting.
+    private func saveQueue(_ queue: [QueuedRun], started: [AutomationMatcher.Match]) {
+        let old = automationFile.queuedRuns
+        guard queue != old else { return }
+        automationStore.mutate { $0.queuedRuns = queue }
+        automationFile.queuedRuns = queue
+        func key(_ q: QueuedRun) -> String { "\(q.automationID)|\(q.event.prID)|\(q.event.id)" }
+        let (was, now) = (Set(old.map(key)), Set(queue.map(key)))
+        let ran = Set(started.map { key(QueuedRun(automationID: $0.automation.id, event: $0.event)) })
+        let joined = queue.filter { !was.contains(key($0)) }.map { ($0, "queued: over \(max(1, settings.autoRunsPerPoll)) automatic runs this poll (setting autoRunsPerPoll); starts on a later poll") }
+        let left = old.filter { !now.contains(key($0)) && !ran.contains(key($0)) }.map { ($0, "queued run dropped: no longer matches or may not run (rule off, already ran, pull request muted or gone)") }
+        record((joined + left).compactMap { q, text in
+            guard let pr = tracked.prs[q.event.prID], let a = automationFile.automations.first(where: { $0.id == q.automationID }) else { return nil }
+            var entry = ActivityEntry(run: a, pr: pr, account: account(pr.accountID)?.login ?? "", event: q.event.kind, error: nil, at: Date())
+            entry.ok = nil
+            entry.error = text
+            return entry
+        })
     }
 
     /// The agent session an automatic run would resume in Ghostex (its pull request's link, or a hook's own session), else nil.
@@ -1160,7 +1183,7 @@ final class Store {
     }
 
     /// Plans, launches and records one run. `event` nil = manual (Run menu, Try). Every run checks the duplicate and
-    /// max-runs caps; the cooldown and per-poll budget were applied by `AutomationMatcher.plan` for automatic ones.
+    /// max-runs caps; the cooldown and per-poll budget (queue) were applied by `AutomationMatcher.plan` for automatic ones.
     /// Event runs (Run buttons, automatic) launch the automation as saved now, and not at all once it is off, removed or expired.
     /// `auto`: started on its own (never focuses or types into a running session).
     func run(_ automation: Automation, prID: String, event: PREvent?, auto: Bool = false) {
