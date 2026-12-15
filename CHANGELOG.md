@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Closing (or merging) a pull request could pop up "Conflicts with base — update the branch" right after: GitHub keeps reporting a closed pull request as conflicting once its base branch moves on. A merged or closed pull request no longer raises conflict, CI, review or ready-to-merge pop-ups, and a conflict or CI pop-up still on screen goes away when its pull request is merged or closed. Comments and mentions on it still notify you. Reopening a pull request that still conflicts notifies you again.
+- Closing (or merging) a pull request could pop up "Conflicts with base — update the branch" right after: GitHub keeps reporting a closed pull request as conflicting once its base branch moves on. A merged or closed pull request no longer raises conflict, CI, review or ready-to-merge pop-ups, and a conflict or CI pop-up still on screen goes away when its pull request is merged or closed. Comments and mentions on it still notify you. A reopened pull request that conflicts notifies you, once per commit.
 
 ## [0.13.1] - 2026-12-14
 
