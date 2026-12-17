@@ -297,13 +297,13 @@ Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons
 - Evidence: check A F-4 TEST TOO NARROW (proposed S-NEW1).
 - Status when built: GUARD (landed with F-4; guards the Store side of G-08).
 
-#### S-07 | P1 | unit | DEFERRED | A failed run on an event never stops that event's waiting run from starting
+#### S-07 | P1 | unit | GUARD | A failed run on an event never stops that event's waiting run from starting
 - Given: a waiting run for event e whose session has closed, and a failed RunRecord (ok=false) for e (a Go to Session click whose send failed).
 - When: `AutomationMatcher.resume`, then `blocked` for e (manual).
 - Then: the waiting run is in `start`; `blocked` returns nil; a failed `manual:<ts>` record still blocks the same id; an ok record for e still blocks.
 - Discriminates: ok=false vs ok=true record for e — the wrong gate drops the waiting run on a failed record.
 - Evidence: check B M-1 (P1), `AutomationMatcher.swift:61,135`.
-- Status when built: GUARD (lands with F-6).
+- Status when built: GUARD (landed with F-6). Was: a failed record for the event blocked its waiting run forever; the gate now blocks only on an ok record or a `manual:` id.
 ### U — Buttons, menus and Settings
 The eye button, the menus' Open Without Showing items, and the Settings pickers.
 

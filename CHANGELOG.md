@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Runs that start on their own no longer bring their new Ghostex session to the front while you work in another session or app: PullPing itself focused every session it created in Ghostex. Automatic runs now open without showing by default (Settings › Automations › Automatic runs brings back Open & Show).
 - When Ghostex does not answer, a run that would open a new Ghostex session now says Ghostex did not answer, instead of asking you to open a folder in Ghostex.
 - Resuming a session that is already open in Ghostex no longer counts as done when PullPing could not send it the prompt: the run is recorded as failed, the pop-up says so, it does not count toward the rule's or hook's run limit, and `pullping session resume` exits 1 instead of saying it sent the line.
+- A run that failed to start no longer blocks the same pull request event from running again, so a waiting run still starts once its session closes.
 
 ## [0.13.3] - 2026-12-17
 

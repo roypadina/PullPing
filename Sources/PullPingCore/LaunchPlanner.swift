@@ -220,7 +220,7 @@ public enum LaunchPlanner {
             """
         let q = shellQuote
         let keep = focus == .keep
-        // open -g: the app opens the window without coming to the front; an app already in front still makes it key (L-04).
+        // open -g: the app opens the window without coming to the front; an app already in front still makes it key.
         let open = keep ? "open -g" : "open"
         let line: String
         switch launcher {
