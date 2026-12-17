@@ -157,10 +157,21 @@ final class FocusQATests: QACase {
         XCTAssertEqual(good.sessions.count, 3, "HARNESS: the fixture with a valid value decodes 3 links")
         let bad = try decoder.decode(AutomationFile.self, from: file("sideways"))
         evidence("then-decoded.txt", "links=\(bad.sessions.count) focus=\(bad.sessions.map { $0.focus?.rawValue ?? "nil" })")
-        knownBug("R-05", "Automation.swift:205-221 synthesized SessionLink decoder") {
-            XCTAssertEqual(bad.sessions.count, 3)
-            XCTAssertNil(bad.sessions.first { $0.pr.number == 2 }?.focus)
+        XCTAssertEqual(bad.sessions.count, 3)
+        XCTAssertNil(bad.sessions.first { $0.pr.number == 2 }?.focus)
+    }
+
+    func test_R06_aLinkFileWithOneUnknownFocusValueDecodesEveryLinkAndKeepsTheValidValues() throws {
+        func link(_ n: Int, _ focus: String?) -> String {
+            #"{"pr":{"repo":"octo-org/widgets","number":\#(n)},"agent":"codex","sessionID":"sid-\#(n)","cwd":"/w","setAt":"2027-01-15T08:00:00Z","source":"qa","by":""\#(focus.map { #","focus":"\#($0)""# } ?? "")}"#
         }
+        let json = #"{"version":2,"enabled":true,"automations":[],"sessions":["# + [link(1, "show"), link(2, "sideways"), link(3, "keep"), link(4, nil)].joined(separator: ",") + "]}"
+        evidence("given-file.json", json)
+        let decoded = try decoder.decode(AutomationFile.self, from: Data(json.utf8))
+        let focus = decoded.sessions.map { $0.focus?.rawValue ?? "nil" }
+        evidence("then-decoded.txt", "links=\(decoded.sessions.count) focus=\(focus)")
+        XCTAssertEqual(decoded.sessions.count, 4)
+        XCTAssertEqual(focus, ["show", "nil", "keep", "nil"])
     }
 
     // MARK: L, G

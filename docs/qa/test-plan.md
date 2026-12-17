@@ -124,21 +124,21 @@ Which choice (Show or Keep) a run gets from the file, its links, its rule and th
 - Evidence: `AutomationCLI.swift:1045`; forensics C2: zero field records of a successful agent-started resume (no ` · by <session>` detail), so no data that Keep cures a resume problem; S5.
 - PD: PD-3. Status when built: DECISION (asserts the branch's default B; no knownBug).
 
-#### R-05 | P1 | unit | XFAIL-S | A link with an unknown focus value keeps every link readable
+#### R-05 | P1 | unit | GUARD | A link with an unknown focus value keeps every link readable
 - Given: a file with 3 links, one of them `"focus":"sideways"` (a value from a newer build), plus 2 rules.
 - When: it is decoded.
 - Then: 3 links, the odd one with `focus == nil`; the rules intact.
 - And: the same file with `"keep"` in place of `"sideways"` decodes 3 links (setup check, outside `knownBug`).
 - Evidence: `SessionLink` has a synthesized decoder (`Automation.swift:205-221`), so one bad value fails the array and `value(.sessions, sessions)` (`Automation.swift:482`) falls back to `[]`; the next app save writes it back empty. Rules and `autoFocus` are lenient (`:330`, `:490`).
-- Today: `sessions == []` (all links lost).
-- Status when built: XFAIL-S.
+- Was: `sessions == []` (all links lost); F-3 gave `SessionLink` a decoder that reads an unknown `focus` as nil.
+- Status when built: GUARD.
 
 
 
-#### R-06 | P1 | unit | DEFERRED | A link file with an unknown focus value on one link decodes every link (fix guard)
-- Given: an automations.json whose sessions list has two links, one with `"focus":"sideways"`.
+#### R-06 | P1 | unit | GUARD | A link file with an unknown focus value on one link decodes every link (fix guard)
+- Given: an automations.json whose sessions list has four links: `"show"`, `"sideways"`, `"keep"` and no focus.
 - When: `AutomationFile` decodes it.
-- Then: both links decode; the unknown one has `focus == nil`; the other keeps its value.
+- Then: all four decode; foci are show, nil, keep, nil (a valid or absent value is not softened to nil).
 - Evidence: fix-plan F-3 (proposed R-NEW1); check A F-3 REAL.
 - Status when built: GUARD (lands with the F-3 fix).
 ### L — Launch plans and the Ghostex contract

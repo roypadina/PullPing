@@ -219,6 +219,19 @@ public struct SessionLink: Codable, Sendable, Equatable {
     public init(pr: PRRef, agent: AgentKind, sessionID: String, cwd: String, setAt: Date, source: String, by: String) {
         self.pr = pr; self.agent = agent; self.sessionID = sessionID; self.cwd = cwd; self.setAt = setAt; self.source = source; self.by = by
     }
+
+    /// Strict like the synthesized decoder, except `focus`: a value from a newer build reads as nil instead of failing every link.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pr = try c.decode(PRRef.self, forKey: .pr)
+        agent = try c.decode(AgentKind.self, forKey: .agent)
+        sessionID = try c.decode(String.self, forKey: .sessionID)
+        cwd = try c.decode(String.self, forKey: .cwd)
+        setAt = try c.decode(Date.self, forKey: .setAt)
+        source = try c.decode(String.self, forKey: .source)
+        by = try c.decode(String.self, forKey: .by)
+        focus = try? c.decodeIfPresent(OpenFocus.self, forKey: .focus)
+    }
 }
 
 /// A rule (Settings) or, with `pr` set, a hook an agent attached to one pull request (`pullping hook add`).
