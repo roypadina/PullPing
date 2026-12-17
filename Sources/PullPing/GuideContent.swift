@@ -89,10 +89,10 @@ enum GuideApp {
                   text: "Snooze ⌄ on a pop-up hides it and shows the same pop-up again in 15 minutes, an hour, three hours or tomorrow at 9:00. When it changes waits for the next update; Mute this PR… silences it.",
                   picture: "A notification panel: a review request, with Open, Snooze and Mute PR.", art: .notifications,
                   guide: "remind-me"),
-        GuidePage(news: "fixes", introduced: "0.13.2",
+        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.13.3", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "Closing or merging a pull request no longer brings up a conflicts pop-up. When more automatic runs match in one check than may start, the rest wait in a queue and start on the next checks.",
-                  picture: "A notification panel: a review request.", art: .notifications)
+                  text: "Rules that resume a pull request's linked session run again when a Ghostex coordinator touched it: a coordinator can no longer link itself and take the link from the thread doing the work.",
+                  picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
     ]
 }
 
