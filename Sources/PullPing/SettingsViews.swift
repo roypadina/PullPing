@@ -1175,7 +1175,7 @@ struct AutomationsTab: View {
 /// Open & Show or Open Without Showing, with Default (`fallback`, nil = "the rule's") as nil: a rule's, hook's or linked session's
 /// choice for its automatic runs. `compact`: a list row's menu, label hidden (VoiceOver and the tooltip keep `title`).
 struct FocusPicker: View {
-    static let footer = "Automatic runs: Open Without Showing starts the session behind the app you work in (Ghostex keeps it off-screen; Terminal, iTerm2 and Ghostty open the window behind); a custom command opens as its line says. Buttons you click open and show; the notification's eye button and the menus' Open Without Showing open without showing."
+    static let footer = "Automatic runs: Open Without Showing starts the session without bringing its app forward (Ghostex keeps it off-screen; Terminal, iTerm2 and Ghostty open the window without bringing the app forward, but if that app is already in front, its new window takes the keyboard); a custom command opens as its line says. Buttons you click open and show; the notification's eye button and the menus' Open Without Showing open without showing."
     let title: String
     @Binding var focus: OpenFocus?
     let fallback: OpenFocus?
@@ -1356,7 +1356,7 @@ struct RuleEditorSheet: View {
                             Text("Runs for events by anyone who can comment on the repository. Add logins to limit it.").formFooter()
                         }
                         if rule.mode == .auto && rule.background == nil {
-                            Text("Opens: Open Without Showing starts the session behind the app you work in. A linked session's own choice wins (Linked Sessions). A custom command opens as its line says.").formFooter()
+                            Text("Opens: Open Without Showing starts the session without bringing its app forward. A linked session's own choice wins (Linked Sessions). A custom command opens as its line says.").formFooter()
                         }
                     }
                 }

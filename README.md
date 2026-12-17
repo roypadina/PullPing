@@ -296,14 +296,14 @@ pick another one (`--target`). Drag a row (or right-click it: Move Up, Move Down
 A Ghostex entry has **Focus the session if it is already running** (on by default); add a second Ghostex entry with it
 off if you sometimes want a fresh copy.
 
-**Open & Show or Open Without Showing.** A session PullPing opens can come to the front, or open behind the app you work
-in so you stay where you are. Buttons you click open and show; the eye button next to a pop-up's main button and the
+**Open & Show or Open Without Showing.** A session PullPing opens can come to the front, or open without bringing its app
+forward. Buttons you click open and show; the eye button next to a pop-up's main button and the
 **Open Without Showing** section of the Handle with Agent and Run Automation menus open without showing. Runs that start
 on their own follow **Settings → Automations → Automatic runs** (Open Without Showing by default;
 `pullping automations focus show|keep`); a rule's **Opens** (`--focus`), an agent hook (`hook add --focus`) or a linked
 session (`session set --focus`, or its menu under Linked Sessions) can choose its own, and a linked session's choice wins
 when a run resumes it. Ghostex keeps the new session off-screen (a session already open there only gets the line below,
-without being focused); Terminal and iTerm2 open with `open -g`, Ghostty without `activate`; a custom command opens as
+without being focused); Terminal and iTerm2 open with `open -g`, Ghostty without `activate` (the app does not come forward, but if it is already in front, its new window takes the keyboard); a custom command opens as
 its line says.
 
 **Where it opens.** Terminal and iTerm2 open the run's script file; Ghostty gets a new window through its AppleScript

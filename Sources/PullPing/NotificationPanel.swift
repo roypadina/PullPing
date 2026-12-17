@@ -716,7 +716,7 @@ struct NotificationContent: View {
             // Open Without Showing, for the main run only: the same run, its session left behind what you work in.
             if index == 0, let quiet = action.quiet {
                 actions.append(PopupAction(title: "\(action.title) Without Showing", symbol: "eye.slash", display: .icon, padding: 7, priority: 1,
-                                           help: "Open Without Showing: \(action.title.lowercased()), but stay where you are; the session opens behind",
+                                           help: "Open Without Showing: \(action.title.lowercased()), without bringing its app forward",
                                            run: answer(quiet)))
             }
         }

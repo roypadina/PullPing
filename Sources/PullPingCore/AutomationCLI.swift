@@ -122,7 +122,7 @@ public enum AutomationCLI {
                                               of a session in a terminal (Claude Code only, for now); --target,
                                               --session and --prompt are not used
           --focus show|keep|default           whether its automatic runs bring the session they open to the front (show)
-                                              or open it without showing (keep: you stay where you are); default: the
+                                              or open it without showing (keep: its app does not come forward); default: the
                                               linked session's choice, else pullping automations focus. A click picks it
                                               on its button. A custom command target always opens as its line says
           --json                              print the saved automation as JSON
@@ -242,10 +242,11 @@ public enum AutomationCLI {
         a run, and pullping run refuses. Prints the status: on · 2 rules (1 automatic) · 1 hook · 14 runs, last … OK.
 
         focus: Settings → Automations → Automatic runs open. keep (default): a run that starts on its own opens its
-        session without showing it, so you stay in the app and session you work in; show brings it to the front. Rules,
+        session without showing it (its app does not come forward); show brings it to the front. Rules,
         hooks (--focus) and linked sessions (session set --focus) can choose their own. Buttons you click open and show,
         unless you click Open Without Showing. Ghostex keeps the new session off-screen; Terminal, iTerm2 and Ghostty open
-        the window behind the app you are in; a custom command opens as its line says. focus alone prints it.
+        the window without bringing the app forward (if that app is already in front, its new window takes the
+        keyboard); a custom command opens as its line says. focus alone prints it.
 
         folders, fallback: Settings → Automations → Repository Folders. {repo_dir}, the default working directory, is
         the clone whose git remote is the repository (owner/repo, any host or SSH alias), whatever its folder is
