@@ -454,7 +454,7 @@ struct GuidePicture: View {
             .frame(width: Theme.panelWidth)
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-            panel(Self.fix, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent") {}])  // one target: no chevron
+            panel(Self.fix, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])  // one target: no chevron
         }
     }
 }
