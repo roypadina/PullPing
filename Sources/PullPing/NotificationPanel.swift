@@ -713,7 +713,7 @@ struct NotificationContent: View {
             actions.append(PopupAction(title: action.title, symbol: index == 0 ? "play.fill" : "plus.circle", display: index == 0 ? .titleAndIcon : .icon,
                                        prominent: index == 0, padding: index == 0 ? 10 : 7, priority: 1,
                                        help: Self.runHelp(action.title), run: answer(action.run)))
-            // Open Without Showing, for the main run only: the same run, its session left behind what you work in.
+            // Open Without Showing, for the main run only: the same run, its session opened without bringing its app forward.
             if index == 0, let quiet = action.quiet {
                 actions.append(PopupAction(title: "\(action.title) Without Showing", symbol: "eye.slash", display: .icon, padding: 7, priority: 1,
                                            help: "Open Without Showing: \(action.title.lowercased()), without bringing its app forward",

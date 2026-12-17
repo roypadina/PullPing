@@ -26,7 +26,7 @@ public struct HandlerMenuSection: Equatable, Sendable {
 public enum HandlerMenuModel {
     /// `linked`: the pull request's linked session id; `earlier`: a found session's "1a2b…, 2 hr. ago" (no link only).
     /// The default target comes first, as in `targets`; then "Open Without Showing": the default target's choices again, opening
-    /// the session behind what you work in (none when the default is a custom command).
+    /// the session without bringing its app forward (none when the default is a custom command).
     public static func sections(targets: [LaunchTarget], linked: String?, earlier: String?) -> [HandlerMenuSection] {
         let several = targets.count > 1
         let find = HandlerMenuSection(title: nil, items: [HandlerMenuItem(title: "Find Earlier Session…", choice: .findEarlier)])

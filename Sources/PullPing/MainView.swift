@@ -638,7 +638,7 @@ struct RunAutomationMenu: View {
                 Button(blocked.map { "\(automation.name) (\($0))" } ?? automation.name) { store.run(automation, prID: pr.id, event: nil) }
                     .disabled(blocked != nil)
             }
-            // The same rules again, opening their session behind what you work in (not background rules or custom commands).
+            // The same rules again, opening their session without bringing its app forward (not background rules or custom commands).
             let quiet = store.keepable(automations)
             if !quiet.isEmpty {
                 Section(OpenFocus.keep.title) {

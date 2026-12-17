@@ -30,7 +30,7 @@ extension Launcher {
     }
 }
 
-/// Whether a session PullPing opens comes to the front (Show) or opens behind what you work in (Keep: "Open Without
+/// Whether a session PullPing opens comes to the front (Show) or opens without bringing its app forward (Keep: "Open Without
 /// Showing"). Not to be mixed up with background runs (`BackgroundAction`), which open no session at all.
 public enum OpenFocus: String, Codable, Sendable, CaseIterable {
     case show, keep
