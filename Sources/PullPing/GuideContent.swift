@@ -95,11 +95,11 @@ enum GuideApp {
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents),
         GuidePage(news: "open-without-showing", introduced: "NEXT",
                   title: "Open without showing",
-                  text: "Automatic runs open their session behind the app you work in. The eye button on a pop-up and Open Without Showing in the menus do the same for a click. Settings › Automations › Automatic runs can show it instead.",
+                  text: "Automatic runs open their session without bringing its app forward. The eye button on a pop-up and Open Without Showing in the menus do the same for a click. Settings › Automations › Automatic runs can show it instead.",
                   picture: "A notification with Handle with Agent and, next to it, the eye button that opens the session without showing it.", art: .openWithoutShowing),
         GuidePage(news: "fixes", introduced: "0.13.2", updated: "NEXT", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "A run that starts on its own no longer brings its new Ghostex session to the front while you work in another session.",
+                  text: "A run that starts on its own no longer brings its new Ghostex session to the front while you work in another session. When Ghostex does not answer, the run says so instead of asking you to open a folder.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
     ]
 }
