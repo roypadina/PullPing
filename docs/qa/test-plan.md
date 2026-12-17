@@ -198,7 +198,7 @@ What PullPing sends to Ghostex for Show and Keep (`AgentLauncher`, through the f
 - Discriminates: the fake answers differ per command, so a Keep that asked `focus` (or a Show that read the list) returns the other value.
 - Evidence: `AgentLauncher.swift:115-119`, called by `RunCLI.swift:12-13`; line 9.
 
-#### G-05 | P2 | it | DEFERRED | A Ghostex that does not answer is reported as not answering, not as having no project
+#### G-05 | P2 | it | XFAIL-C | A Ghostex that does not answer is reported as not answering, not as having no project
 - Given: fake `projects --json` exits 1 (or times out).
 - When: `AgentLauncher` runs a Ghostex new-session plan.
 - Then: the error does not contain "open a folder in Ghostex" and says Ghostex did not answer (inside `knownBug("G-05", "forensics C3")`).
@@ -211,7 +211,7 @@ What PullPing sends to Ghostex for Show and Keep (`AgentLauncher`, through the f
 ### S — App runs
 Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons (`Store`, captured plans).
 
-#### S-01 | P0 | it | DEFERRED | An automatic run opens as its rule and the setting say, not as a click would
+#### S-01 | P0 | it | GUARD | An automatic run opens as its rule and the setting say, not as a click would
 - Given: memory Store (H2–H3, fixtures of section 3: Run Automations on, a fresh store per case); an auto rule on a Ghostex target, `workingDirectory` = a sandbox folder, no `focus`; a tracked pull request.
 - When: `store.run(rule, prID:, event: nil, auto: true)` with `autoFocus = .keep`; again with `autoFocus = .show`; again with `autoFocus = .show` and rule `focus = .keep`.
 - Then: captured plan `focus` = `.keep`, `.show`, `.keep`; the run record detail = launcher title + the note the fake launcher returned.
@@ -220,7 +220,7 @@ Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons
 - Was: every automatic Ghostex run focused its new session (base `AgentLauncher.swift:90`).
 - Status when built: GUARD.
 
-#### S-02 | P0 | it | DEFERRED | A plain click opens and shows even when the file says Keep everywhere
+#### S-02 | P0 | it | GUARD | A plain click opens and shows even when the file says Keep everywhere
 - Given: `autoFocus = .keep`, rule `focus = .keep`, the pull request's link `focus = .keep` (rule resumes the linked session, agent codex).
 - When: `store.run(rule, prID:, event: nil)` (a click, default focus), then `store.run(…, focus: .keep)` (the eye button).
 - Then: captured plans: first `focus == .show`, second `focus == .keep`.
@@ -228,7 +228,7 @@ Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons
 - Evidence: `Store.swift:1249,1274` (`focus: auto ? nil : focus`); Intent "Clicks default to Show"; line 10.
 - Status when built: GUARD.
 
-#### S-03 | P0 | it | DEFERRED | An automatic run never reuses a running session; a Keep click looks for it
+#### S-03 | P0 | it | GUARD | An automatic run never reuses a running session; a Keep click looks for it
 - Given: a hook pinned to codex session `thread-1`, Ghostex target with `reuseRunning = true`, `autoFocus = .keep`.
 - When: `store.run(hook, prID:, event: nil, auto: true)`, then `store.run(hook, prID:, event: nil, focus: .keep)`.
 - Then: automatic → captured plan `focusRunning == nil`; Keep click → `focusRunning == ["sessions","--json"]`, `reuseSessionID == "thread-1"`.
@@ -236,7 +236,7 @@ Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons
 - Evidence: `Store.swift:1321`; Intent decision "auto runs never reuse a running Ghostex session"; line 10.
 - Status when built: GUARD.
 
-#### S-04 | P0 | it | DEFERRED | A pop-up offer gets a Keep twin unless it is Go to Session, a background run or a custom command
+#### S-04 | P0 | it | GUARD | A pop-up offer gets a Keep twin unless it is Go to Session, a background run or a custom command
 - Given: one pull request with five ask-mode offers: rule on a Ghostex target, rule on a Terminal target, a background rule, a rule on a custom-command target, and the Ghostex rule again as a live match (its session runs).
 - When: the offer actions are built (H4 builder, no panel shown).
 - Then: `quiet != nil` for the Ghostex and Terminal offers; `quiet == nil` for background, custom and live (title "Go to Session").
@@ -245,7 +245,7 @@ Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons
 - Evidence: `Store.swift:641-648`; lines 1 and 11.
 - Status when built: GUARD.
 
-#### S-05 | P0 | it | DEFERRED | Handle with Agent buttons get Keep twins only when the default target can open without showing
+#### S-05 | P0 | it | GUARD | Handle with Agent buttons get Keep twins only when the default target can open without showing
 - Given: handler on, a linked pull request (no earlier-session search runs), targets `[ghostex, custom]`.
 - When: the handler actions are built (H4), then targets reordered to `[custom, ghostex]` and built again.
 - Then: first build → Resume Session and New Session both `quiet != nil`; calling Resume Session's `quiet` → captured plan `focus == .keep`, `focusRunning == ["sessions","--json"]`. Second build → every `quiet == nil`.
@@ -256,7 +256,7 @@ Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons
 ### U — Buttons, menus and Settings
 The eye button, the menus' Open Without Showing items, and the Settings pickers.
 
-#### U-01 | P0 | unit | DEFERRED | The eye button follows only the first run button and runs its Keep twin
+#### U-01 | P0 | unit | GUARD | The eye button follows only the first run button and runs its Keep twin
 - Given: `PanelModel`s with actions `[A(quiet), B(quiet), chevron]`, `[A(no quiet), B(quiet)]`, `[A(quiet)]`; each closure records which ran.
 - When: `NotificationContent(model:…).content.actions` is read; the `eye.slash` action's `run` is called.
 - Then: first model → exactly one `eye.slash` action, right after A, titled "A Without Showing"; second → none; third → one.
@@ -265,7 +265,7 @@ The eye button, the menus' Open Without Showing items, and the Settings pickers.
 - Evidence: `NotificationPanel.swift:703-721`; line 12. Calling `run` is safe: `Analytics.ran` records only for a panel on screen (`Analytics.swift:22-24`) and `showsRun` is false without one.
 - Status when built: GUARD.
 
-#### U-02 | P0 | it | DEFERRED | Every Open Without Showing menu item opens without showing; the same item above it shows
+#### U-02 | P0 | it | GUARD | Every Open Without Showing menu item opens without showing; the same item above it shows
 - Given: handler on, a linked pull request (codex link), targets `[ghostex, terminal]`.
 - When: for each item of `store.handlerSections(pr)`, `store.perform(item.choice, prID:, event: nil, focus: item.focus)` (the menus' dispatch, `MainView.swift:669,692`), waiting for each run's record.
 - Then: the items of the "Open Without Showing" section → captured plans `focus == .keep` on target ghostex; every other item → `.show`.
@@ -273,7 +273,7 @@ The eye button, the menus' Open Without Showing items, and the Settings pickers.
 - Evidence: `HandlerMenu.swift:29-55`; `Store.swift:1199-1207`; line 13 (the model is covered, its dispatch is not).
 - Status when built: GUARD.
 
-#### U-03 | P0 | unit | DEFERRED | Run Automation's Open Without Showing section lists only rules that open a session in a supported app
+#### U-03 | P0 | unit | GUARD | Run Automation's Open Without Showing section lists only rules that open a session in a supported app
 - Given: four rules applicable to one pull request: on a Ghostex target, on a Terminal target, a background rule, on a custom-command target.
 - When: the menu's Keep list is read (H4: the filter moved out of the view, used by it).
 - Then: exactly the Ghostex and Terminal rules, in that order.

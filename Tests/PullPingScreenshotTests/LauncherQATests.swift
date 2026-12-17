@@ -184,4 +184,23 @@ final class LauncherQATests: QACase {
         XCTAssertFalse(showFound)
         XCTAssertEqual(keep.unexpected + show.unexpected, [], "HARNESS: unanswered call")
     }
+
+    func test_G05_ghostexThatDoesNotAnswerIsNotReportedAsNoProject() throws {
+        evidence("given-fake-answers.txt", "case A: projects --json -> exit 1, no output\ncase B: projects --json -> {\"projects\":[]}")
+        let silent = fake(["projects": (1, ""), "create-session": (0, Self.created)])
+        let a = AgentLauncher.run(try ghostexPlan(focus: .keep, runID: "RUN-A"), runsDir: runsDir, runner: silent.run)
+        evidence("when-projects-exit1.txt", "calls=\(silent.log) error=\(a.error ?? "nil")")
+        knownBug("G-05", "forensics C3") {
+            XCTAssertFalse(a.error?.contains("open a folder in Ghostex") ?? false, "an unanswered Ghostex is reported as having no project: \(a.error ?? "nil")")
+            XCTAssertTrue(a.error?.lowercased().contains("answer") ?? false, "the error says Ghostex did not answer: \(a.error ?? "nil")")
+        }
+
+        let empty = fake(["projects": (0, #"{"projects":[]}"#), "create-session": (0, Self.created)])
+        let b = AgentLauncher.run(try ghostexPlan(focus: .keep, runID: "RUN-B"), runsDir: runsDir, runner: empty.run)
+        evidence("then-projects-empty.txt", "calls=\(empty.log) error=\(b.error ?? "nil")")
+        XCTAssertEqual(b.error, "Ghostex listed no project; open a folder in Ghostex once, then try again")
+        XCTAssertEqual(silent.log, ["ghostex projects --json"])
+        XCTAssertEqual(empty.log, ["ghostex projects --json"])
+        XCTAssertEqual(silent.unexpected + empty.unexpected, [], "HARNESS: unanswered call")
+    }
 }

@@ -639,7 +639,7 @@ struct RunAutomationMenu: View {
                     .disabled(blocked != nil)
             }
             // The same rules again, opening their session behind what you work in (not background rules or custom commands).
-            let quiet = automations.filter { $0.backgroundAction == nil && OpenFocus.supported(store.automationFile.target(for: $0).target.launcher) }
+            let quiet = store.keepable(automations)
             if !quiet.isEmpty {
                 Section(OpenFocus.keep.title) {
                     ForEach(quiet) { automation in
