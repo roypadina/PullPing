@@ -527,7 +527,7 @@ An automation lets an event on GitHub start a process on your Mac, so PullPing k
 - **No loops.** Your own comments and reviews never trigger anything, nor do pushes whose head commit GitHub links to
   your account (your own merge, close, reopen or draft change can, so "when I merge it" works). A commit made under
   another git identity, or cherry-picked, looks like someone else's push, so once an automation has started an agent on
-  a pull request, new commits there only offer it again. An automation never runs twice for the same event, never
+  a pull request, new commits there only offer it again. An automation never starts twice for the same event (a failed start does not count), never
   automatically again on the same pull request within 10 minutes or after 3 failed starts there, at most its number of
   successful runs per pull request, and at most 3 automatic starts per check (setting `autoRunsPerPoll`); the rest
   queue and start on the next checks.
