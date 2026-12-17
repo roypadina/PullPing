@@ -99,7 +99,7 @@ enum GuideApp {
                   picture: "A notification with Handle with Agent and, next to it, the eye button that opens the session without showing it.", art: .openWithoutShowing),
         GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.14.0", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "A run that starts on its own no longer brings its new Ghostex session to the front while you work in another session. When Ghostex does not answer, the run says so instead of asking you to open a folder.",
+                  text: "Automatic runs no longer bring their new Ghostex session to the front. A run says so when Ghostex does not answer. A resume counts as failed, not done, when its prompt cannot reach the open session, so a waiting run still starts.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
     ]
 }
