@@ -91,7 +91,7 @@ enum GuideApp {
                   guide: "remind-me"),
         GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.13.3", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "Rules that resume a pull request's linked session run again when a Ghostex coordinator touched it: a coordinator can no longer link itself and take the link from the thread doing the work.",
+                  text: "A Ghostex coordinator can no longer link itself to a pull request and take the link from the thread doing the work, so rules that resume the linked session reach that thread.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
     ]
 }
