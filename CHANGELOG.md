@@ -9,11 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Open without showing**: a session PullPing opens can come to the front (Open & Show) or open behind the app you work in (Open Without Showing). Pop-ups get an eye button next to their main run button, and the Handle with Agent and Run Automation menus get an Open Without Showing section; the plain buttons still open and show. Settings › Automations › Automatic runs sets what runs that start on their own do, and a rule (Opens), an agent hook or a linked session can choose its own (a linked session's choice wins over its rule's). On the command line: `pullping automations focus show|keep`, `--focus show|keep|default` on `rule`, `hook` and `session set`, and `--focus show|keep` on `run`, `session resume` and `handler run --dry-run`; `rule show`, `session show` and dry runs print it. In Ghostex the new session stays off-screen; Terminal, iTerm2 and Ghostty open their window behind the app you are in; a custom command opens as its line says.
 - Rules: **My review › Changes requested or commented** (`--my-review not-approved`) runs a rule while your latest review of the pull request asked for changes or only commented, so one re-review rule covers the author pushing or re-requesting review after either.
 
 ### Changed
 
 - An automatic run that would resume a session already running in Ghostex still shows its offer, and now also waits: it starts once, on the first check after that session is closed in Ghostex (within a day; a sleeping session still counts as open), and shows in Recent Runs and `pullping runs`. It is dropped if the rule no longer matches, or if the rule ran on that pull request in the meantime (for example from the offer's button).
+
+### Fixed
+
+- Runs that start on their own no longer bring their new Ghostex session to the front while you work in another session or app: PullPing itself focused every session it created in Ghostex. Automatic runs now open without showing by default (Settings › Automations › Automatic runs brings back Open & Show).
 
 ## [0.13.3] - 2026-12-17
 

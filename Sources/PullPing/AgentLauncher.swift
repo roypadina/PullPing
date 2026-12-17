@@ -37,8 +37,9 @@ enum AgentLauncher {
             return ("Couldn't write the run files: \(error.localizedDescription)", "")
         }
         var environment = LaunchPlanner.launchEnvironment(ProcessInfo.processInfo.environment)
-        // A resume whose session already runs in Ghostex: focus it and send it the draft line, no second copy on one transcript.
-        if let focus = plan.focusRunning, ghostex(focus, environment: environment).map(GhostexSessions.focused) == true {
+        // A resume whose session already runs in Ghostex: send it the draft line (focused first on Open & Show), no second copy
+        // on one transcript.
+        if let check = plan.focusRunning, ghostex(check, environment: environment).map({ GhostexSessions.found($0, plan: plan) }) == true {
             return draft(plan, environment: environment)
         }
         do {
@@ -84,17 +85,20 @@ enum AgentLauncher {
             let tail = ((try? String(contentsOfFile: stderrPath, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).suffix(300)
             return ("The launcher exited with status \(process.terminationStatus)" + (tail.isEmpty ? "" : ": \(tail)"), "")
         }
-        // Ghostex starts the new session off-screen: bring it forward by the ref create-session printed. A miss is no failure.
+        // Ghostex starts the new session off-screen: Open & Show brings it forward by the ref create-session printed (a miss is
+        // no failure); Open Without Showing leaves it there.
         guard plan.needsGhostexProject else { return (nil, "") }
-        let ref = fm.contents(atPath: stdoutPath).flatMap(GhostexSessions.globalRef)
-        return (nil, ref.flatMap { ghostex(GhostexSessions.focus(globalRef: $0), environment: environment) } != nil ? "" : " (not focused)")
+        guard plan.focus == .show else { return (nil, GhostexSessions.notShownNote) }
+        let focus = fm.contents(atPath: stdoutPath).flatMap(GhostexSessions.globalRef).flatMap { GhostexSessions.focusCreated(globalRef: $0, plan: plan) }
+        return (nil, focus.flatMap { ghostex($0, environment: environment) } != nil ? "" : " (not focused)")
     }
 
     /// The running session was focused: writes the prompt (0600) and sends it the draft line (with Enter). Resume
     /// Without Prompt (no prompt path): nothing more.
     static func draft(_ plan: LaunchPlan, environment: [String: String] = LaunchPlanner.launchEnvironment(ProcessInfo.processInfo.environment))
         -> (error: String?, note: String) {
-        guard !plan.promptPath.isEmpty else { return (nil, GhostexSessions.focusedNote) }
+        let note = plan.focus == .show ? GhostexSessions.focusedNote : GhostexSessions.runningNote
+        guard !plan.promptPath.isEmpty else { return (nil, note) }
         do {
             try FileManager.default.createDirectory(at: runsDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             removeOldRuns()
@@ -103,13 +107,15 @@ enum AgentLauncher {
             return ("Couldn't write the run files: \(error.localizedDescription)", "")
         }
         let sent = plan.draftLine.flatMap { ghostex($0, environment: environment) } != nil
-        return (nil, GhostexSessions.focusedNote + (sent ? "" : " (prompt not sent)"))
+        return (nil, note + (sent ? "" : " (prompt not sent)"))
     }
 
-    /// `pullping session resume` on a session open in Ghostex: focus it (no draft yet); false = not running there or no Ghostex.
-    static func focusRunning(sessionID: String, agent: AgentKind) -> Bool {
-        ghostex(GhostexSessions.focusRunning(sessionID: sessionID, agent: agent),
-                environment: LaunchPlanner.launchEnvironment(ProcessInfo.processInfo.environment)).map(GhostexSessions.focused) == true
+    /// `pullping session resume` on a session open in Ghostex: focus it (Open & Show) or only look for it (Open Without
+    /// Showing), no draft yet; false = not running there or no Ghostex.
+    static func focusRunning(sessionID: String, agent: AgentKind, focus: OpenFocus) -> Bool {
+        let environment = LaunchPlanner.launchEnvironment(ProcessInfo.processInfo.environment)
+        guard focus == .show else { return ghostex(GhostexSessions.sessions, environment: environment).map { GhostexSessions.running($0, sessionID: sessionID) } == true }
+        return ghostex(GhostexSessions.focusRunning(sessionID: sessionID, agent: agent), environment: environment).map(GhostexSessions.focused) == true
     }
 
     /// Does an automatic run's session run in Ghostex now? Looks only (`ghostex sessions`), never focuses; false without Ghostex.

@@ -72,6 +72,17 @@ the same options instead.
 
 Check: `pullping targets list` shows them, the default first.
 
+Then ask: "When a rule starts an agent on its own, should its session come to the front, or open without showing so
+you stay where you are? (default: open without showing)". Buttons the user clicks always show, unless they click Open
+Without Showing; a custom command opens as its line says.
+
+```bash
+pullping automations focus keep      # open without showing (default)
+pullping automations focus show      # bring automatic runs to the front
+```
+
+Check: `pullping automations focus` prints the choice.
+
 ## Step 3: repositories
 
 Ask: "Where are your repositories cloned? (default: ~/Code)". PullPing finds a clone by its git remote, up to 3
