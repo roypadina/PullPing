@@ -1108,7 +1108,10 @@ public enum AutomationCLI {
         }
         var object: [String: Any] = ["ok": error == nil, "runID": runID, "automation": a.id.uuidString, "pr": "\(pr.repo)#\(pr.number)", "detail": detail]
         if request.handoff { object["session"] = a.sessionID ?? "" }
-        let started = request.note.contains(GhostexSessions.focusedNote)
+        let started = request.note.contains(GhostexSessions.runningNote)
+            ? "\(agentWord(a)) \((a.sessionID ?? "").prefix(8))… is open in \(a.launcher.title), not shown"
+                + (request.prompt ? "; sent it a line pointing at the prompt." : ".")
+            : request.note.contains(GhostexSessions.focusedNote)
             ? "Focused \(agentWord(a)) \((a.sessionID ?? "").prefix(8))… in \(a.launcher.title)"
                 + (request.prompt ? "; sent it a line pointing at the prompt." : ".")
             : request.handoff
