@@ -134,6 +134,13 @@ Which choice (Show or Keep) a run gets from the file, its links, its rule and th
 - Status when built: XFAIL-S.
 
 
+
+#### R-06 | P1 | unit | DEFERRED | A link file with an unknown focus value on one link decodes every link (fix guard)
+- Given: an automations.json whose sessions list has two links, one with `"focus":"sideways"`.
+- When: `AutomationFile` decodes it.
+- Then: both links decode; the unknown one has `focus == nil`; the other keeps its value.
+- Evidence: fix-plan F-3 (proposed R-NEW1); check A F-3 REAL.
+- Status when built: GUARD (lands with the F-3 fix).
 ### L — Launch plans and the Ghostex contract
 What a Keep plan asks for, and the Ghostex facts the fake runner imitates.
 
@@ -160,6 +167,13 @@ What a Keep plan asks for, and the Ghostex facts the fake runner imitates.
 - Evidence: forensics live shape check (45 rows: running 22, sleep 21, unknown 2); the fake runner's `sessions --json` uses these keys (G-02, G-03).
 - Why manual: real Ghostex state; the second step writes to a real session.
 
+
+#### L-04 | P1 | manual | CONTRACT | Open Without Showing in Terminal, iTerm2 or Ghostty does not take the keyboard from another app; when that app is in front, the claim says so
+- Given: owner's OK; Terminal (then iTerm2, then Ghostty) frontmost with the owner typing in window 1; a script that runs `sleep 30`.
+- When: run the Keep launch line (`open -g -a Terminal <script>`, `open -g -b com.googlecode.iterm2 <script>`, Ghostty AppleScript without `activate`); then repeat with another app (Edge) in front.
+- Then: record which window is key and where the next typed characters land. Expected: with another app in front, it stays in front; with the launcher app in front, its new window may become key — the Settings footer, README, CHANGELOG and guide must not promise "behind the app you are in" for that case.
+- Evidence: check A M-1 (P1, code read `LaunchPlanner.swift:222-235`); no field data.
+- Status: CONTRACT, manual, not run without the owner's OK.
 ### G — Ghostex launcher
 What PullPing sends to Ghostex for Show and Keep (`AgentLauncher`, through the fake runner).
 
@@ -208,6 +222,28 @@ What PullPing sends to Ghostex for Show and Keep (`AgentLauncher`, through the f
 - Today: both give "Ghostex listed no project; …".
 - Status when built: XFAIL-C.
 
+
+#### G-06 | P2 | it | DEFERRED | A Ghostex projects call that times out is reported as not answering
+- Given: FakeRunner answers `ghostex projects --json` with a timeout (nil status).
+- When: AgentLauncher runs a Ghostex plan.
+- Then: the error says Ghostex did not answer, not "listed no project".
+- Evidence: fix-plan F-2 (proposed G-NEW1).
+- Status when built: GUARD (lands with F-2).
+
+#### G-07 | P1 | unit | DEFERRED | A resume whose prompt line was not sent never claims it was sent
+- Given: a RunRequest whose note carries the not-sent note (Keep or Show reuse).
+- When: `finishRun`.
+- Then: the output says the prompt was not sent; it never says "sent it a line".
+- Evidence: fix-plan F-4 (proposed G-NEW2); check A F-4 REAL.
+- Status when built: GUARD (lands with F-4).
+
+#### G-08 | P1 | it | DEFERRED | A failed send to a running Ghostex session is a failed run
+- Given: FakeRunner lists the session in `sessions --json` (Keep) or answers `focus --if-running` focused (Show), and `send-message` exits non-zero.
+- When: AgentLauncher.launch on a resume plan with a prompt.
+- Then: `error` is non-nil ("couldn't send the prompt to the running session …"); no new session is created.
+- Discriminates: send-message exit 0 vs 1 — the wrong case returns `error == nil` with "(prompt not sent)".
+- Evidence: check A F-4 TEST TOO NARROW / M-2 (proposed G-NEW1); PD-2 UNSOUND unless a failed send counts as failure.
+- Status when built: GUARD (lands with F-4).
 ### S — App runs
 Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons (`Store`, captured plans).
 
@@ -253,6 +289,13 @@ Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons
 - Evidence: `Store.swift:1168-1172`; lines 1 and 11.
 - Status when built: GUARD.
 
+
+#### S-06 | P1 | it | DEFERRED | A run whose prompt could not reach its running session is recorded as failed and does not use up the run cap
+- Given: Store with the H2 launcher returning an error for a resume; a hook with maxRunsPerPR 1.
+- When: the run starts.
+- Then: the RunRecord has `ok == false`; the failure sink fires; a second run is not blocked by the cap.
+- Evidence: check A F-4 TEST TOO NARROW (proposed S-NEW1).
+- Status when built: GUARD (lands with F-4; guards the Store side of G-08).
 ### U — Buttons, menus and Settings
 The eye button, the menus' Open Without Showing items, and the Settings pickers.
 
@@ -332,6 +375,13 @@ What `pullping` prints for the new choice, and the docs that tell agents about i
 - Today: the guide names `pullping automations focus keep|show` but never `--focus` (`AgentSetup.swift:93-99`); only that assert is in `knownBug("C-04", "F-1")`.
 - Status when built: XFAIL-S.
 
+
+#### C-05 | P1 | unit | DEFERRED | The pullping skill doc names the focus choice and its commands
+- Given: `docs/claude-skill/pullping/SKILL.md`.
+- When: read.
+- Then: it names `--focus show|keep` (rule/hook/session set) and `pullping automations focus`.
+- Evidence: check A F-1 TEST TOO NARROW (proposed C-NEW1).
+- Status when built: GUARD (lands with F-1).
 ## 3. Harness
 Smallest first. Every seam keeps production behaviour unchanged: the production call sites pass today's values.
 
