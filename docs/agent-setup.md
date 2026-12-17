@@ -81,6 +81,10 @@ pullping automations focus keep      # open without showing (default)
 pullping automations focus show      # bring automatic runs to the front
 ```
 
+A rule, a hook or a linked session can choose its own with `--focus show|keep`, for example
+`pullping rule edit <id> --focus keep`, `pullping hook edit <id> --focus show` or
+`pullping session set --pr <url> --session <id> --focus keep`; `--focus default` drops the choice again.
+
 Check: `pullping automations focus` prints the choice.
 
 ## Step 3: repositories

@@ -105,9 +105,22 @@ final class ButtonsQATests: StoreQACase {
         let page = GuideApp.news.first { $0.id == "open-without-showing" }
         let changelog = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../CHANGELOG.md").standardized, encoding: .utf8)
         evidence("then-announcements.txt", "guide names --focus: \(guide.contains("--focus"))\nnews page: \(page?.title ?? "none")\nchangelog names it: \(changelog.contains("Open Without Showing"))")
-        knownBug("C-04", "F-1") { XCTAssertTrue(guide.contains("--focus"), "the guide names --focus") }
+        XCTAssertTrue(guide.contains("--focus"), "the guide names --focus")
         XCTAssertNotNil(page)
         XCTAssertTrue(page?.text.contains("Open Without Showing") ?? false)
         XCTAssertTrue(changelog.contains("Open Without Showing"))
+    }
+
+    // MARK: C-05
+
+    func test_C05_theSkillDocNamesTheFocusChoiceAndItsCommands() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../docs/claude-skill/pullping/SKILL.md").standardized
+        let skill = try String(contentsOf: url, encoding: .utf8)
+        evidence("then-skill-hits.txt", ["--focus show|keep", "pullping automations focus", "without showing", "wins when a run resumes that session"].map { "\($0): \(skill.contains($0))" }.joined(separator: "\n"))
+        XCTAssertTrue(skill.contains("--focus show|keep"), "the skill names --focus show|keep")
+        XCTAssertTrue(skill.contains("pullping automations focus"), "the skill names automations focus")
+        XCTAssertTrue(skill.contains("without showing"), "the skill says a resume opens without showing")
+        XCTAssertFalse(skill.contains("wins over its rule"), "a link's choice only wins when its session is resumed")
+        assertNoFailures()
     }
 }

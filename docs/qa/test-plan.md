@@ -367,19 +367,20 @@ What `pullping` prints for the new choice, and the docs that tell agents about i
 - Evidence: `AutomationCLI.swift:819-822,970,1045,1093,1216-1241,1383`; line 16.
 - Status when built: GUARD.
 
-#### C-04 | P0 | unit | XFAIL-S | The agent guide's focus commands work as written and the guide and changelog announce the choice
+#### C-04 | P0 | unit | GUARD | The agent guide's focus commands work as written and the guide and changelog announce the choice
 - Given: `AgentSetup.guide`; a temp automation store.
 - When: each `pullping automations focus …` line of the guide (`keep`, `show`, bare) runs through `AutomationCLI.run`.
 - Then: each exits 0; bare prints "Automatic runs: <choice> (…)"; the guide also names `--focus`; `GuideContent` has the news page `open-without-showing` whose text names "Open Without Showing"; `CHANGELOG.md` names "Open Without Showing" (anywhere: the section moves at release).
 - Evidence: `AgentSetup.swift:73-99`; `GuideContent.swift:96`; line 17. Lives in the PullPingScreenshotTests target (`GuideContent` is in the app module).
-- Today: the guide names `pullping automations focus keep|show` but never `--focus` (`AgentSetup.swift:93-99`); only that assert is in `knownBug("C-04", "F-1")`.
-- Status when built: XFAIL-S.
+- Was: the guide named `pullping automations focus keep|show` but never `--focus`; F-1 added a paragraph naming `--focus show|keep` with real `rule edit`, `hook edit`, `session set` examples.
+- Status when built: GUARD.
 
 
-#### C-05 | P1 | unit | DEFERRED | The pullping skill doc names the focus choice and its commands
+#### C-05 | P1 | unit | GUARD | The pullping skill doc names the focus choice and its commands
 - Given: `docs/claude-skill/pullping/SKILL.md`.
 - When: read.
-- Then: it names `--focus show|keep` (rule/hook/session set) and `pullping automations focus`.
+- Then: it names `--focus show|keep` (rule/hook/session set) and `pullping automations focus`, says a resume opens without showing, and does not claim a link's choice wins over its rule's (only when a run resumes that session).
+- Was: 0 focus hits in the file (F-1 added the "How it opens" bullet and the resume sentence).
 - Evidence: check A F-1 TEST TOO NARROW (proposed C-NEW1).
 - Status when built: GUARD (lands with F-1).
 ## 3. Harness
