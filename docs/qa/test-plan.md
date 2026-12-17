@@ -231,9 +231,9 @@ What PullPing sends to Ghostex for Show and Keep (`AgentLauncher`, through the f
 - Status when built: GUARD (lands with F-2).
 
 #### G-07 | P1 | unit | DEFERRED | A resume whose prompt line was not sent never claims it was sent
-- Given: a RunRequest whose note carries the not-sent note (Keep or Show reuse).
-- When: `finishRun`.
-- Then: the output says the prompt was not sent; it never says "sent it a line".
+- Given: a focused/found resume RunRequest whose launch returned the failed-send error (F-4: `draft` errors instead of a "(prompt not sent)" note).
+- When: `finishRun` with that error.
+- Then: exit 1, the error printed; the output never says "sent it a line".
 - Evidence: fix-plan F-4 (proposed G-NEW2); check A F-4 REAL.
 - Status when built: GUARD (lands with F-4).
 
