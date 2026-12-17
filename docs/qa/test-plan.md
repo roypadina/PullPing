@@ -212,23 +212,23 @@ What PullPing sends to Ghostex for Show and Keep (`AgentLauncher`, through the f
 - Discriminates: the fake answers differ per command, so a Keep that asked `focus` (or a Show that read the list) returns the other value.
 - Evidence: `AgentLauncher.swift:115-119`, called by `RunCLI.swift:12-13`; line 9.
 
-#### G-05 | P2 | it | XFAIL-C | A Ghostex that does not answer is reported as not answering, not as having no project
+#### G-05 | P2 | it | GUARD | A Ghostex that does not answer is reported as not answering, not as having no project
 - Given: fake `projects --json` exits 1 (or times out).
 - When: `AgentLauncher` runs a Ghostex new-session plan.
-- Then: the error does not contain "open a folder in Ghostex" and says Ghostex did not answer (inside `knownBug("G-05", "forensics C3")`).
+- Then: the error does not contain "open a folder in Ghostex" and says Ghostex did not answer.
 - And: fake `projects --json` → `{"projects":[]}` → the error is "Ghostex listed no project; open a folder in Ghostex once, then try again" (outside the wrapper).
 - Discriminates: exit 1 vs an empty list.
 - Evidence: forensics C3: 3 run records 2026-12-14 in one poll, while the owner had projects; `AgentLauncher.swift:63-68` returns one text for both.
-- Today: both give "Ghostex listed no project; …".
-- Status when built: XFAIL-C.
+- Was: both gave "Ghostex listed no project; …"; the guard in `AgentLauncher.run` is now split (F-2), so only an empty list gives that text.
+- Status when built: GUARD.
 
 
-#### G-06 | P2 | it | DEFERRED | A Ghostex projects call that times out is reported as not answering
+#### G-06 | P2 | it | GUARD | A Ghostex projects call that times out is reported as not answering
 - Given: FakeRunner answers `ghostex projects --json` with a timeout (nil status).
 - When: AgentLauncher runs a Ghostex plan.
 - Then: the error says Ghostex did not answer, not "listed no project".
 - Evidence: fix-plan F-2 (proposed G-NEW1).
-- Status when built: GUARD (lands with F-2).
+- Status when built: GUARD (landed with F-2).
 
 #### G-07 | P1 | unit | DEFERRED | A resume whose prompt line was not sent never claims it was sent
 - Given: a focused/found resume RunRequest whose launch returned the failed-send error (F-4: `draft` errors instead of a "(prompt not sent)" note).

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Runs that start on their own no longer bring their new Ghostex session to the front while you work in another session or app: PullPing itself focused every session it created in Ghostex. Automatic runs now open without showing by default (Settings › Automations › Automatic runs brings back Open & Show).
+- When Ghostex does not answer, a run that would open a new Ghostex session now says Ghostex did not answer, instead of asking you to open a folder in Ghostex.
 
 ## [0.13.3] - 2026-12-17
 

@@ -190,10 +190,8 @@ final class LauncherQATests: QACase {
         let silent = fake(["projects": (1, ""), "create-session": (0, Self.created)])
         let a = AgentLauncher.run(try ghostexPlan(focus: .keep, runID: "RUN-A"), runsDir: runsDir, runner: silent.run)
         evidence("when-projects-exit1.txt", "calls=\(silent.log) error=\(a.error ?? "nil")")
-        knownBug("G-05", "forensics C3") {
-            XCTAssertFalse(a.error?.contains("open a folder in Ghostex") ?? false, "an unanswered Ghostex is reported as having no project: \(a.error ?? "nil")")
-            XCTAssertTrue(a.error?.lowercased().contains("answer") ?? false, "the error says Ghostex did not answer: \(a.error ?? "nil")")
-        }
+        XCTAssertFalse(a.error?.contains("open a folder in Ghostex") ?? false, "an unanswered Ghostex is reported as having no project: \(a.error ?? "nil")")
+        XCTAssertTrue(a.error?.lowercased().contains("answer") ?? false, "the error says Ghostex did not answer: \(a.error ?? "nil")")
 
         let empty = fake(["projects": (0, #"{"projects":[]}"#), "create-session": (0, Self.created)])
         let b = AgentLauncher.run(try ghostexPlan(focus: .keep, runID: "RUN-B"), runsDir: runsDir, runner: empty.run)
@@ -202,5 +200,16 @@ final class LauncherQATests: QACase {
         XCTAssertEqual(silent.log, ["ghostex projects --json"])
         XCTAssertEqual(empty.log, ["ghostex projects --json"])
         XCTAssertEqual(silent.unexpected + empty.unexpected, [], "HARNESS: unanswered call")
+    }
+
+    func test_G06_aProjectsCallThatTimesOutIsReportedAsNotAnswering() throws {
+        evidence("given-fake-answers.txt", "projects --json -> timeout (status nil)")
+        let slow = fake(["projects": (nil, ""), "create-session": (0, Self.created)])
+        let r = AgentLauncher.run(try ghostexPlan(focus: .keep, runID: "RUN-T"), runsDir: runsDir, runner: slow.run)
+        evidence("then-result.txt", "calls=\(slow.log) error=\(r.error ?? "nil")")
+        XCTAssertTrue(r.error?.contains("did not answer") ?? false, "error: \(r.error ?? "nil")")
+        XCTAssertFalse(r.error?.contains("open a folder in Ghostex") ?? false, "error: \(r.error ?? "nil")")
+        XCTAssertEqual(slow.log, ["ghostex projects --json"], "no create-session")
+        XCTAssertEqual(slow.unexpected, [], "HARNESS: unanswered call")
     }
 }

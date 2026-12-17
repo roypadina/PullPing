@@ -55,8 +55,10 @@ enum AgentLauncher {
             return ("Couldn't write the run files: \(error.localizedDescription)", "")
         }
         if plan.needsGhostexProject {
-            guard let projects = ghostex(["projects", "--json"], environment: environment, runner: runner),
-                  let project = GhostexProjects.pick(projects, cwd: plan.cwd) else {
+            guard let projects = ghostex(["projects", "--json"], environment: environment, runner: runner) else {
+                return ("Ghostex did not answer when asked for its projects; make sure it is running, then try again", "")
+            }
+            guard let project = GhostexProjects.pick(projects, cwd: plan.cwd) else {
                 return ("Ghostex listed no project; open a folder in Ghostex once, then try again", "")
             }
             environment["PULLPING_GHOSTEX_PROJECT"] = project
