@@ -39,7 +39,7 @@ Words used below:
 | `automations.json` → `AutomationFile.autoFocus` (default keep, lenient decode) | Settings picker, `automations focus` | `AutomationFile.focus(for:)`, `session resume` default | — | yes: `AutomationStore(url: nil)` (memory) or a sandbox file; app path via `PULLPING_AUTOMATIONS` |
 | `automations[].focus` (rule/hook, nil = default) | rule editor "Opens", hook row picker, `rule/hook add|edit --focus` | `focus(for:)` | `--focus default` | same |
 | `sessions[].focus` (link, nil = rule's) | linked-session row picker, `session set --focus` | `focus(for:)` (only when `link.sessionID == a.sessionID`), `session resume` | `--focus default`; `setLink` with another session id | same |
-| `runs[].detail` (= launcher title + note: `" (not shown)"`, `" (sent to running session, not shown)"`, `" (focused running session)"`, `" (not focused)"`, `" (prompt not sent)"`) | `Store.launch` record, `AutomationCLI.finishRun` | Recent Runs, forensics | prune | same |
+| `runs[].detail` (= launcher title + note: `" (not shown)"`, `" (sent to running session, not shown)"`, `" (focused running session)"`, `" (not focused)"`) | `Store.launch` record, `AutomationCLI.finishRun` | Recent Runs, forensics | prune | same |
 | `runs/` prompt + script files | `AgentLauncher.run/draft` | the launched agent | `removeOldRuns()` (> 7 days) | NOT today: `AgentLauncher.runsDir` derives from `AutomationStore.defaultURL` (real Application Support unless `PULLPING_AUTOMATIONS` is set), and `removeOldRuns()` deletes there → H1 |
 | Ghostex sessions / windows | Ghostex | `AgentLauncher` via `/bin/zsh -lc ghostex …` | — | NOT today: a login shell can resolve the real `ghostex`; a launch line spawns Terminal/iTerm2/Ghostty → H1 |
 | Installed apps | system | `Launcher.isInstalled` (NSWorkspace) in `Store.launch` | — | NOT today → H2 |
@@ -57,7 +57,7 @@ Words used below:
 
 **Ghostex launch outcomes** (`AgentLauncher.swift:41-95`)
 - New session: `projects --json` → `create-session`; Show → `focus <globalRef>` (miss: note `" (not focused)"`); Keep → no focus, note `" (not shown)"`.
-- Resume with reuse on: Show asks `focus … --if-running --json`; Keep asks `sessions --json` (status-blind). Found → `send-message` only (note focused / running, `" (prompt not sent)"` when the send fails, still `error: nil`). Not found → create-session.
+- Resume with reuse on: Show asks `focus … --if-running --json`; Keep asks `sessions --json` (status-blind). Found → `send-message` only (note focused / running, a failed send is an error (F-4)). Not found → create-session.
 - Automatic run: never reuses (`plan.focusRunning = nil`, `Store.swift:1321`).
 
 **Invariants**
@@ -412,7 +412,7 @@ Each batch is one implementer run and one local commit; `qa.sh` is green after e
 |---|---|---|---|
 | B1 | G-01, G-02, G-04 | `Sources/PullPing/AgentLauncher.swift` (seam); `Tests/PullPingScreenshotTests/LauncherQATests.swift` (new, `@testable import PullPing`), fake runner helper; `QACase.swift` copied into `Tests/PullPingScreenshotTests/` and `Tests/PullPingCoreTests/` | H0, H1 |
 | B2 | S-01, S-02, S-03, S-04, S-05, U-01, U-02, U-03, G-05, C-04 | `Sources/PullPing/Store.swift`, `Sources/PullPing/MainView.swift` (seams); `Tests/PullPingScreenshotTests/StoreFocusQATests.swift`, `ButtonsQATests.swift` (new); G-05 into `LauncherQATests.swift` | H2, H3, H4 |
-| B3 | R-01, R-02, R-03, R-04, R-05, L-01, G-03, C-01, C-02, C-03, U-04 | `Tests/PullPingCoreTests/FocusQATests.swift` (new; reuses `AutomationCLITests`/`LaunchPlannerTests` helpers where they are reachable, else its own temp store); U-04: extend `test_renderOpenFocusReview` with the ask/background rule editors, render into the evidence folder | none new (U-04 uses `RENDER_REVIEW`) |
+| B3 | R-01, R-02, R-03, R-04, R-05, L-01, G-03, C-01, C-02, C-03, U-04 | `Tests/PullPingCoreTests/FocusQATests.swift` (C-02 moved to `Tests/PullPingScreenshotTests/LauncherQATests.swift` with F-4) (new; reuses `AutomationCLITests`/`LaunchPlannerTests` helpers where they are reachable, else its own temp store); U-04: extend `test_renderOpenFocusReview` with the ask/background rule editors, render into the evidence folder | none new (U-04 uses `RENDER_REVIEW`) |
 | Outside batches | L-02, L-03, U-05 (`manual`) | steps in the bodies | run by a person on the owner's Mac, with the owner's OK |
 
 Counts: 27 scenarios; P0 21, P1 5, P2 1. Status (as built): GUARD 18 (U-04 `agent`, U-05 `manual` among them), DECISION 3 (PD-1..3), XFAIL-S 3, XFAIL-C 1, CONTRACT 2 (`manual`). Layers: unit 13, it 10, agent 1, manual 3.
@@ -422,5 +422,4 @@ Counts: 27 scenarios; P0 21, P1 5, P2 1. Status (as built): GUARD 18 (U-04 `agen
 - **S3 (pre-existing): a failed or slow reuse check is read as "not running"** (`AgentLauncher.swift:43`), so a resume can start a second copy on an open transcript. Keep makes the check `sessions --json`. No field hit: automatic runs skip reuse.
 - **S4: Keep on a not-running Ghostty, Terminal, iTerm2 or Ghostex may still bring the app forward** (Ghostty keep only drops `activate`, `LaunchPlanner.swift:233-235`). Field: Ghostty 2 runs, Terminal/iTerm2 0. Launch strings are covered by `testOpenWithoutShowingLaunchLines`.
 - **Queued and waiting runs start as automatic** (`Store.swift:465,537` → `run(…, auto: true)` → `launch(focus: nil)`). Checked by code reading; driving them needs `Store.handle`, which shows panels.
-- **A Keep resume whose `send-message` fails is still recorded as ok** (`AgentLauncher.swift:98-110`, `error: nil`). Only the CLI wording is planned (C-02); whether the run should count as failed belongs with PD-2.
 - **Ghostex `focus --if-running` on a sleeping session** (the Show side of PD-2): unknown; L-03 records the Keep side only.
