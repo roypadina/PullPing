@@ -40,6 +40,10 @@ final class LauncherQATests: QACase {
     static let projects = #"[{"projectId":"P1","path":"/w"}]"#
     static let created = #"{"ok":true,"session":{"globalRef":"S1:P1:G7"}}"#
 
+    /// The automation and pull request of the last `ghostexPlan`, for a `RunRequest`.
+    private(set) var lastRule: Automation?
+    private(set) var lastPR: TrackedPR?
+
     func ghostexPlan(session: String? = nil, focus: OpenFocus, runID: String) throws -> LaunchPlan {
         try FileManager.default.createDirectory(at: home.appendingPathComponent("Code/widgets"), withIntermediateDirectories: true)
         var pr = TrackedPR(id: "PR_1", accountID: UUID(), firstTrackedAt: Date())
@@ -53,6 +57,8 @@ final class LauncherQATests: QACase {
         a.agent = .claude
         a.sessionID = session
         a.launcher = .ghostex
+        lastRule = a
+        lastPR = pr
         return try LaunchPlanner.plan(a, pr: pr, event: nil, account: "dana", runID: runID, runsDir: runsDir, home: home.path, focus: focus)
     }
 
@@ -211,5 +217,68 @@ final class LauncherQATests: QACase {
         XCTAssertFalse(r.error?.contains("open a folder in Ghostex") ?? false, "error: \(r.error ?? "nil")")
         XCTAssertEqual(slow.log, ["ghostex projects --json"], "no create-session")
         XCTAssertEqual(slow.unexpected, [], "HARNESS: unanswered call")
+    }
+
+    static let notSent = "Couldn't send the prompt to the running session in Ghostex (prompt not sent)"
+
+    /// `RunCLI`'s focused path: the reuse check, `draft`, then `finishRun` with the launcher's error and note (RunCLI.swift:35-37).
+    func resume(focus: OpenFocus, runID: String, sendExit: Int32, json: Bool = false) throws -> (output: String, error: String, status: Int32, records: [RunRecord], calls: [String]) {
+        let answers: [String: (Int32?, String)] = ["sessions": (0, sessionsJSON(["X"])), "focus": (0, #"{"focused":true}"#), "send-message": (sendExit, "")]
+        let f = fake(answers)
+        let plan = try ghostexPlan(session: "X", focus: focus, runID: runID)
+        XCTAssertTrue(AgentLauncher.focusRunning(sessionID: "X", agent: .claude, focus: focus, runner: f.run), "HARNESS: the session is not found running")
+        let launched = AgentLauncher.draft(plan, environment: LaunchPlanner.launchEnvironment([:]), runsDir: runsDir, runner: f.run)
+        var request = RunRequest(automation: lastRule!, pr: lastPR!, eventID: "manual:\(runID)", dryRun: false, json: json)
+        request.handoff = true
+        request.focused = true
+        request.prompt = true
+        request.focus = focus
+        request.note += launched.note
+        let store = AutomationStore(url: sandbox.appendingPathComponent("automations.json"))
+        let out = AutomationCLI.finishRun(request, runID: runID, error: launched.error, store: store, now: Date())
+        XCTAssertEqual(f.unexpected, [], "HARNESS: unanswered call")
+        return (out.output, out.error, out.status, store.load().runs, f.log)
+    }
+
+    func test_C02_aResumeWhoseLineDidNotReachTheSessionFailsAndDoesNotClaimItWasSent() throws {
+        evidence("given-fake-answers.txt", "Keep: sessions --json lists X; send-message -> exit 1")
+        let r = try resume(focus: .keep, runID: "RUN-C2", sendExit: 1)
+        evidence("then-result.txt", "status=\(r.status) output=\"\(r.output)\" error=\"\(r.error)\" calls=\(r.calls)")
+        XCTAssertEqual(r.status, 1)
+        XCTAssertFalse((r.output + r.error).contains("sent it a line"), r.output)
+        XCTAssertTrue(r.error.contains("prompt not sent"), r.error)
+        XCTAssertEqual(r.records.map(\.ok), [false])
+    }
+
+    func test_G07_aShownResumeWhoseLineWasNotSentReportsFailureInJSONToo() throws {
+        evidence("given-fake-answers.txt", "Show: focus --if-running -> focused; send-message -> exit 1; --json")
+        let r = try resume(focus: .show, runID: "RUN-G7", sendExit: 1, json: true)
+        evidence("then-result.txt", "status=\(r.status) output=\(r.output) error=\"\(r.error)\"")
+        let object = (try? JSONSerialization.jsonObject(with: Data(r.output.utf8))) as? [String: Any]
+        XCTAssertEqual(r.status, 1)
+        XCTAssertEqual(object?["ok"] as? Bool, false, r.output)
+        XCTAssertEqual(object?["detail"] as? String, Self.notSent)
+        XCTAssertFalse(r.output.contains("sent it a line"), r.output)
+        XCTAssertEqual(r.records.map(\.ok), [false])
+    }
+
+    func test_G08_aFailedSendToARunningSessionIsAFailedRunWithNoNewSession() throws {
+        let send1: [String: (Int32?, String)] = ["sessions": (0, sessionsJSON(["X"])), "focus": (0, #"{"focused":true}"#), "send-message": (1, ""),
+                                                 "projects": (0, Self.projects), "create-session": (0, Self.created)]
+        evidence("given-fake-answers.txt", "sessions lists X / focus --if-running focused; send-message -> exit 1 (and a timeout in the third case)")
+        var lines: [String] = []
+        for (label, focus, runID, send) in [("keep", OpenFocus.keep, "RUN-K", send1), ("show", .show, "RUN-S", send1),
+                                            ("keep, timeout", .keep, "RUN-T", send1.merging(["send-message": (nil, "")]) { $1 })] {
+            let f = fake(send)
+            let r = AgentLauncher.run(try ghostexPlan(session: "X", focus: focus, runID: runID), runsDir: runsDir, runner: f.run)
+            lines.append("\(label): calls=\(f.log) error=\(r.error ?? "nil") note=\"\(r.note)\"")
+            XCTAssertEqual(r.error, Self.notSent, label)
+            XCTAssertEqual(r.note, "", label)
+            XCTAssertTrue(f.log.last?.hasPrefix("ghostex send-message X") == true, "\(label): \(f.log)")
+            XCTAssertFalse(f.log.contains("create-session"), label)
+            XCTAssertEqual(f.unexpected, [], "HARNESS: unanswered call")
+        }
+        evidence("then-results.txt", lines.joined(separator: "\n"))
+        assertContained(fake([:]), runFiles: ["RUN-K.prompt.md", "RUN-S.prompt.md", "RUN-T.prompt.md"])
     }
 }

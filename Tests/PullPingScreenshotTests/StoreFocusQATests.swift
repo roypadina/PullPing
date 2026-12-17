@@ -195,4 +195,32 @@ final class StoreFocusQATests: StoreQACase {
         XCTAssertEqual(second.filter { $0.quiet != nil }.count, 0, "no Keep twin when the default target is a custom command")
         assertNoFailures()
     }
+
+    func test_S06_aRunWhoseLineCouldNotReachItsRunningSessionIsRecordedAsFailedAndDoesNotUseUpTheRunCap() async throws {
+        let listed = #"{"ok":true,"sessions":[{"title":"qa","globalRef":"S1:P1:G2","status":"running","agentName":"codex","agentSessionId":"thread-1"}]}"#
+        let runner = FakeRunner()
+        runner.answers = ["sessions": (0, listed), "send-message": (1, "")]
+        let runs = sandbox.appendingPathComponent("runs")
+        var r = rule("Resume rule", linked: true)
+        r.maxRunsPerPR = 1
+        let store = makeStore(autoFocus: .keep)
+        store.mutateAutomationFile { $0.setLink(self.link(store)); $0.automations = [r] }
+        // The real launcher on the fake runner (H2 seam), its prompt file in the sandbox instead of the app's runs folder.
+        store.launcher = { plan in
+            var p = plan
+            p.promptPath = runs.appendingPathComponent("\(UUID().uuidString).prompt.md").path
+            return AgentLauncher.run(p, runsDir: runs, runner: runner.run)
+        }
+        _ = await capture(store) { store.run(r, prID: Self.prID, event: nil, focus: .keep) }
+        try await Task.sleep(for: .milliseconds(1_200))  // a manual event id has 1 s resolution
+        _ = await capture(store) { store.run(r, prID: Self.prID, event: nil, focus: .keep) }
+        let records = store.automationStore.load().runs
+        evidence("given-fake.txt", "Keep click on linked codex session thread-1 (listed by sessions --json); send-message -> exit 1; rule maxRunsPerPR 1")
+        evidence("then-records.txt", records.map { "ok=\($0.ok) \($0.detail)" }.joined(separator: "\n") + "\ncalls=\(runner.log)\nfailures=\(failures)")
+        XCTAssertEqual(records.map(\.ok), [false, false], "both runs recorded as failed; the second one was not blocked by the cap")
+        XCTAssertEqual(runner.log.filter { $0.hasPrefix("ghostex send-message") }.count, 2)
+        XCTAssertEqual(failures.filter { $0.contains("Couldn't start") }.count, 2, "the failure sink fired for each: \(failures)")
+        XCTAssertFalse(failures.contains { $0.contains("Already ran") }, "\(failures)")
+        XCTAssertEqual(runner.unexpected, [], "HARNESS: unanswered call")
+    }
 }

@@ -258,21 +258,6 @@ final class FocusQATests: QACase {
         XCTAssertTrue(details[2].hasSuffix(GhostexSessions.notShownNote), details[2])
     }
 
-    func test_C02_aResumeWhoseLineDidNotReachTheSessionDoesNotClaimItWasSent() throws {
-        let store = makeStore()
-        let base = try handoff(store)
-        let a = finish(store, base, note: GhostexSessions.runningNote + " (prompt not sent)", runID: "R1")
-        let b = finish(store, base, note: GhostexSessions.focusedNote + " (prompt not sent)", runID: "R2")
-        evidence("given-notes.txt", "runningNote + (prompt not sent)\nfocusedNote + (prompt not sent)")
-        evidence("then-outputs.txt", [a, b].map(\.output).joined(separator: "\n"))
-        knownBug("C-02", "forensics S2; AutomationCLI.swift:1112-1117") {
-            for r in [a, b] {
-                XCTAssertFalse(r.output.contains("sent it a line"), r.output)
-                XCTAssertTrue(r.output.contains("not sent"), r.output)
-            }
-        }
-    }
-
     func test_C03_focusDefaultIsRefusedWhereNothingFallsBackAndADryRunStandsForAClick() throws {
         let store = makeStore()
         var a = rule(); a.mode = .ask

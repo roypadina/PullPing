@@ -96,8 +96,10 @@ enum AgentLauncher {
         } catch {
             return ("Couldn't write the run files: \(error.localizedDescription)", "")
         }
-        let sent = plan.draftLine.flatMap { ghostex($0, environment: environment, runner: runner) } != nil
-        return (nil, note + (sent ? "" : " (prompt not sent)"))
+        guard plan.draftLine.flatMap({ ghostex($0, environment: environment, runner: runner) }) != nil else {
+            return ("Couldn't send the prompt to the running session in Ghostex (prompt not sent)", "")
+        }
+        return (nil, note)
     }
 
     /// `pullping session resume` on a session open in Ghostex: focus it (Open & Show) or only look for it (Open Without

@@ -230,20 +230,20 @@ What PullPing sends to Ghostex for Show and Keep (`AgentLauncher`, through the f
 - Evidence: fix-plan F-2 (proposed G-NEW1).
 - Status when built: GUARD (landed with F-2).
 
-#### G-07 | P1 | unit | DEFERRED | A resume whose prompt line was not sent never claims it was sent
-- Given: a focused/found resume RunRequest whose launch returned the failed-send error (F-4: `draft` errors instead of a "(prompt not sent)" note).
-- When: `finishRun` with that error.
-- Then: exit 1, the error printed; the output never says "sent it a line".
+#### G-07 | P1 | it | GUARD | A resume whose prompt line was not sent never claims it was sent
+- Given: a Show resume (the fake's `focus --if-running` answers focused); `send-message` exits 1; `--json`.
+- When: the `RunCLI` focused path composed through the real `AgentLauncher.draft` and `finishRun`.
+- Then: exit 1; the JSON has `ok == false` and `detail` = the launcher's error; nothing says "sent it a line"; the run record is `ok == false`.
 - Evidence: fix-plan F-4 (proposed G-NEW2); check A F-4 REAL.
-- Status when built: GUARD (lands with F-4).
+- Status when built: GUARD (landed with F-4).
 
-#### G-08 | P1 | it | DEFERRED | A failed send to a running Ghostex session is a failed run
+#### G-08 | P1 | it | GUARD | A failed send to a running Ghostex session is a failed run
 - Given: FakeRunner lists the session in `sessions --json` (Keep) or answers `focus --if-running` focused (Show), and `send-message` exits non-zero.
-- When: AgentLauncher.launch on a resume plan with a prompt.
-- Then: `error` is non-nil ("couldn't send the prompt to the running session …"); no new session is created.
-- Discriminates: send-message exit 0 vs 1 — the wrong case returns `error == nil` with "(prompt not sent)".
+- When: `AgentLauncher.run(_:runsDir:runner:)` (the launcher's body, fake runner) on a resume plan with a prompt; also a `send-message` that times out.
+- Then: `error` is "Couldn't send the prompt to the running session in Ghostex (prompt not sent)", note empty; the last call is `send-message`; no `create-session`; only the prompt file is written.
+- Discriminates: send-message exit 0 vs 1 — the old code returned `error == nil` with a "(prompt not sent)" note.
 - Evidence: check A F-4 TEST TOO NARROW / M-2 (proposed G-NEW1); PD-2 UNSOUND unless a failed send counts as failure.
-- Status when built: GUARD (lands with F-4).
+- Status when built: GUARD (landed with F-4).
 ### S — App runs
 Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons (`Store`, captured plans).
 
@@ -290,12 +290,12 @@ Automatic vs clicked runs in the app, and the Keep twins of the pop-up's buttons
 - Status when built: GUARD.
 
 
-#### S-06 | P1 | it | DEFERRED | A run whose prompt could not reach its running session is recorded as failed and does not use up the run cap
-- Given: Store with the H2 launcher returning an error for a resume; a hook with maxRunsPerPR 1.
-- When: the run starts.
-- Then: the RunRecord has `ok == false`; the failure sink fires; a second run is not blocked by the cap.
+#### S-06 | P1 | it | GUARD | A run whose prompt could not reach its running session is recorded as failed and does not use up the run cap
+- Given: Store whose launcher (H2 seam) is the real `AgentLauncher.run` on a fake runner that lists the linked session and fails `send-message`; a rule with maxRunsPerPR 1; a Keep click.
+- When: the run starts, then a second Keep click more than 1 s later (a new event id).
+- Then: both RunRecords have `ok == false`; the failure sink fired for each; the second run was not blocked by the cap (two `send-message` calls).
 - Evidence: check A F-4 TEST TOO NARROW (proposed S-NEW1).
-- Status when built: GUARD (lands with F-4; guards the Store side of G-08).
+- Status when built: GUARD (landed with F-4; guards the Store side of G-08).
 ### U — Buttons, menus and Settings
 The eye button, the menus' Open Without Showing items, and the Settings pickers.
 
@@ -350,14 +350,14 @@ What `pullping` prints for the new choice, and the docs that tell agents about i
 - Evidence: `AutomationCLI.swift:1112-1121`; forensics G3 (`is open in` has no test); line 16.
 - Status when built: GUARD.
 
-#### C-02 | P1 | unit | XFAIL-S | A resume whose line did not reach the session does not claim it was sent
-- Given: the C-01 request, prompt on.
-- When: `finishRun` with note `runningNote + " (prompt not sent)"`, then `focusedNote + " (prompt not sent)"`.
-- Then: neither output contains "sent it a line"; both say the prompt line was not sent (inside `knownBug("C-02", "forensics S2")`).
-- Discriminates: with and without `" (prompt not sent)"` (the without case is C-01).
+#### C-02 | P1 | it | GUARD | A resume whose line did not reach the session fails and does not claim it was sent
+- Given: a Keep resume whose session the fake lists in `sessions --json`; `send-message` exits 1.
+- When: the `RunCLI` focused path composed in `LauncherQATests`: `focusRunning`, `AgentLauncher.draft`, then `finishRun(error: launched.error)`.
+- Then: status 1; neither stdout nor stderr says "sent it a line"; stderr says the prompt was not sent; the run record is `ok == false`.
+- Discriminates: `send-message` exit 1 through the real `draft` (old code: exit 0 and "sent it a line"). The `Show` twin with `--json` is G-07; the success wording stays C-01.
 - Evidence: `AgentLauncher.swift:109` appends `" (prompt not sent)"` with `error: nil`; `AutomationCLI.swift:1112-1117` picks the text by note and adds "sent it a line" whenever there is a prompt; forensics S2.
-- Today: "… not shown; sent it a line pointing at the prompt."
-- Status when built: XFAIL-S.
+- Was: "… not shown; sent it a line pointing at the prompt." with exit 0; `draft` now returns an error for a failed send (F-4).
+- Status when built: GUARD.
 
 #### C-03 | P0 | unit | GUARD | --focus default is refused where nothing falls back, and a dry run stands for a click
 - Given: a rule, the handler on, a link with `focus = .keep`, `autoFocus = .keep`.
