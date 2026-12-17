@@ -910,14 +910,16 @@ public enum AutomationCLI {
 
     /// `key  value` lines in field order (then `extra`), then the prompt indented.
     private static func show(_ a: Automation, extra: [(String, String)] = []) -> String {
-        let rows = [
+        let focus: String = a.focus.map(focusWord) ?? "default"
+        let fields: [(String, String)] = [
             ("id", a.id.uuidString.lowercased()), ("name", a.name), ("enabled", a.enabled ? "on" : "off"), ("kinds", a.kinds.isEmpty && a.id == Automation.handlerID ? "all" : kindNames(a).joined(separator: ",")),
             ("scope", a.scope.rawValue), ("repos", a.repos.joined(separator: ",")), ("actors", a.actors.joined(separator: ",")),
             ("my review", a.myReview?.rawValue ?? "any"), ("mode", a.mode.rawValue), ("agent", a.agent.rawValue), ("command", a.agentCommand), ("target", a.target ?? "default"),
             ("launcher", a.launcher.rawValue), ("custom command", a.customCommand), ("cwd", a.workingDirectory), ("runs per PR", "\(a.maxRunsPerPR)"),
             ("pr", a.pr.map { "\($0.repo)#\($0.number)" } ?? ""), ("session", a.sessionID ?? ""), ("expires", a.expiresAt?.ISO8601Format() ?? ""),
-            ("focus", a.focus.map(focusWord) ?? "default"), ("source", a.source), ("by", a.by), ("created", a.createdAt.ISO8601Format()),
-        ] + (a.background.map { [("background", $0.rawValue)] } ?? []) + extra
+            ("focus", focus), ("source", a.source), ("by", a.by), ("created", a.createdAt.ISO8601Format()),
+        ]
+        let rows = fields + (a.background.map { [("background", $0.rawValue)] } ?? []) + extra
         return (table(rows) + ["prompt:"] + a.prompt.split(separator: "\n", omittingEmptySubsequences: false).map { "  " + $0 }).joined(separator: "\n")
     }
 
