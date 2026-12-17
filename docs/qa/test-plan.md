@@ -89,7 +89,7 @@ Not covered by any test today: everything in `AgentLauncher` (line 9), `Store.ru
 ### R — Focus resolution
 Which choice (Show or Keep) a run gets from the file, its links, its rule and the CLI defaults.
 
-#### R-01 | P0 | unit | DEFERRED | An upgraded file with no focus anywhere opens automatic runs without showing
+#### R-01 | P0 | unit | DECISION | An upgraded file with no focus anywhere opens automatic runs without showing
 - Given: an `automations.json` shaped like a pre-change install: 5 rules `mode=auto`, `launcher=ghostex`, `target=ghostex`, no `focus` (2 with a `sessionID`), handler `mode=ask`, one target `ghostex` with `reuseRunning`, 3 links without `focus`, no `autoFocus` key.
 - When: it is decoded and `focus(for:)` is asked for each rule as resolved on its pull request.
 - Then: `autoFocus == .keep`, every rule and link `focus == nil`, every rule resolves to `.keep`; encode → decode keeps all of it.
@@ -98,7 +98,7 @@ Which choice (Show or Keep) a run gets from the file, its links, its rule and th
 - Evidence: forensics §1 installed config (5/5 rules auto + Ghostex, focus absent); `Automation.swift:470,490`; behaviour lines 2–4.
 - PD: PD-1. Status when built: DECISION (default equals the branch: plain asserts).
 
-#### R-02 | P0 | unit | DEFERRED | A rule that resumes the linked session runs with the link's choice
+#### R-02 | P0 | unit | GUARD | A rule that resumes the linked session runs with the link's choice
 - Given: a rule with `sessionID = Automation.linkedSession` and `focus = .keep`; `autoFocus = .keep`; the pull request's link (agent codex, so no transcript lookup) has `focus = .show`.
 - When: `AutomationCLI.prepareRun([id, "--pr", …])`.
 - Then: `request.focus == .show` (the link, looked up with the resolved session id).
@@ -107,7 +107,7 @@ Which choice (Show or Keep) a run gets from the file, its links, its rule and th
 - Evidence: `Automation.swift:602-605` matches only `link.sessionID == a.sessionID`; callers pass the resolved automation (`AutomationCLI.swift:992`, `Store.swift:1320`); line 6.
 - Status when built: GUARD.
 
-#### R-03 | P0 | unit | DEFERRED | Relinking keeps the session's choice only for the same session, whatever the repository's case
+#### R-03 | P0 | unit | GUARD | Relinking keeps the session's choice only for the same session, whatever the repository's case
 - Given: `session set --pr octo-org/widgets#12 --session <A> --focus keep`.
 - When: `session set --pr Octo-Org/Widgets#12 --session <A>` (no `--focus`), then `session set --pr octo-org/widgets#12 --session <B>` (no `--focus`).
 - Then: after the first relink the link's `focus == .keep`; after the second the link is `<B>` with `focus == nil`; one link remains.
@@ -115,7 +115,7 @@ Which choice (Show or Keep) a run gets from the file, its links, its rule and th
 - Evidence: `Automation.swift:593-597`; `AutomationCLI.swift:1360-1365`; line 5 (CLI path for another session has no test).
 - Status when built: GUARD.
 
-#### R-04 | P0 | unit | DEFERRED | An agent's session resume without a choice opens as PD-3 says
+#### R-04 | P0 | unit | DECISION | An agent's session resume without a choice opens as PD-3 says
 - Given: handler on, a link without `focus` (transcript older than 2 min), `autoFocus = .keep`.
 - When: `prepareHandlerRun(["--pr", …])` with no `--focus`.
 - Then: `request.focus == .keep` (PD-3 default B, the branch: `link.focus ?? autoFocus`).
@@ -124,7 +124,7 @@ Which choice (Show or Keep) a run gets from the file, its links, its rule and th
 - Evidence: `AutomationCLI.swift:1045`; forensics C2: zero field records of a successful agent-started resume (no ` · by <session>` detail), so no data that Keep cures a resume problem; S5.
 - PD: PD-3. Status when built: DECISION (asserts the branch's default B; no knownBug).
 
-#### R-05 | P1 | unit | DEFERRED | A link with an unknown focus value keeps every link readable
+#### R-05 | P1 | unit | XFAIL-S | A link with an unknown focus value keeps every link readable
 - Given: a file with 3 links, one of them `"focus":"sideways"` (a value from a newer build), plus 2 rules.
 - When: it is decoded.
 - Then: 3 links, the odd one with `focus == nil`; the rules intact.
@@ -137,7 +137,7 @@ Which choice (Show or Keep) a run gets from the file, its links, its rule and th
 ### L — Launch plans and the Ghostex contract
 What a Keep plan asks for, and the Ghostex facts the fake runner imitates.
 
-#### L-01 | P0 | unit | DEFERRED | Open Without Showing looks for a running session only where reuse is on, and drafts only with a prompt
+#### L-01 | P0 | unit | GUARD | Open Without Showing looks for a running session only where reuse is on, and drafts only with a prompt
 - Given: a Ghostex target with `reuseRunning = false`, and one with `reuseRunning = true`; a rule resuming session `sid-1`.
 - When: `LaunchPlanner.plan(…, target:, prompt:, focus: .keep)` for (reuse off, prompt on), (reuse on, prompt off), (reuse on, prompt on, agent codex).
 - Then: reuse off → `focusRunning == nil`, `reuseSessionID == nil`, `draftLine == nil`; reuse on, prompt off → `focusRunning == ["sessions","--json"]`, `draftLine == nil`; codex → `focusRunning == ["sessions","--json"]`, `reuseSessionID == "sid-1"`.
@@ -182,7 +182,7 @@ What PullPing sends to Ghostex for Show and Keep (`AgentLauncher`, through the f
 - Discriminates: listed vs not listed, and Keep vs Show on the same Ghostex state.
 - Evidence: `AgentLauncher.swift:41-45,98-110`; `GhostexSessions.found` (`LaunchPlanner.swift:84-87`); lines 8–9.
 
-#### G-03 | P0 | unit | DEFERRED | A sleeping Ghostex session counts as PD-2 says for a Keep resume
+#### G-03 | P0 | unit | DECISION | A sleeping Ghostex session counts as PD-2 says for a Keep resume
 - Given: `sessions --json` with one row for `X` (all 9 keys), `status = "sleep"`; a Keep plan with `reuseSessionID = X`.
 - When: `GhostexSessions.found(json, plan:)` and `GhostexSessions.running(json, sessionID: X)`.
 - Then: both true (PD-2 default A: listed = running, the session gets the `send-message`).
@@ -281,7 +281,7 @@ The eye button, the menus' Open Without Showing items, and the Settings pickers.
 - Evidence: `MainView.swift:641-650`; lines 1 and 14.
 - Status when built: GUARD.
 
-#### U-04 | P0 | agent | DEFERRED | Settings offers the focus choice wherever an automatic run can open a session
+#### U-04 | P0 | agent | GUARD | Settings offers the focus choice wherever an automatic run can open a session
 - Given: memory Store: `autoFocus = .keep`; an auto rule, an ask rule and a background auto rule; a hook; a linked session with `focus = .keep`.
 - When: the existing off-screen render (`RENDER_REVIEW=<sandbox dir>`, `test_renderOpenFocusReview`, extended with the ask-rule and background-rule editors) writes PNGs into the evidence folder.
 - Then: (the agent judges the PNGs) Automations tab shows "Automatic runs" set to Open Without Showing; the auto rule's editor shows "Opens" with "Default (Open Without Showing)"; the ask and background editors show no "Opens"; the hook row and the linked-session row each show a focus menu (linked one on Open Without Showing).
@@ -299,7 +299,7 @@ The eye button, the menus' Open Without Showing items, and the Settings pickers.
 ### C — CLI output and docs
 What `pullping` prints for the new choice, and the docs that tell agents about it.
 
-#### C-01 | P0 | unit | DEFERRED | A Keep resume says the session is open in Ghostex and not shown
+#### C-01 | P0 | unit | GUARD | A Keep resume says the session is open in Ghostex and not shown
 - Given: a `session resume` request on Ghostex for session `1a2b3c4d-…` (handoff).
 - When: `finishRun` with note `+ GhostexSessions.runningNote` (prompt on), then prompt off, then with `+ GhostexSessions.notShownNote`.
 - Then: "claude 1a2b3c4d… is open in Ghostex, not shown; sent it a line pointing at the prompt." / "… is open in Ghostex, not shown." / "Resumed claude 1a2b3c4d… on octo-org/widgets #12 in Ghostex (…)."; the run record detail ends with the note.
@@ -307,7 +307,7 @@ What `pullping` prints for the new choice, and the docs that tell agents about i
 - Evidence: `AutomationCLI.swift:1112-1121`; forensics G3 (`is open in` has no test); line 16.
 - Status when built: GUARD.
 
-#### C-02 | P1 | unit | DEFERRED | A resume whose line did not reach the session does not claim it was sent
+#### C-02 | P1 | unit | XFAIL-S | A resume whose line did not reach the session does not claim it was sent
 - Given: the C-01 request, prompt on.
 - When: `finishRun` with note `runningNote + " (prompt not sent)"`, then `focusedNote + " (prompt not sent)"`.
 - Then: neither output contains "sent it a line"; both say the prompt line was not sent (inside `knownBug("C-02", "forensics S2")`).
@@ -316,7 +316,7 @@ What `pullping` prints for the new choice, and the docs that tell agents about i
 - Today: "… not shown; sent it a line pointing at the prompt."
 - Status when built: XFAIL-S.
 
-#### C-03 | P0 | unit | DEFERRED | --focus default is refused where nothing falls back, and a dry run stands for a click
+#### C-03 | P0 | unit | GUARD | --focus default is refused where nothing falls back, and a dry run stands for a click
 - Given: a rule, the handler on, a link with `focus = .keep`, `autoFocus = .keep`.
 - When: `run <id> --pr … --focus default`, `session resume --pr … --focus default`, `handler run --pr … --dry-run --focus default`, `automations focus sideways`; then `handler run --pr … --dry-run`; `automations status`, `automations status --json`; `session list`.
 - Then: the four refusals exit 2 with "--focus must be show or keep" (without "(or default)"); the dry run prints `focus        show (Open & Show)`; status has no " · automatic runs" suffix; JSON `autoFocus == "keep"`; `session list` shows `focus keep` on that link and nothing on a link without a choice.
@@ -324,12 +324,13 @@ What `pullping` prints for the new choice, and the docs that tell agents about i
 - Evidence: `AutomationCLI.swift:819-822,970,1045,1093,1216-1241,1383`; line 16.
 - Status when built: GUARD.
 
-#### C-04 | P0 | unit | DEFERRED | The agent guide's focus commands work as written and the guide and changelog announce the choice
+#### C-04 | P0 | unit | XFAIL-S | The agent guide's focus commands work as written and the guide and changelog announce the choice
 - Given: `AgentSetup.guide`; a temp automation store.
 - When: each `pullping automations focus …` line of the guide (`keep`, `show`, bare) runs through `AutomationCLI.run`.
 - Then: each exits 0; bare prints "Automatic runs: <choice> (…)"; the guide also names `--focus`; `GuideContent` has the news page `open-without-showing` whose text names "Open Without Showing"; `CHANGELOG.md` names "Open Without Showing" (anywhere: the section moves at release).
 - Evidence: `AgentSetup.swift:73-99`; `GuideContent.swift:96`; line 17. Lives in the PullPingScreenshotTests target (`GuideContent` is in the app module).
-- Status when built: GUARD.
+- Today: the guide names `pullping automations focus keep|show` but never `--focus` (`AgentSetup.swift:93-99`); only that assert is in `knownBug("C-04", "F-1")`.
+- Status when built: XFAIL-S.
 
 ## 3. Harness
 Smallest first. Every seam keeps production behaviour unchanged: the production call sites pass today's values.
@@ -363,7 +364,7 @@ Each batch is one implementer run and one local commit; `qa.sh` is green after e
 | B3 | R-01, R-02, R-03, R-04, R-05, L-01, G-03, C-01, C-02, C-03, U-04 | `Tests/PullPingCoreTests/FocusQATests.swift` (new; reuses `AutomationCLITests`/`LaunchPlannerTests` helpers where they are reachable, else its own temp store); U-04: extend `test_renderOpenFocusReview` with the ask/background rule editors, render into the evidence folder | none new (U-04 uses `RENDER_REVIEW`) |
 | Outside batches | L-02, L-03, U-05 (`manual`) | steps in the bodies | run by a person on the owner's Mac, with the owner's OK |
 
-Counts: 27 scenarios; P0 21, P1 5, P2 1. Status (as built): GUARD 19 (U-04 `agent`, U-05 `manual` among them), DECISION 3 (PD-1..3), XFAIL-S 2, XFAIL-C 1, CONTRACT 2 (`manual`). Layers: unit 13, it 10, agent 1, manual 3.
+Counts: 27 scenarios; P0 21, P1 5, P2 1. Status (as built): GUARD 18 (U-04 `agent`, U-05 `manual` among them), DECISION 3 (PD-1..3), XFAIL-S 3, XFAIL-C 1, CONTRACT 2 (`manual`). Layers: unit 13, it 10, agent 1, manual 3.
 
 ## Not covered
 - **C2 (pre-existing): `create-session` refused when PullPing launches from inside an agent session** ("Only your own devices can supply a raw launch plan…"; 4 run records 12-12..12-15). Cause suspected only: `LaunchPlanner.launchEnvironment` (`LaunchPlanner.swift:150-153`) keeps `GHOSTEX_*` / `ZMX_*`; removing them is an open owner decision. It matters more now because `session resume` may default to Keep (PD-3), but it needs a real Ghostex to reproduce. Next round: a PD on the allowlist plus a `unit` check of `launchEnvironment`.

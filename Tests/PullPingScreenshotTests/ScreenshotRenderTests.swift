@@ -66,11 +66,20 @@ final class ScreenshotRenderTests: XCTestCase {
         hook.pr = PRRef(repo: "octo-org/widgets", number: 12)
         hook.mode = .auto
         hook.source = "cli"
+        // QA U-04: an auto rule with no choice (Default), an ask rule and a background rule (the last two offer no "Opens").
+        var plain = Automation(name: "Auto, default choice", kinds: [.reviewRequested], workingDirectory: "{worktree_dir}")
+        plain.mode = .auto
+        var ask = Automation(name: "Ask rule", kinds: [.comment], workingDirectory: "{worktree_dir}")
+        ask.mode = .ask
+        var background = Automation(name: "Background auto rule", kinds: [.reviewRequested], workingDirectory: "{worktree_dir}")
+        background.mode = .auto
+        background.background = .review
         let latest = try XCTUnwrap(store.prs.first)
         store.mutateAutomationFile { file in
+            file.autoFocus = .keep
             file.handler.enabled = true
             file.targets = [LaunchTarget(id: "ghostex", name: "Ghostex", launcher: .ghostex), LaunchTarget(id: "terminal", name: "Terminal", launcher: .terminal)]
-            file.automations = [rule, hook]
+            file.automations = [rule, plain, ask, background, hook]
             var link = SessionLink(pr: PRRef(repo: latest.repo, number: latest.number), agent: .claude, sessionID: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a",
                                    cwd: "~/Code/widgets", setAt: Date(), source: "cli", by: "claude")
             link.focus = .keep
@@ -80,6 +89,9 @@ final class ScreenshotRenderTests: XCTestCase {
             try save("settings-automations-focus\(dark ? "-dark" : "")", AutomationsTab(store: store), NSSize(width: 650, height: 2400), dark: dark)
         }
         try save("rule-editor-focus", RuleEditorSheet(store: store, rule: rule), NSSize(width: 560, height: 1100))
+        try save("rule-editor-auto-default", RuleEditorSheet(store: store, rule: plain), NSSize(width: 560, height: 1100))
+        try save("rule-editor-ask", RuleEditorSheet(store: store, rule: ask), NSSize(width: 560, height: 1100))
+        try save("rule-editor-background", RuleEditorSheet(store: store, rule: background), NSSize(width: 560, height: 1100))
         let pr = { store.tracked.prs[$0]! }
         let chevron = PanelAction(id: Automation.handlerMenuActionID, title: "More agent options", run: {}, menu: { NSMenu() })
         let resume = PanelModel(pr: pr("PR_2"), events: Array(pr("PR_2").events.prefix(1)), alert: false, account: "@dana",

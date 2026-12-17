@@ -79,4 +79,35 @@ final class ButtonsQATests: StoreQACase {
         XCTAssertEqual(kept, ["Ghostex rule", "Terminal rule"])
         assertNoFailures()
     }
+
+    // MARK: C-04
+
+    func test_C04_guideFocusCommandsWorkAsWrittenAndGuideAndChangelogAnnounceTheChoice() throws {
+        let guide = AgentSetup.guide
+        let store = AutomationStore(url: sandbox.appendingPathComponent("automations.json"))
+        let env = ["PWD": sandbox.path, "HOME": sandbox.path]
+        func cli(_ args: [String]) -> (output: String, error: String, status: Int32) { AutomationCLI.run(args, store: store, env: env, now: Date()) }
+        var commands = guide.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("pullping automations focus") }
+            .map { String($0.split(separator: "#", maxSplits: 1).first ?? "").split(separator: " ").dropFirst().map(String.init) }
+        XCTAssertEqual(commands.map { $0.last ?? "" }, ["keep", "show"], "HARNESS: the guide's two focus commands")
+        XCTAssertTrue(guide.contains("`pullping automations focus` prints the choice"), "HARNESS: the guide's bare focus line")
+        commands.append(["automations", "focus"])
+        var lines: [String] = []
+        for args in commands {
+            let r = cli(args)
+            lines.append("pullping \(args.joined(separator: " ")) -> status \(r.status) \(r.output) \(r.error)")
+            XCTAssertEqual(r.status, 0, "\(args): \(r.error)")
+        }
+        let bare = cli(["automations", "focus"]).output
+        evidence("when-guide-commands.txt", lines.joined(separator: "\n"))
+        XCTAssertTrue(bare.hasPrefix("Automatic runs: "), bare)
+        let page = GuideApp.news.first { $0.id == "open-without-showing" }
+        let changelog = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../CHANGELOG.md").standardized, encoding: .utf8)
+        evidence("then-announcements.txt", "guide names --focus: \(guide.contains("--focus"))\nnews page: \(page?.title ?? "none")\nchangelog names it: \(changelog.contains("Open Without Showing"))")
+        knownBug("C-04", "F-1") { XCTAssertTrue(guide.contains("--focus"), "the guide names --focus") }
+        XCTAssertNotNil(page)
+        XCTAssertTrue(page?.text.contains("Open Without Showing") ?? false)
+        XCTAssertTrue(changelog.contains("Open Without Showing"))
+    }
 }
