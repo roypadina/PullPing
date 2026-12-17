@@ -15,6 +15,7 @@ public enum AutomationMatcher {
         public var automation: Automation
         public var pr: TrackedPR
         public var event: PREvent
+        public init(automation: Automation, pr: TrackedPR, event: PREvent) { (self.automation, self.pr, self.event) = (automation, pr, event) }
     }
 
     /// Own events (mine, or a new pull request's seeded history) never trigger, except `ownKinds` by me after tracking began.
@@ -109,6 +110,53 @@ public enum AutomationMatcher {
             }
         }
         return (auto, offers, queued)
+    }
+
+    /// How long an automatic run waits for its session to stop running in Ghostex (`WaitingRun`) before it is dropped.
+    public static let waitLimit: TimeInterval = 24 * 3600
+
+    /// Waiting runs (an automatic run that became an offer because its session ran in Ghostex): `start` the ones whose session no
+    /// longer runs (`running` false), once, re-checked like a new match; `keep` the ones still waiting or inside the cooldown; `dropped`
+    /// with why: too old, the rule may no longer run there, or it already ran on the pull request after the offer (the user
+    /// clicked it, or a later event ran it). One per automation and pull request. Paused or automations off: all wait.
+    public static func resume(waiting: [WaitingRun], running: (WaitingRun) -> Bool, prs: [String: TrackedPR], automations: [Automation],
+                              runs: [RunRecord], settingsEnabled: Bool, paused: Bool, accounts: [Account], now: Date, sessions: [SessionLink] = [])
+                              -> (start: [Match], keep: [WaitingRun], dropped: [(WaitingRun, String)]) {
+        guard settingsEnabled, !paused else { return ([], waiting, []) }
+        var start: [Match] = [], keep: [WaitingRun] = [], dropped: [(WaitingRun, String)] = []
+        for w in waiting {
+            guard now.timeIntervalSince(w.since) < waitLimit else { dropped.append((w, "its session still runs in Ghostex after a day")); continue }
+            guard let pr = prs[w.event.prID], let account = accounts.first(where: { $0.id == pr.accountID }), account.enabled,
+                  !pr.muted, !pr.hidden, (pr.snoozedUntil ?? .distantPast) <= now,
+                  let a = current(w.automationID, in: automations, now: now),
+                  matches(a, pr: pr, event: w.event, me: account.login, sessions: sessions),
+                  blocked(a, prID: pr.id, eventID: w.event.id, runs: runs, now: now, manual: true) == nil else {
+                dropped.append((w, "no longer matches or may not run (rule off, already ran, pull request muted or gone)")); continue
+            }
+            let mine = runs.filter { $0.automationID == a.id && $0.prID == pr.id }
+            if mine.contains(where: { $0.ok && $0.at >= w.since }) { dropped.append((w, "it ran on this pull request since")); continue }
+            if mine.filter({ !$0.ok }).count >= failureCap { dropped.append((w, "failed \(failureCap) times on this pull request")); continue }
+            if running(w) || mine.map(\.at).max().map({ now.timeIntervalSince($0) < cooldown }) == true { keep.append(w); continue }
+            start.append(Match(automation: a, pr: pr, event: w.event))
+        }
+        return (start, keep, dropped)
+    }
+}
+
+/// An automatic run that became an offer because its session ran in Ghostex (`Store.handle`), saved in
+/// `AutomationFile.waitingRuns`: it starts once, on the first poll that finds that session stopped (`AutomationMatcher.resume`).
+public struct WaitingRun: Codable, Sendable, Equatable {
+    public var automationID: UUID
+    public var event: PREvent
+    public var sessionID: String
+    public var since: Date
+    public init(automationID: UUID, event: PREvent, sessionID: String, since: Date) {
+        (self.automationID, self.event, self.sessionID, self.since) = (automationID, event, sessionID, since)
+    }
+
+    /// Adds `run`, replacing an older one for the same automation and pull request (the newest event waits).
+    public static func adding(_ run: WaitingRun, to list: [WaitingRun]) -> [WaitingRun] {
+        list.filter { !($0.automationID == run.automationID && $0.event.prID == run.event.prID) } + [run]
     }
 }
 
