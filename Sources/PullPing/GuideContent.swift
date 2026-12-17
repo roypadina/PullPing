@@ -91,7 +91,7 @@ enum GuideApp {
                   guide: "remind-me"),
         GuidePage(news: "rules-wait", introduced: "NEXT",
                   title: "Rules wait for a busy session",
-                  text: "A rule that would resume a session already open in Ghostex waits and starts once that session stops, within a day. My review › Changes requested or commented runs a rule when the author updates a pull request you commented on.",
+                  text: "A rule that would resume a session open in Ghostex waits and starts once you close that session, within a day. My review › Changes requested or commented runs a rule when the author updates a pull request you commented on.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents),
         GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.13.3", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",

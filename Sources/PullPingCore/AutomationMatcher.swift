@@ -79,11 +79,12 @@ public enum AutomationMatcher {
     /// once per issue.
     public static func plan(events: [PREvent], prs: [String: TrackedPR], automations: [Automation], runs: [RunRecord],
                             settingsEnabled: Bool, paused: Bool, accounts: [Account], now: Date, sessions: [SessionLink] = [],
-                            background: Bool = false, queue: [QueuedRun] = [], budget: Int = autoBudget)
+                            background: Bool = false, queue: [QueuedRun] = [], budget: Int = autoBudget, started: [Match] = [])
                             -> (auto: [Match], offers: [Match], queued: [QueuedRun]) {
         guard settingsEnabled, !paused else { return ([], [], queue) }
         let budget = max(1, budget)
-        var auto: [Match] = [], offers: [Match] = [], queued: [QueuedRun] = [], claimed = Set<String>()
+        // `started`: waiting runs `resume` started this poll; their automation and pull request take no second run now.
+        var auto: [Match] = [], offers: [Match] = [], queued: [QueuedRun] = [], claimed = Set(started.map { "\($0.automation.id)|\($0.pr.id)" })
         // Queued runs first (in queue order), each for its own automation only, so an ask rule is never offered twice.
         let earlier = queue.map { q in (q.event, automations.filter { $0.id == q.automationID }) }
         let fresh = events.sorted(by: { $0.at > $1.at }).map { ($0, automations) }
@@ -115,11 +116,12 @@ public enum AutomationMatcher {
     /// How long an automatic run waits for its session to stop running in Ghostex (`WaitingRun`) before it is dropped.
     public static let waitLimit: TimeInterval = 24 * 3600
 
-    /// Waiting runs (an automatic run that became an offer because its session ran in Ghostex): `start` the ones whose session no
-    /// longer runs (`running` false), once, re-checked like a new match; `keep` the ones still waiting or inside the cooldown; `dropped`
+    /// Waiting runs (an automatic run that became an offer because its session ran in Ghostex): `start` the ones whose session is
+    /// no longer listed in Ghostex (closed; `running` false), once, re-checked like a new match; `keep` the ones still waiting or inside the cooldown; `dropped`
     /// with why: too old, the rule may no longer run there, or it already ran on the pull request after the offer (the user
     /// clicked it, or a later event ran it). One per automation and pull request. Paused or automations off: all wait.
-    public static func resume(waiting: [WaitingRun], running: (WaitingRun) -> Bool, prs: [String: TrackedPR], automations: [Automation],
+    /// `running` nil: Ghostex could not be asked (it was listed when the run started waiting), so it keeps waiting.
+    public static func resume(waiting: [WaitingRun], running: (WaitingRun) -> Bool?, prs: [String: TrackedPR], automations: [Automation],
                               runs: [RunRecord], settingsEnabled: Bool, paused: Bool, accounts: [Account], now: Date, sessions: [SessionLink] = [])
                               -> (start: [Match], keep: [WaitingRun], dropped: [(WaitingRun, String)]) {
         guard settingsEnabled, !paused else { return ([], waiting, []) }
@@ -136,7 +138,7 @@ public enum AutomationMatcher {
             let mine = runs.filter { $0.automationID == a.id && $0.prID == pr.id }
             if mine.contains(where: { $0.ok && $0.at >= w.since }) { dropped.append((w, "it ran on this pull request since")); continue }
             if mine.filter({ !$0.ok }).count >= failureCap { dropped.append((w, "failed \(failureCap) times on this pull request")); continue }
-            if running(w) || mine.map(\.at).max().map({ now.timeIntervalSince($0) < cooldown }) == true { keep.append(w); continue }
+            if running(w) != false || mine.map(\.at).max().map({ now.timeIntervalSince($0) < cooldown }) == true { keep.append(w); continue }
             start.append(Match(automation: a, pr: pr, event: w.event))
         }
         return (start, keep, dropped)

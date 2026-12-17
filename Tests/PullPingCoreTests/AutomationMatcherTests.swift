@@ -321,6 +321,24 @@ final class AutomationMatcherTests: XCTestCase {
         XCTAssertTrue(paused.start.isEmpty)
     }
 
+    func testWaitingRunKeepsWhenGhostexCannotBeAsked() {
+        let a = rule(mode: .auto)
+        let w = WaitingRun(automationID: a.id, event: event(), sessionID: "sess-1", since: t0.addingTimeInterval(120))
+        let result = AutomationMatcher.resume(waiting: [w], running: { _ in nil }, prs: ["PR_1": pr()], automations: [a], runs: [],
+                                              settingsEnabled: true, paused: false, accounts: [account], now: t0.addingTimeInterval(3600))
+        XCTAssertTrue(result.start.isEmpty)
+        XCTAssertEqual(result.keep, [w])
+    }
+
+    func testAStartedWaitingRunClaimsItsPullRequestInThisPollsPlan() {
+        let a = rule([.comment], mode: .auto)
+        let started = AutomationMatcher.Match(automation: a, pr: pr(), event: event("IC_1"))
+        let result = AutomationMatcher.plan(events: [event("IC_2", at: t0.addingTimeInterval(90))], prs: ["PR_1": pr()], automations: [a], runs: [],
+                                            settingsEnabled: true, paused: false, accounts: [account], now: t0.addingTimeInterval(120), started: [started])
+        XCTAssertTrue(result.auto.isEmpty && result.offers.isEmpty && result.queued.isEmpty)
+        XCTAssertEqual(plan([event("IC_2", at: t0.addingTimeInterval(90))], [pr()], [a]).auto.count, 1, "without it, IC_2 would start a second run")
+    }
+
     func testWaitingRunDropsWhenItRanAlreadyOrIsTooOld() {
         let a = rule(mode: .auto)
         let w = WaitingRun(automationID: a.id, event: event(), sessionID: "sess-1", since: t0.addingTimeInterval(120))
