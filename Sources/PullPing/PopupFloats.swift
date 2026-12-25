@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // Pop-up kit, part 3 of 3: what floats beside a pop-up. The panel is never key, so neither `.help` tooltips nor a SwiftUI `Menu`
-// work in it; the pop-up draws its own, in the Island look (black, white text, round, always dark), each in a child panel that
+// work in it; the pop-up draws its own, in the look's plain card, each in a child panel that
 // never takes the keyboard: a tooltip under a button (0.5 s), a detail card left of the pop-up (0.4 s on a card or a group
 // row) and a button's menu (Snooze ⌄). App-neutral: views report hover and frames through `popupFloats`; `PopupFloatPanels`
 // shows them.
@@ -123,33 +123,34 @@ struct PopupMenuButton<Label: View>: View {
     }
 }
 
-/// Who said it where, the quote (a bar in the level hue, the user's @login in the needs-you hue) and the other updates
-/// ("+2 more: …", or the card's "Also: …").
+/// Who said it where (`context`; a lone pop-up's sentence has said it, and then a quote that only repeats it goes too), the quote
+/// on a soft panel (the user's @login in the needs-you hue) and the other updates ("+2 more: …", or the card's "Also: …").
 struct PopupQuote: View {
     let content: PopupContent
     let lines: Int
+    var context = true
     var also = false
-    let tint: (Color) -> Color
     @Environment(\.popupTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            if let context = content.context {
-                Text(verbatim: context + ":").font(theme.metaFont).foregroundStyle(tint(theme.ink)).lineLimit(also ? 2 : 1).truncationMode(.middle)
+            if context, let context = content.context {
+                Text(verbatim: context + ":").font(theme.metaFont).foregroundStyle(theme.ink).lineLimit(also ? 2 : 1).truncationMode(.middle)
             }
-            if let detail = content.detail, !detail.isEmpty, lines > 0 {
-                Text(highlighted(detail)).font(theme.metaFont).foregroundStyle(tint(theme.secondaryInk)).lineLimit(lines)
+            if let detail = content.detail, !detail.isEmpty, lines > 0, context || detail != content.headline {
+                Text(highlighted(detail)).font(theme.metaFont).foregroundStyle(theme.ink).lineLimit(lines)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 8)
-                    .overlay(alignment: .leading) { Rectangle().fill(tint(theme.hue(content.level))).frame(width: 2).accessibilityHidden(true) }
+                    .padding(.horizontal, PopupBlockLayout.quotePadding.width).padding(.vertical, PopupBlockLayout.quotePadding.height)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: theme.innerRadius, style: .continuous).fill(theme.soft))
             }
             if let next = content.next {
-                (Text("Next: ").fontWeight(.semibold) + Text(verbatim: next)).font(theme.metaFont).foregroundStyle(tint(theme.ink))
+                (Text("Next: ").fontWeight(.semibold) + Text(verbatim: next)).font(theme.metaFont).foregroundStyle(theme.ink)
                     .lineLimit(also ? 2 : 1).padding(.top, 1)
             }
             if !content.others.isEmpty {
                 Text(verbatim: (also ? "Also: " : "+\(content.others.count) more: ") + content.others.joined(separator: " · "))
-                    .font(theme.smallFont).foregroundStyle(tint(theme.secondaryInk)).lineLimit(also ? 2 : 1).padding(.top, 2)
+                    .font(theme.smallFont).foregroundStyle(theme.secondaryInk).lineLimit(also ? 2 : 1).padding(.top, 2)
             }
         }
     }
@@ -160,7 +161,7 @@ struct PopupQuote: View {
         guard let mark = content.highlight, !mark.isEmpty else { return out }
         var from = out.startIndex
         while let range = out[from...].range(of: mark, options: .caseInsensitive) {
-            out[range].foregroundColor = tint(theme.needsYou)
+            out[range].foregroundColor = theme.hue(.needsYou)
             out[range].font = theme.stateFont
             from = range.upperBound
         }
@@ -168,31 +169,18 @@ struct PopupQuote: View {
     }
 }
 
-/// Resolves theme colours as dark: the floating parts are always dark.
-private struct DarkTint {
-    let environment: EnvironmentValues
-    func callAsFunction(_ color: Color) -> Color {
-        var dark = environment
-        dark.colorScheme = .dark
-        return Color(color.resolve(in: dark))
-    }
-}
-
 /// A tooltip: what a button does, in a small black bubble.
 struct PopupTipView: View {
     let text: String
     @Environment(\.popupTheme) private var theme
-    @Environment(\.self) private var environment
 
     var body: some View {
-        let tint = DarkTint(environment: environment)
         let width = min(260, ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width) + 2)
-        Text(verbatim: text).font(theme.metaFont).foregroundStyle(tint(theme.ink))
+        Text(verbatim: text).font(theme.metaFont).foregroundStyle(theme.ink)
             .frame(width: width, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint(theme.islandFill)))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(tint(theme.stroke)))
-            .environment(\.colorScheme, .dark)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.stroke))
             .accessibilityHidden(true)  // the button's hint says it
     }
 }
@@ -203,34 +191,31 @@ struct PopupCardView: View {
     let content: PopupContent
     var onHover: (Bool) -> Void = { _ in }
     @Environment(\.popupTheme) private var theme
-    @Environment(\.self) private var environment
     static let width: CGFloat = 350
 
     var body: some View {
-        let tint = DarkTint(environment: environment)
         let issue = content.branch == nil && content.subMeta != nil
         VStack(alignment: .leading, spacing: 0) {
-            (Text(Image(systemName: content.symbol)) + Text(verbatim: " " + [content.state, content.stateDetail].compactMap { $0 }.joined(separator: " · ")))
-                .font(theme.stateFont).foregroundStyle(tint(theme.hue(content.level))).lineLimit(1)
+            LookPill(text: [content.state, content.stateDetail].compactMap { $0 }.joined(separator: " · "), symbol: content.symbol, level: content.level)
             if let title = content.title {
-                Text(verbatim: title).font(theme.titleFont).foregroundStyle(tint(theme.ink)).lineLimit(3)
+                Text(verbatim: title).font(theme.titleFont).foregroundStyle(theme.ink).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             }
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
-                if let meta = content.meta { row("Repo", Text(verbatim: meta), tint) }
+                if let meta = content.meta { row("Repo", Text(verbatim: meta)) }
                 if let branch = content.branch {
-                    row("Branch", Text(verbatim: branch).font(theme.monoFont).foregroundStyle(tint(theme.merged)), tint)
+                    row("Branch", Text(verbatim: branch).font(theme.monoFont).foregroundStyle(theme.hue(.merged)))
                 }
-                if let author = content.author { row(issue ? "Opened by" : "Author", Text(verbatim: author), tint) }
+                if let author = content.author { row(issue ? "Opened by" : "Author", Text(verbatim: author)) }
             }
             .font(theme.metaFont).padding(.vertical, 8)
-            PopupQuote(content: content, lines: 10, also: true, tint: { tint($0) })
+            PopupQuote(content: content, lines: 10, also: true)
             if !content.chips.isEmpty {
                 HStack(spacing: 4) {
                     ForEach(content.chips, id: \.self) { chip in
-                        Text(verbatim: chip).font(theme.smallFont).foregroundStyle(tint(theme.ink)).lineLimit(1)
+                        Text(verbatim: chip).font(theme.smallFont).foregroundStyle(theme.ink).lineLimit(1)
                             .padding(.horizontal, 8).padding(.vertical, 2)
-                            .background(Capsule().fill(tint(theme.ink).opacity(0.11)))
+                            .background(Capsule().fill(theme.soft))
                     }
                 }
                 .padding(.top, 8)
@@ -238,17 +223,16 @@ struct PopupCardView: View {
         }
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
         .frame(width: Self.width, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: theme.islandOpenRadius, style: .continuous).fill(tint(theme.islandFill)))
-        .overlay(RoundedRectangle(cornerRadius: theme.islandOpenRadius, style: .continuous).strokeBorder(tint(theme.stroke)))
-        .environment(\.colorScheme, .dark)
+        .background(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous).fill(theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous).strokeBorder(theme.stroke))
         .onHover(perform: onHover)
         .accessibilityElement(children: .combine)
     }
 
-    private func row(_ label: String, _ value: Text, _ tint: DarkTint) -> some View {
+    private func row(_ label: String, _ value: Text) -> some View {
         GridRow {
-            Text(verbatim: label).foregroundStyle(tint(theme.secondaryInk))
-            value.foregroundStyle(tint(theme.ink)).lineLimit(2)
+            Text(verbatim: label).foregroundStyle(theme.secondaryInk)
+            value.foregroundStyle(theme.ink).lineLimit(2)
         }
     }
 }
@@ -259,26 +243,24 @@ struct PopupMenuView: View {
     let pick: (PopupMenuItem) -> Void
     var onHover: (Bool) -> Void = { _ in }
     @Environment(\.popupTheme) private var theme
-    @Environment(\.self) private var environment
     @State private var hovered: Int?
 
     var body: some View {
-        let tint = DarkTint(environment: environment)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                 if item.divider {
-                    Rectangle().fill(tint(theme.stroke)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 3)
+                    Rectangle().fill(theme.stroke).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 3)
                 } else if item.header {
-                    Text(verbatim: item.title).font(theme.smallFont).foregroundStyle(tint(theme.secondaryInk))
+                    Text(verbatim: item.title).font(theme.smallFont).foregroundStyle(theme.secondaryInk)
                         .padding(.horizontal, 9).padding(.top, 4).padding(.bottom, 2)
                         .accessibilityAddTraits(.isHeader)
                 } else {
                     Button { pick(item) } label: {
-                        Text(verbatim: item.title).font(.system(size: 12.5))
-                            .foregroundStyle(hovered == i ? tint(theme.onSignal) : tint(theme.ink))
+                        Text(verbatim: item.title).font(theme.metaFont)
+                            .foregroundStyle(hovered == i ? theme.onPrimary : theme.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 9).padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovered == i ? tint(theme.info) : .clear))
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovered == i ? theme.primary : .clear))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -289,9 +271,8 @@ struct PopupMenuView: View {
         }
         .padding(5)
         .frame(width: 270)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint(theme.islandFill)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint(theme.stroke)))
-        .environment(\.colorScheme, .dark)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.stroke))
         .onHover(perform: onHover)
     }
 }
@@ -418,7 +399,7 @@ final class PopupFloatPanels {
 
     private func show(_ view: some View, mouse: Bool, place: (CGSize, NSRect) -> NSRect) -> NSPanel? {
         guard let owner, let screen = owner.screen ?? NSScreen.main else { return nil }
-        let host = FirstMouseHostingView(rootView: view.environment(\.colorScheme, .dark))
+        let host = FirstMouseHostingView(rootView: view)
         let size = host.fittingSize
         let panel = NSPanel(contentRect: place(size, screen.visibleFrame), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -429,7 +410,6 @@ final class PopupFloatPanels {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.appearance = NSAppearance(named: .darkAqua)
         if !mouse { panel.ignoresMouseEvents = true }  // a tooltip never takes the pointer
         host.sizingOptions = []
         panel.contentView = host

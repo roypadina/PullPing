@@ -105,7 +105,8 @@ final class StatusItem: NSObject, NSPopoverDelegate {
     private func togglePopover(_ button: NSStatusBarButton) {
         guard let store else { return }
         if popover.isShown { popover.performClose(nil); return }
-        let host = NSHostingController(rootView: StatusPanelView(store: store))
+        let room = (button.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .greatestFiniteMagnitude
+        let host = NSHostingController(rootView: StatusPanelView(store: store, height: min(StatusPanelView.size.height, room - 40)))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         // User click only: arrows and Return need a key window. Not `activate()`: on macOS 14+ that is a request the front app

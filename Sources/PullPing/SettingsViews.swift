@@ -244,7 +244,7 @@ struct PopupStyleTab: View {
             } header: {
                 Text("Pop-up Style")
             } footer: {
-                Text("Island is a dark card, always open; Capsule is a one-line pill that opens when you point at it, and its pin keeps it open. Notifications with a Run button and PullPing's own messages open fully. A change applies to the next notification.").formFooter()
+                Text("Island is a card in PullPing's sky colours, always open; Hairline is the same card without them; Capsule is a one-line pill that opens when you point at it, and its pin keeps it open. Notifications with a Run button and PullPing's own messages open fully. A change applies to the next notification.").formFooter()
             }
             Section {
                 GroupRowsPicker(rows: $store.settings.groupRows) { NotificationPanels.shared.showDigestPreview() }

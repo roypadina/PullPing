@@ -11,20 +11,14 @@ struct PopupSourceTag: View {
             Image(nsImage: Self.iconOverride ?? NSApp.applicationIconImage).resizable().interpolation(.high)
                 .frame(width: 15, height: 15)
                 .accessibilityHidden(true)
-            // Fixed colour: `.secondary` would turn into a dim tint inside a signal-coloured row.
-            Text(Self.name).font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            Text(Self.name).font(PopupTheme.soft.smallFont.weight(.semibold))
+                .foregroundStyle(PopupTheme.soft.secondaryInk)
                 .fixedSize()
         }
     }
 
     /// The "·" between the tag and the row's first item.
     static func dot(_ size: CGFloat) -> some View {
-        Text("·").font(.system(size: size, weight: .semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-    }
-
-    /// The thin rule between the tag and the row's first item (Capsule).
-    static func divider(_ height: CGFloat) -> some View {
-        Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: height).accessibilityHidden(true)
+        Text("·").font(.system(size: size, weight: .semibold)).foregroundStyle(PopupTheme.soft.secondaryInk).accessibilityHidden(true)
     }
 }

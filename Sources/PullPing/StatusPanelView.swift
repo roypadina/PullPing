@@ -2,131 +2,198 @@ import AppKit
 import PullPingCore
 import SwiftUI
 
-/// Status item popover: scope (All · @a · @b) and filter over the list, keyboard-driven (MBX-1: a list needs a panel).
+/// Status item popover: the header (how things are), the filters over the list, keyboard-driven (MBX-1: a list needs a panel).
+/// A ScrollView of cards, not a List: a card holds a row's details and the header shrinks with the scroll. Selection, arrows,
+/// Return, the letter keys and the row menu work as in the window's list.
 struct StatusPanelView: View {
     let store: Store
+    /// The screen's room under the menu bar (`StatusItem`).
+    let height: CGFloat
+    static let size = CGSize(width: 430, height: 680)
+
     @State private var selection: Set<String> = []
+    /// The row the last plain click or arrow landed on: where a ⇧-click or ⇧-arrow starts.
+    @State private var anchor: String?
+    /// Where the arrows are.
+    @State private var cursor: String?
+    @State private var expanded: Set<String> = []
     /// Collapsed groups the user opened (Waiting on Others, Reviewed, Drafts), by title.
     @State private var opened: Set<String> = []
+    @State private var scroll = LookScroll()
+    /// The filters' (and banners') height under the header.
+    @State private var barHeight: CGFloat = 46
     @FocusState private var listFocused: Bool
+    @Environment(\.popupTheme) private var theme
     @AppStorage(DefaultsKey.panelFilter) private var filter = Filter.needsMe
     /// Account id, empty = All Accounts; `Store.panelScope` resolves it.
     @AppStorage(DefaultsKey.panelAccount) private var account = ""
 
+    /// `expanded`: rows that start open, the first one selected (renders).
+    init(store: Store, height: CGFloat = Self.size.height, expanded: [String] = []) {
+        (self.store, self.height) = (store, height)
+        _expanded = State(initialValue: Set(expanded))
+        _selection = State(initialValue: Set(expanded.prefix(1)))
+    }
+
     var body: some View {
         let scope = store.panelScope(account)
         VStack(spacing: 0) {
-            header(scope)
-            if !store.errorAccounts.isEmpty {
-                VStack(spacing: 4) {
-                    ForEach(store.errorAccounts) { AccountErrorRow(account: $0, status: store.statuses[$0.id] ?? .ok) }
+            ZStack(alignment: .top) {
+                content(scope)
+                VStack(spacing: 0) {
+                    LookHeader(store: store, summary: LookSummary(store: store, scope: scope), scroll: scroll) { accountPicker(scope) } more: { moreButton }
+                    bar(scope)
+                        .background(theme.window)
+                        .background(GeometryReader { g in Color.clear.onAppear { barHeight = g.size.height }.onChange(of: g.size.height) { barHeight = $1 } })
                 }
-                .padding(.horizontal, 12).padding(.bottom, 8)
             }
-            Divider()
-            content(scope).frame(maxHeight: .infinity)
-            Divider()
-            HStack {
-                Button("Open Window") { MainWindow.shared.show() }
-                Spacer()
-                Button("Activity") { MainWindow.shared.showActivity() }
-            }
-            .padding(10)
+            footer
         }
-        .frame(width: 380, height: 520)
+        .background(theme.window)
+        .background { Button("Refresh") { store.refresh() }.keyboardShortcut("r").opacity(0).accessibilityHidden(true) }  // both header sizes
+        .frame(width: Self.size.width, height: height)
         .onExitCommand { StatusItem.shared.closePopover() }
     }
 
-    private func header(_ scope: Scope) -> some View {
-        // Counts, dots and the breakdown never follow the Repository choice (the number is what needs you).
-        let map = store.signals(scope), new = map.values.reduce(0) { $0 + $1.new }, repo = store.activeRepo(store.panelRepoFilter, scope)
-        let breakdown = Attention.breakdown(store.prs(scope, .needsMe), counting: store.settings.badgeReasons)
-        let filters = Filter.allCases.filter { ($0 != .issues || store.settings.trackIssues) && ($0 != .discussions || store.settings.trackDiscussions) }
-        // Filters other than the current one with new items: the dot beside the menu hints to open it.
-        let elsewhere = filters.filter { $0 != filter && $0.signal(map).new > 0 }.map(\.title).joined(separator: ", ")
-        let needs = filter.signal(map).needs
-        return VStack(alignment: .leading, spacing: 10) {
-            // Title and controls on one row; the lines below get the panel's whole width (beside the menu they wrapped and
-            // truncated, and their width changed with the filter's name).
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .center, spacing: 8) {
-                    Text("Pull Requests").font(.headline)
-                    Spacer()
-                    // In the title row (design §5.3), so the account segments get the whole row below.
-                    PopUpMenuButton(chevron: true) {
-                        FilterMenu.make(filters: filters, map: map, current: filter, repos: store.repos(scope), repo: repo,
-                                        select: { filter = $0 }, selectRepo: { store.panelRepoFilter = $0 })
-                    } label: {
-                        Label(needs > 0 ? "\(filter.title) \(needs)" : filter.title, systemImage: filter.symbol)
+    // MARK: Header
+
+    /// With one account its name; with more, a segment each ("Work 3" and a dot when something is new), or a menu once names
+    /// get long.
+    @ViewBuilder private func accountPicker(_ scope: Scope) -> some View {
+        if store.accounts.count > 1 {
+            let scopes = (store.settings.inboxLayout == .unified ? [("All", Scope.all)] : []) + store.accounts.map { ($0.displayName, Scope.account($0.id)) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 2) {
+                    ForEach(scopes, id: \.1) { name, option in segment(name, option, chosen: option == scope) }
+                }
+                .padding(2).background(Capsule().fill(theme.surface.opacity(0.65)))
+                PopUpMenuButton(chevron: true) {
+                    let menu = NSMenu()
+                    for (name, option) in scopes {
+                        let signal = store.signals(option).values.reduce(Signal(), +)
+                        let item = ClosureMenuItem(title: signal.badge.map { "\(name) \($0)" } ?? name) { account = option.key }
+                        item.state = option == scope ? .on : .off
+                        menu.addItem(item)
                     }
-                    .help((elsewhere.isEmpty ? "Filter" : "Filter. New activity in \(elsewhere)") + (repo.map { ". Showing only \($0)" } ?? ""))
-                    .accessibilityValue([needs > 0 ? "\(needs) need you" : nil, elsewhere.isEmpty ? nil : "new activity in \(elsewhere)",
-                                         repo.map { "repository \($0)" }].compactMap { $0 }.joined(separator: ", "))
-                    if !elsewhere.isEmpty { NewDot().accessibilityHidden(true) }  // the menu's value says it
-                    buttons
+                    return menu
+                } label: {
+                    Text(verbatim: scopes.first { $0.1 == scope }?.0 ?? "").font(Look.font(13, .bold)).foregroundStyle(theme.primary)
                 }
-                HStack(spacing: 4) {
-                    if store.syncing { ProgressView().controlSize(.mini) }
-                    if store.offline { Image(systemName: "wifi.slash").accessibilityHidden(true) }
-                    Text(store.freshness)
-                }
-                .font(.caption).foregroundStyle(.secondary)
-                // Both cover the selected segment. The count of new shows only here, on its own line: appended, the
-                // breakdown's truncation cut it off.
-                if !breakdown.isEmpty {
-                    Text(breakdown).font(.caption).foregroundStyle(Theme.needsYou).lineLimit(3)
-                }
-                if new > 0 { Text("\(new) new").font(.caption).foregroundStyle(.secondary) }
+                .accessibilityLabel("Account")
             }
-            if store.accounts.count > 1 {
-                // Segments while they fit the 380 pt panel; a menu once names get long (no header overflow).
-                ViewThatFits(in: .horizontal) {
-                    scopePicker(scope).pickerStyle(.segmented)
-                    scopePicker(scope).pickerStyle(.menu).fixedSize()
-                }
-            }
-            if let repo {  // right above the list: the Repository choice shows itself, with the way back (PRN-2)
-                HStack {
-                    Label { Text(verbatim: repo) } icon: { Image(systemName: "book.closed.fill") }
-                        .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                        .accessibilityLabel(Text(verbatim: "Showing only \(repo)"))
-                    Spacer(minLength: 4)
-                    Button("Show All") { store.panelRepoFilter = "" }.buttonStyle(.link)
-                }
-                .font(.caption)
-            }
+        } else {
+            Text(verbatim: "PullPing" + (store.accounts.first.map { " · \($0.displayName)" } ?? "")).font(Look.font(13, .bold)).foregroundStyle(theme.primary)
+                .lineLimit(1)
         }
-        .padding(12)
     }
 
-    private func scopePicker(_ scope: Scope) -> some View {
-        Picker("Account", selection: Binding(get: { scope.key }, set: { account = $0 })) {
-            if store.settings.inboxLayout == .unified { segment("All", .all).tag("") }
-            ForEach(store.accounts) { segment($0.displayName, .account($0.id)).tag($0.id.uuidString) }
+    private func segment(_ name: String, _ option: Scope, chosen: Bool) -> some View {
+        let signal = store.signals(option).values.reduce(Signal(), +)
+        return Button { account = option.key } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: signal.needs > 0 ? "\(name) \(signal.needs)" : name).font(Look.font(11.5, .bold)).fixedSize()
+                if signal.new > 0 { Circle().frame(width: 5, height: 5) }
+            }
+            .foregroundStyle(chosen ? theme.onPrimary : theme.ink)
+            .padding(.horizontal, 8).frame(height: 20)
+            .background(Capsule().fill(chosen ? theme.primary : .clear)).contentShape(Capsule())
         }
-        .labelsHidden()
+        .buttonStyle(.plain)
+        .accessibilityLabel(signal.spoken.isEmpty ? name : "\(name), \(signal.spoken)")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
-    /// "Work 3 •": need you, and a dot when anything in it is new. Segments take plain text, so the dot is a glyph.
-    private func segment(_ name: String, _ scope: Scope) -> some View {
-        let signal = store.signals(scope).values.reduce(Signal(), +)
-        return Text(verbatim: signal.badge.map { "\(name) \($0)" } ?? name)
-            .accessibilityLabel(signal.spoken.isEmpty ? name : "\(name), \(signal.spoken)")
-    }
-
-    @ViewBuilder private var buttons: some View {
-        Button("Refresh", systemImage: "arrow.clockwise") { store.refresh() }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .keyboardShortcut("r")
-            .help("Refresh now (⌘R)")
+    private var moreButton: some View {
         PopUpMenuButton(chevron: false) {
             StatusItem.shared.makeMenu() ?? NSMenu()
         } label: {
-            Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly)  // a menu, not Settings: no gear (SYM-2)
+            // A menu, not Settings: no gear (SYM-2).
+            Image(systemName: "ellipsis.circle").font(.system(size: 16, weight: .semibold)).foregroundStyle(theme.primary).accessibilityLabel("More")
         }
         .help("More: Open Window, Pause Notifications, Settings, Quit")
     }
+
+    // MARK: Filters and banners
+
+    private func bar(_ scope: Scope) -> some View {
+        let repo = store.activeRepo(store.panelRepoFilter, scope)
+        return VStack(alignment: .leading, spacing: 7) {
+            ForEach(store.errorAccounts) { account in
+                LookBanner(symbol: "exclamationmark.triangle.fill", text: "\(account.displayName): \((store.statuses[account.id] ?? .ok).word)", level: .bad) {
+                    Button("Fix in Settings…") { SettingsWindow.shared.show(tab: "Accounts") }.buttonStyle(LookButtonStyle())
+                }
+            }
+            if store.offline { LookBanner(symbol: "wifi.slash", text: store.freshness) { EmptyView() } }
+            if !store.accounts.isEmpty { filters(scope, repo: repo) }
+            if let repo {  // right above the list: the Repository choice shows itself, with the way back (PRN-2)
+                HStack(spacing: 6) {
+                    Image(systemName: "book.closed.fill").font(.system(size: 11, weight: .bold)).accessibilityHidden(true)
+                    Text(verbatim: "Only \(repo)").lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Button("Show All") { store.panelRepoFilter = "" }.buttonStyle(.plain).foregroundStyle(theme.primary)
+                }
+                .font(Look.font(12, .bold)).foregroundStyle(theme.secondaryInk).padding(.horizontal, 4)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 9)
+    }
+
+    /// As many filters as fit one line, the chosen one always; the rest, and Repository, behind More.
+    private func filters(_ scope: Scope, repo: String?) -> some View {
+        // Counts and dots never follow the Repository choice.
+        let map = store.signals(scope)
+        let shown = Filter.allCases.filter { ($0 != .issues || store.settings.trackIssues) && ($0 != .discussions || store.settings.trackDiscussions) }
+        let counts = Dictionary(uniqueKeysWithValues: shown.map { ($0, store.prs(scope, $0).count) })
+        return ViewThatFits(in: .horizontal) {
+            ForEach((1...5).reversed(), id: \.self) { n in
+                let chips = shown.prefix(n) + (shown.prefix(n).contains(filter) || !shown.contains(filter) ? [] : [filter])
+                let rest = shown.filter { !chips.contains($0) }
+                HStack(spacing: 6) {
+                    ForEach(Array(chips), id: \.self) { chip($0, counts[$0] ?? 0, map) }
+                    PopUpMenuButton(chevron: false) {
+                        FilterMenu.make(filters: shown, map: map, current: filter, repos: store.repos(scope), repo: repo,
+                                        select: { choose($0) }, selectRepo: { store.panelRepoFilter = $0 })
+                    } label: {
+                        LookChip(count: nil, title: "More", chosen: false, new: rest.contains { $0.signal(map).new > 0 }, chevron: true)
+                    }
+                    .help((rest.map(\.title) + ["Repository"]).joined(separator: ", "))
+                    .accessibilityLabel("More filters")
+                    .accessibilityValue(rest.filter { $0.signal(map).new > 0 }.map { "new activity in \($0.title)" }.joined(separator: ", "))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func chip(_ option: Filter, _ count: Int, _ map: [Bucket: Signal]) -> some View {
+        let signal = option.signal(map)
+        return Button { choose(option) } label: {
+            LookChip(count: count, title: LookText.chip(option, count), chosen: option == filter, new: signal.new > 0)
+        }
+        .buttonStyle(.plain)
+        .help(signal.spoken.isEmpty ? option.title : "\(option.title): \(signal.spoken)")
+        .accessibilityLabel(option.title)
+        .accessibilityValue(["\(count) \(count == 1 ? "item" : "items")", signal.spoken].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityAddTraits(option == filter ? .isSelected : [])
+    }
+
+    private func choose(_ option: Filter) {
+        filter = option
+        listFocused = true
+    }
+
+    private var footer: some View {
+        HStack {
+            Button("Open Window") { MainWindow.shared.show() }
+            Spacer()
+            Button("Activity") { MainWindow.shared.showActivity() }
+        }
+        .buttonStyle(LookButtonStyle())
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .overlay(alignment: .top) { Rectangle().fill(theme.stroke).frame(height: 1) }
+    }
+
+    // MARK: List
 
     /// The filter's sections, of one repository (`repo`) or all; Needs Me adds what waits on others and what I reviewed, collapsed.
     private func sections(_ scope: Scope, repo: String?) -> [ListSection] {
@@ -136,54 +203,172 @@ struct StatusPanelView: View {
         ].filter { !$0.prs.isEmpty } : [])
     }
 
-    @ViewBuilder private func content(_ scope: Scope) -> some View {
+    private func content(_ scope: Scope) -> some View {
         let repo = store.activeRepo(store.panelRepoFilter, scope)
         let sections = sections(scope, repo: repo)
         let ids = sections.flatMap(\.prs).map(\.id)
-        if ids.isEmpty {
-            let hidden = repo == nil ? 0 : self.sections(scope, repo: nil).reduce(0) { $0 + $1.prs.count }
-            if let repo, hidden > 0 {
-                RepoEmptyState(repo: repo, row: filter.title, hidden: hidden) { store.panelRepoFilter = "" }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                EmptyState(store: store, filter: filter, scope: scope).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        } else {
-            List(selection: $selection) {
-                if !sections.contains(where: { !$0.collapsed }) {  // Needs Me is empty: say so above the collapsed groups
-                    EmptyState(store: store, filter: filter, scope: scope).frame(maxWidth: .infinity).padding(.vertical, 16)
-                }
-                ForEach(sections, id: \.title) { section in
-                    if section.title.isEmpty {
-                        PRRows(store: store, prs: section.prs, scope: scope)
-                    } else if section.collapsed {
-                        Section(isExpanded: Binding(get: { opened.contains(section.title) }, set: { _ in opened.formSymmetricDifference([section.title]) })) {
-                            PRRows(store: store, prs: section.prs, scope: scope)
-                        } header: {
-                            CollapsedHeader(section: section, open: opened.contains(section.title), now: store.now) { opened.formSymmetricDifference([section.title]) }
+        // What the arrows walk: the rows on show, not the ones in a closed group.
+        let rows = sections.filter { !$0.collapsed || opened.contains($0.title) }.flatMap(\.prs).map(\.id)
+        let count = sections.filter { !$0.collapsed }.reduce(0) { $0 + $1.prs.count }
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    if count == 0 {  // also above closed groups: Needs Me is empty
+                        if let repo, case let hidden = self.sections(scope, repo: nil).reduce(0, { $0 + $1.prs.count }), hidden > 0, ids.isEmpty {
+                            LookEmpty(level: .info, symbol: "book.closed", title: "Nothing in \(repo)",
+                                      text: "\(filter.title) has \(hidden) \(hidden == 1 ? "item" : "items") in other repositories.") {
+                                Button("Show All Repositories") { store.panelRepoFilter = "" }.buttonStyle(LookButtonStyle(primary: true))
+                            }
+                        } else {
+                            LookEmptyState(store: store, filter: filter, scope: scope)
                         }
-                    } else {
-                        Section(section.title) { PRRows(store: store, prs: section.prs, scope: scope) }
+                    }
+                    ForEach(sections, id: \.title) { section in
+                        if section.collapsed {
+                            fold(section, scope, rows: rows)
+                        } else {
+                            if !section.title.isEmpty { heading(section) }
+                            ForEach(section.prs) { pr in row(pr, scope, count: count, rows: rows).modifier(LookCard()).overlay { outline(pr) } }
+                        }
                     }
                 }
+                // One width with or without a scroll bar beside it, so rows never re-wrap.
+                .frame(width: Self.size.width - 30).padding(.leading, 15).padding(.bottom, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id("top")
+                .background(GeometryReader { g in
+                    let top = g.frame(in: .named("list")).minY
+                    Color.clear.onAppear { scroll.offset = 0 }
+                        .onChange(of: top) { _, top in scroll.offset = LookHeader<EmptyView, EmptyView>.full + barHeight - top }
+                })
             }
-            .listStyle(.sidebar)
+            // A fixed inset, whatever the header's height: the list never moves by itself, and a row the arrows reach is never under it.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: LookHeader<EmptyView, EmptyView>.full + barHeight).allowsHitTesting(false)
+            }
+            .coordinateSpace(.named("list"))
+            .focusable(interactions: .edit).focusEffectDisabled().focused($listFocused)
+            .onKeyPress(keys: [.upArrow, .downArrow, .home, .end], phases: [.down, .repeat]) { press in
+                move(press, rows: rows)
+                if let cursor { proxy.scrollTo(cursor) }
+                return .handled
+            }
+            .onKeyPress(keys: [.space, .leftArrow, .rightArrow], phases: .down) { press in
+                guard let cursor, selection.contains(cursor) else { return .ignored }
+                switch press.key {
+                case .leftArrow: expanded.remove(cursor)
+                case .rightArrow: expanded.insert(cursor)
+                default: expanded.formSymmetricDifference([cursor])
+                }
+                return .handled
+            }
+            .onKeyPress(.return, phases: .down) { press in  // ⌘↩ opens the one selected row in the main window
+                guard !selection.isEmpty else { return .ignored }
+                if press.modifiers.contains(.command) {
+                    guard selection.count == 1, let id = selection.first else { return .ignored }
+                    MainWindow.shared.show(select: id)
+                } else {
+                    store.open(selection)
+                }
+                return .handled
+            }
+            .onCommand(#selector(NSResponder.selectAll(_:))) { selection = Set(rows) }  // Edit › Select All, ⌘A
+            .prKeys(store: store, ids: selection)
             .onChange(of: ids) { _, ids in  // never act on a row the list no longer shows
                 if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
             }
-            .focused($listFocused)
-            .contextMenu(forSelectionType: String.self) { ids in
-                PRMenuItems(store: store, ids: ids)
-            } primaryAction: { ids in  // double-click or Return
-                store.open(ids)
-            }
-            .onKeyPress(.return, phases: .down) { press in  // ⌘↩ opens the one selected row in the main window
-                guard press.modifiers.contains(.command), selection.count == 1, let id = selection.first else { return .ignored }
-                MainWindow.shared.show(select: id)
-                return .handled
-            }
-            .prKeys(store: store, ids: selection)
+            .onChange(of: filter) { proxy.scrollTo("top", anchor: .top) }
             .onAppear { listFocused = true }
         }
+    }
+
+    private func heading(_ section: ListSection) -> some View {
+        HStack(spacing: 6) {
+            Text(verbatim: section.title).foregroundStyle(theme.ink)
+            Text(verbatim: "\(section.prs.count)").foregroundStyle(theme.secondaryInk)
+        }
+        .font(Look.font(14, .heavy)).padding(.horizontal, 4).padding(.top, 8)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+
+    /// A folded group: one line; opened, its rows share the card, divided by hairlines.
+    private func fold(_ section: ListSection, _ scope: Scope, rows: [String]) -> some View {
+        let open = opened.contains(section.title)
+        return LazyVStack(spacing: 0) {
+            LookFold(section: section, open: open, now: store.now) { opened.formSymmetricDifference([section.title]) }
+            if open {
+                ForEach(section.prs) { pr in
+                    Rectangle().fill(theme.stroke).frame(height: 1).padding(.leading, 46)
+                    row(pr, scope, count: .max, rows: rows).overlay { outline(pr) }
+                }
+            }
+        }
+        .modifier(LookCard())
+        .padding(.top, 2)
+    }
+
+    private func row(_ pr: TrackedPR, _ scope: Scope, count: Int, rows: [String]) -> some View {
+        let account = scope == .all ? store.login(for: pr) : nil, counting = store.settings.badgeReasons
+        let isOpen = expanded.contains(pr.id), chosen = selection.contains(pr.id)
+        return LookRow(pr: pr, account: account, size: LookRow.size(pr, count: count, counting: counting), counting: counting, now: store.now,
+                       details: isOpen ? LookDetails(store: store, pr: pr) { store.open(pr.id) } : nil, click: { click(pr.id, rows: rows) }) { store.open(pr.id) }
+            .id(pr.id)
+            .contextMenu { PRMenuItems(store: store, ids: chosen ? selection : [pr.id]) }
+            .accessibilityElement(children: isOpen ? .contain : .ignore)
+            .accessibilityLabel(LookRow.spoken(pr, account: account, counting: counting, now: store.now))
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { click(pr.id, rows: rows) }
+            .accessibilityAction(named: "Open in Browser") { store.open(pr.id) }
+            .accessibilityAction(named: store.readTitle([pr.id])) { store.toggleRead([pr.id]) }
+    }
+
+    @ViewBuilder private func outline(_ pr: TrackedPR) -> some View {
+        if selection.contains(pr.id) {
+            RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(theme.primary, lineWidth: 2).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+
+    // MARK: Selection
+
+    /// A plain click selects the row and opens or closes its details; ⌘ adds or removes it, ⇧ selects up to it.
+    private func click(_ id: String, rows: [String]) {
+        listFocused = true
+        let keys = NSEvent.modifierFlags
+        cursor = id
+        selection = Self.clicked(id, keys, selection, anchor: anchor, rows)
+        if !keys.contains(.shift) { anchor = id }
+        if keys.isDisjoint(with: [.command, .shift]) { expanded.formSymmetricDifference([id]) }
+    }
+
+    /// The selection after a click with these keys down.
+    static func clicked(_ id: String, _ keys: NSEvent.ModifierFlags, _ selection: Set<String>, anchor: String?, _ rows: [String]) -> Set<String> {
+        if keys.contains(.command) { return selection.symmetricDifference([id]) }
+        return keys.contains(.shift) ? range(anchor, id, rows) : [id]
+    }
+
+    private func move(_ press: KeyPress, rows: [String]) {
+        guard !rows.isEmpty else { return }
+        let at = cursor.flatMap(rows.firstIndex)
+        let to = switch press.key {
+        case .home: 0
+        case .end: rows.count - 1
+        case .upArrow: at.map { max(0, $0 - 1) } ?? rows.count - 1
+        default: at.map { min(rows.count - 1, $0 + 1) } ?? 0
+        }
+        cursor = rows[to]
+        if press.modifiers.contains(.shift) {
+            selection = Self.range(anchor, rows[to], rows)
+        } else {
+            (selection, anchor) = ([rows[to]], rows[to])
+        }
+    }
+
+    /// The rows from `from` (else only `to`) to `to`, either way round.
+    static func range(_ from: String?, _ to: String, _ rows: [String]) -> Set<String> {
+        guard let b = rows.firstIndex(of: to) else { return [] }
+        let a = from.flatMap(rows.firstIndex) ?? b
+        return Set(rows[min(a, b)...max(a, b)])
     }
 }
 

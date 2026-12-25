@@ -38,6 +38,10 @@ struct PopupContent {
 
     var level: PopupLevel
     var symbol: String
+    /// The circle's icon: what kind of item it is (nil: `symbol`).
+    var kind: String?
+    /// One plain sentence that says what happened ("riley asked you to review"): a lone pop-up's biggest words. nil: `state`.
+    var headline: String?
     /// What it is about, in words ("Review requested"); never colour alone.
     var state: String
     /// Added to `state` where there is room ("3 updates").
@@ -85,7 +89,7 @@ struct PopupContent {
     var close: PopupAction?
     /// Spoken by VoiceOver for the collapsed row.
     var accessibilityLabel: String {
-        [state, stateDetail, who, title, meta, branch ?? subMeta, next.map { "Next: " + $0 }].compactMap { $0 }.joined(separator: ", ")
+        [state, stateDetail, headline == state ? nil : headline, who, title, meta, branch ?? subMeta, next.map { "Next: " + $0 }].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -95,16 +99,19 @@ struct PopupContent {
 extension PopupShape {
     var expandedHeight: CGFloat {
         switch self {
-        case .hairline: 270
-        case .capsule: 250
-        case .island: 270
+        case .hairline: 310
+        case .capsule: 300
+        case .island: 310
         case .digest: PopupBlockLayout.maxHeight
         }
     }
 
-    /// The Capsule's state line, repository and branch; the Hairline, Island and group block never collapse (the Island is
+    /// The Capsule's state line, sentence and title; the Hairline, Island and group block never collapse (the Island is
     /// drawn open since 0.11.0: it is the default for every case and says what happened at once).
     var collapsedHeight: CGFloat? { self == .capsule ? 82 : nil }
+
+    /// The Island and the group block take the header's gradient; the Hairline and the Capsule are plain cards.
+    var hasGradient: Bool { self == .island || self == .digest }
 
     /// Every shape draws its own shadow inside this transparent inset.
     var inset: CGFloat { 24 }
@@ -132,7 +139,6 @@ struct PopupView: View {
     @Environment(\.popupFloats) var floats
     @Environment(\.colorSchemeContrast) var contrast
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @Environment(\.self) var environment
     @State var hovering = false
     @State var hoverGeneration = 0
     /// The block's state when the app passes none, kept across updates.
@@ -151,113 +157,111 @@ struct PopupView: View {
         .onChange(of: hovering) { _, inside in onHover(inside) }
     }
 
-    // MARK: Hairline
+    // MARK: Hairline, Island
 
-    var hairlineCard: some View {
-        let shapeView = RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
-        return richCard(open: true, plain: true)
-            .padding(.leading, 16).padding(.trailing, 10).padding(.top, 10).padding(.bottom, 12)
-            .frame(width: width, alignment: .topLeading)
-            .background(surface(shapeView))
-            .clipShape(shapeView)
-            .shadow(color: theme.shadow, radius: 12, y: 6)
-            .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shapeView, onTap: onTap))
-            .hoverCard(content, floats: floats)
+    /// The plain card: flat buttons.
+    var hairlineCard: some View { lone(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous), plain: true) }
+
+    /// The default: the open pop-up's header as a card, soft buttons.
+    var islandCard: some View { lone(RoundedRectangle(cornerRadius: theme.islandRadius, style: .continuous), plain: false) }
+
+    func lone(_ shapeView: RoundedRectangle, plain: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                PopupSourceTag()
+                statePill(withDetail: true).layoutPriority(1)
+                Spacer(minLength: 6)
+                if let who = content.who { whoText(who) }
+                closeButton
+            }
+            .frame(height: 20)
+            HStack(alignment: .top, spacing: 12) {
+                LookCircle(level: content.level, symbol: content.kind ?? content.symbol, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    headline(lines: 2)
+                    itemLines(content, titleFont: theme.rowTitleFont, titleLines: 2)
+                    quoteBlock(content, lines: content.detailLines, context: false).padding(.top, 6)
+                }
+            }
+            .padding(.top, 9)
+            ViewThatFits(in: .horizontal) {  // level with the text while the buttons have room there, else from the card's edge
+                actionRow(includePrimary: true, plain: plain, badge: true).padding(.leading, 48)
+                actionRow(includePrimary: true, plain: plain, badge: true)
+            }
+            .padding(.top, 11)
+        }
+        .padding(.leading, 14).padding(.trailing, 12).padding(.top, 10).padding(.bottom, 13)
+        .frame(width: width, alignment: .topLeading)
+        .modifier(card(shapeView))
+        .hoverCard(content, floats: floats)
+    }
+
+    /// What every shape is drawn on: its surface, its edge and shadow, its hover and click area.
+    func card(_ shapeView: RoundedRectangle) -> PopupCardChrome {
+        PopupCardChrome(shape: shapeView, gradient: shape.hasGradient, hovering: $hovering, generation: $hoverGeneration, onTap: onTap)
+    }
+
+    /// The sentence that says what happened.
+    func headline(lines: Int) -> some View {
+        Text(verbatim: content.headline ?? content.state).font(theme.headlineFont).foregroundStyle(theme.ink).lineLimit(lines)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Capsule
 
     var capsuleCard: some View {
         let open = isOpen
-        let shapeView = RoundedRectangle(cornerRadius: theme.capsuleRadius, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
-            // The top row stays put when the pill opens: the primary action never moves under the pointer.
-            HStack(spacing: 8) {
-                PopupSourceTag()
-                PopupSourceTag.divider(22)
-                stateLabel(withDetail: false).fixedSize(horizontal: content.title == nil, vertical: false)
-                    .layoutPriority(content.title == nil ? 1 : 0)
-                if let title = content.title {
-                    Text(verbatim: title).font(theme.rowTitleFont).foregroundStyle(tint(theme.ink)).lineLimit(1)
-                        .frame(minWidth: 90, maxWidth: .infinity, alignment: .leading)
-                } else {
-                    Spacer(minLength: 4)
+            // The top part stays put when the pill opens: the primary action never moves under the pointer.
+            HStack(spacing: 12) {
+                LookCircle(level: content.level, symbol: content.kind ?? content.symbol, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        PopupSourceTag()
+                        statePill(withDetail: false)
+                        Spacer(minLength: 4)
+                        if pinnable { pinButton }
+                        closeButton
+                    }
+                    .frame(height: 22)
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: content.headline ?? content.state).font(theme.titleFont).foregroundStyle(theme.ink)
+                            if let line = content.title ?? content.detail {
+                                Text(verbatim: line).font(theme.metaFont).foregroundStyle(theme.secondaryInk)
+                            }
+                        }
+                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        if let primary = content.primary { button(primary, plain: false) }
+                    }
                 }
-                if let primary = content.primary { button(primary, plain: false) }
-                if pinnable { pinButton }
-                closeButton
             }
-            .frame(height: 44)
+            .frame(height: 82)
             .accessibilityElement(children: .contain)
-            VStack(alignment: .leading, spacing: 0) {
-                itemLines(content, titleFont: theme.rowTitleFont, titleLines: 0)
-                if open {
-                    quoteBlock(content, lines: min(content.detailLines, 2)).padding(.top, 6)
+            if open {
+                VStack(alignment: .leading, spacing: 0) {
+                    itemLines(content, titleFont: theme.rowTitleFont, titleLines: 0)
+                    quoteBlock(content, lines: min(content.detailLines, 2), context: false).padding(.top, 6)
                     actionRow(includePrimary: false, plain: false, badge: true).padding(.top, 10)
                 }
+                .padding(.leading, 50).padding(.bottom, 14)
             }
-            .padding(.top, -4).padding(.bottom, 12)
         }
-        .padding(.leading, 16).padding(.trailing, 10)
+        .padding(.leading, 16).padding(.trailing, 14)
         .frame(width: width, height: open ? nil : shape.collapsedHeight, alignment: .topLeading)
-        .background(surface(shapeView))
-        .clipShape(shapeView)
-        .shadow(color: theme.shadow, radius: 12, y: 6)
-        .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shapeView, onTap: onTap))
+        .modifier(card(RoundedRectangle(cornerRadius: theme.capsuleRadius, style: .continuous)))
         .hoverCard(content, floats: floats)
         .animation(openAnimation, value: open)
-    }
-
-    // MARK: Island
-
-    var islandCard: some View {
-        let open = isOpen
-        let shapeView = RoundedRectangle(cornerRadius: open ? theme.islandOpenRadius : theme.islandRadius, style: .continuous)
-        return richCard(open: open, plain: false)
-            .padding(.leading, 16).padding(.trailing, 10).padding(.top, 10).padding(.bottom, 12)
-            .frame(width: width, height: open ? nil : shape.collapsedHeight, alignment: .topLeading)
-            .background(shapeView.fill(tint(theme.islandFill)))
-            .clipShape(shapeView)
-            .overlay { if contrast == .increased { shapeView.strokeBorder(tint(theme.ink), lineWidth: 2) } }
-            .shadow(color: theme.islandShadow, radius: 12, y: 6)
-            // Always dark, set in the view (not the window's appearance) so offscreen renders and Guide pictures match.
-            .environment(\.colorScheme, .dark)
-            .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shapeView, onTap: onTap))
-            .hoverCard(content, floats: floats)
-            .animation(openAnimation, value: open)
-    }
-
-    /// Hairline and Island: the state line (state, who · age, pin, ✕), the title, repository and branch; open, the quote and
-    /// the buttons. Collapsed, the title takes one line.
-    func richCard(open: Bool, plain: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                PopupSourceTag()
-                PopupSourceTag.dot(plain ? 12 : 13)
-                stateLabel(withDetail: true).layoutPriority(1)
-                Spacer(minLength: 6)
-                if let who = content.who { whoText(who) }
-                if pinnable { pinButton }
-                closeButton
-            }
-            .frame(height: 20)
-            itemLines(content, titleFont: theme.titleFont, titleLines: open ? 2 : 1).padding(.top, 4)
-            if open {
-                quoteBlock(content, lines: content.detailLines).padding(.top, 7)
-                actionRow(includePrimary: true, plain: plain, badge: true).padding(.top, 10).padding(.leading, plain && content.run == nil ? -8 : 0)
-            }
-        }
     }
 
     // MARK: Digest
 
     var blockState: PopupBlockState { block ?? ownBlock }
 
-    /// The group block, always dark like the Island: a header, a row per item divided by hairlines, then "+N more" and the one
+    /// The group block: a header, a card per item, then "+N more" and the one
     /// filled button. Its top stays put; a click that opens or closes a row only grows or shrinks it downward. Hover never
     /// changes its size.
     var digestCard: some View {
-        let shapeView = RoundedRectangle(cornerRadius: theme.islandOpenRadius, style: .continuous)
         let state = blockState
         let rows = content.rows.isEmpty ? [content] : content.rows
         let shown = state.shown(rows)
@@ -266,9 +270,9 @@ struct PopupView: View {
             HStack(spacing: 7) {
                 PopupSourceTag()
                 PopupSourceTag.dot(13)
-                Text(Image(systemName: content.symbol)).foregroundStyle(signal).accessibilityHidden(true)
-                Text(verbatim: content.state).font(theme.rowTitleFont).foregroundStyle(tint(theme.ink))
-                if let detail = content.stateDetail { Text(verbatim: "· " + detail).foregroundStyle(tint(theme.secondaryInk)) }
+                Text(Image(systemName: content.symbol)).foregroundStyle(theme.hue(content.level)).accessibilityHidden(true)
+                Text(verbatim: content.state).font(theme.rowTitleFont).foregroundStyle(theme.ink)
+                if let detail = content.stateDetail { Text(verbatim: "· " + detail).foregroundStyle(theme.secondaryInk) }
                 Spacer(minLength: 4)
                 button(PopupAction(title: "Dismiss All", help: "Dismiss every update", run: { Self.dismissAll(rows); onDismiss() }), plain: false)
             }
@@ -278,25 +282,18 @@ struct PopupView: View {
             .accessibilityLabel([content.state, content.stateDetail].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
             ForEach(rows.prefix(shown), id: \.id) { row in
-                hairline
                 digestRow(row, open: state.isOpen(row), toggle: state.always ? nil : { state.toggle(row) })
             }
-            hairline
             HStack(spacing: 8) {
-                if more > 0 { Text(verbatim: "+\(more) more").font(theme.metaFont).foregroundStyle(tint(theme.secondaryInk)).lineLimit(1) }
+                if more > 0 { Text(verbatim: "+\(more) more").font(theme.metaFont).foregroundStyle(theme.secondaryInk).lineLimit(1) }
                 Spacer(minLength: 4)
                 if let primary = content.primary { button(primary, plain: false) }
             }
-            .frame(height: PopupBlockLayout.footer - PopupBlockLayout.divider)
+            .frame(height: PopupBlockLayout.footer)
         }
-        .padding(.leading, 15).padding(.trailing, 10)
+        .padding(.leading, 14).padding(.trailing, 11)
         .frame(width: width, height: state.height(rows), alignment: .topLeading)
-        .background(shapeView.fill(tint(theme.islandFill)))
-        .clipShape(shapeView)
-        .overlay { if contrast == .increased { shapeView.strokeBorder(tint(theme.ink), lineWidth: 2) } }
-        .shadow(color: theme.islandShadow, radius: 12, y: 6)
-        .environment(\.colorScheme, .dark)
-        .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shapeView, onTap: onTap))
+        .modifier(card(RoundedRectangle(cornerRadius: theme.islandRadius, style: .continuous)))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.expanded)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.closed)
         .accessibilityElement(children: .contain)
@@ -308,16 +305,11 @@ struct PopupView: View {
         for row in rows { row.close?.run?() }
     }
 
-    var hairline: some View {
-        Rectangle().fill(tint(contrast == .increased ? theme.ink : theme.stroke)).frame(height: PopupBlockLayout.divider).accessibilityHidden(true)
-    }
-
     /// One block row. Its top never moves: symbol, state and who · age, the title, repository and branch, and the chevron.
     /// Open, the title takes two lines and the row adds who said it where, the quote (≤ 5 lines), "+N more" and every button,
     /// the main one (Resume Session, Handle with Agent) first and unfilled (the footer holds the card's one filled button).
     /// `toggle` nil: Always expanded, no chevron. A click on the row's top runs `toggle`; hovering it shows its detail card.
     func digestRow(_ row: PopupContent, open: Bool, toggle: (() -> Void)?) -> some View {
-        let hue = tint(theme.hue(row.level))
         let all = [row.primary].compactMap { $0 } + row.actions
         let mainIndex = all.firstIndex { $0.prominent } ?? (row.primary == nil ? nil : 0)
         let ordered = (mainIndex.map { [all[$0]] } ?? []) + all.enumerated().filter { $0.offset != mainIndex }.map(\.element)
@@ -328,13 +320,12 @@ struct PopupView: View {
             return a
         }
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(Image(systemName: row.symbol)).font(theme.rowTitleFont).foregroundStyle(hue).frame(width: 18, height: 18)
-                    .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 10) {
+                LookCircle(level: row.level, symbol: row.kind ?? row.symbol, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        Text(verbatim: [row.state, row.stateDetail].compactMap { $0 }.joined(separator: " · ")).font(theme.stateFont)
-                            .foregroundStyle(hue).layoutPriority(1)
+                        LookPill(text: [row.state, row.stateDetail].compactMap { $0 }.joined(separator: " · "), symbol: row.symbol, level: row.level)
+                            .layoutPriority(1)
                         if let who = row.who { whoText(who) }
                     }
                     .lineLimit(1)
@@ -353,14 +344,14 @@ struct PopupView: View {
                     iconButton(close.symbol ?? "xmark", label: "Dismiss \(row.title ?? row.state)", help: close.help ?? "Dismiss", action: run)
                 }
             }
-            .padding(.vertical, 7)
-            .frame(height: PopupBlockLayout.top(row, open: open) - PopupBlockLayout.divider, alignment: .top)
+            .padding(.vertical, 10)
+            .frame(height: PopupBlockLayout.top(row, open: open), alignment: .top)
             .contentShape(Rectangle())
             .onTapGesture { toggle?() }
             .pointingHand(toggle != nil)
             if open {
                 VStack(alignment: .leading, spacing: 0) {
-                    quoteBlock(row, lines: PopupBlockLayout.quoteLines(row))
+                    quoteBlock(row, lines: PopupBlockLayout.quoteLines(row), context: true)
                     Group {
                         if row.run?.phase == .waiting {
                             waitingRow(row, lines: 1) { HStack(spacing: 6) { ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in button(action, plain: false) } } }
@@ -377,10 +368,15 @@ struct PopupView: View {
                     }
                     .frame(height: PopupBlockLayout.buttons(row)).padding(.top, 8)
                 }
-                .padding(.leading, 26)
+                .padding(.leading, PopupBlockLayout.indent)
                 .frame(height: PopupBlockLayout.openHeight(row) - PopupBlockLayout.top(row, open: true), alignment: .top)
                 .transition(.opacity)
             }
+        }
+        .background {  // each row its own card on the gradient, a gap between them
+            let card = RoundedRectangle(cornerRadius: 13, style: .continuous)
+            card.fill(theme.surface).overlay(card.strokeBorder(contrast == .increased ? theme.ink : theme.stroke))
+                .padding(.horizontal, -7).padding(.vertical, 2)
         }
         .hoverCard(row, floats: floats)
         .accessibilityElement(children: .contain)
@@ -400,70 +396,54 @@ struct PopupView: View {
 
     var pinnable: Bool { shape.collapsedHeight != nil && content.behavior == .collapsible }
     var openAnimation: Animation? { reduceMotion ? nil : .spring(duration: 0.3) }
-    /// The Island and the group block are always dark.
-    var isDark: Bool { shape == .island || shape == .digest }
-
-    /// A token as this shape draws it: the Island and the group block resolve dynamic colours as dark (they follow the window,
-    /// not the view).
-    func tint(_ color: Color) -> Color {
-        guard isDark else { return color }
-        var dark = environment
-        dark.colorScheme = .dark
-        return Color(color.resolve(in: dark))
-    }
-
-    var signal: Color { tint(theme.hue(content.level)) }
-
-    /// Symbol and word in the level hue: the state never rests on colour.
-    func stateLabel(withDetail: Bool) -> some View {
-        HStack(spacing: 5) {
-            Text(Image(systemName: content.symbol)).accessibilityHidden(true)
-            Text(verbatim: withDetail ? [content.state, content.stateDetail].compactMap { $0 }.joined(separator: " · ") : content.state)
+    /// Symbol and word on the level's pill: the state never rests on colour. None when the sentence says the same words (a note).
+    @ViewBuilder func statePill(withDetail: Bool) -> some View {
+        if content.headline != content.state {
+            PopupSourceTag.dot(12)
+            LookPill(text: withDetail ? [content.state, content.stateDetail].compactMap { $0 }.joined(separator: " · ") : content.state,
+                     symbol: content.symbol, level: content.level)
         }
-        .font(theme.stateFont)
-        .foregroundStyle(signal)
-        .lineLimit(1)
     }
 
     func whoText(_ who: String) -> some View {
-        Text(verbatim: who).font(theme.smallFont).foregroundStyle(tint(theme.secondaryInk)).lineLimit(1).fixedSize()
+        Text(verbatim: who).font(theme.smallFont).foregroundStyle(theme.secondaryInk).lineLimit(1).fixedSize()
     }
 
     /// The title (`titleLines`; 0: none, the Capsule has it in its top row), the repository and the branch (or `subMeta`).
     func itemLines(_ c: PopupContent, titleFont: Font, titleLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if titleLines > 0, let title = c.title {
-                Text(verbatim: title).font(titleFont).foregroundStyle(tint(theme.ink)).lineLimit(titleLines)
+                Text(verbatim: title).font(titleFont).foregroundStyle(theme.ink).lineLimit(titleLines)
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 1)
             }
             Group {
-                if let meta = c.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(tint(theme.secondaryInk)) }
+                if let meta = c.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk) }
                 if let branch = c.branch {
                     (Text(Image(systemName: "arrow.triangle.branch")) + Text(verbatim: " " + branch))
-                        .font(theme.monoFont).foregroundStyle(tint(theme.merged))
+                        .font(theme.monoFont).foregroundStyle(theme.hue(.merged))
                         .accessibilityLabel("Branch \(branch)")
                 } else if let sub = c.subMeta {
-                    Text(verbatim: sub).font(theme.metaFont).foregroundStyle(tint(theme.secondaryInk))
+                    Text(verbatim: sub).font(theme.metaFont).foregroundStyle(theme.secondaryInk)
                 }
             }
             .lineLimit(1).truncationMode(.middle)
         }
     }
 
-    func quoteBlock(_ c: PopupContent, lines: Int) -> some View { PopupQuote(content: c, lines: lines, tint: tint) }
+    func quoteBlock(_ c: PopupContent, lines: Int, context: Bool) -> some View { PopupQuote(content: c, lines: lines, context: context) }
 
     func badgeView(_ badge: (text: String, symbol: String)) -> some View {
         HStack(spacing: 3) {
             Text(Image(systemName: badge.symbol)).accessibilityHidden(true)
             Text(verbatim: badge.text)
         }
-        .font(theme.smallFont).foregroundStyle(tint(theme.secondaryInk)).lineLimit(1).fixedSize()
+        .font(theme.smallFont).foregroundStyle(theme.secondaryInk).lineLimit(1).fixedSize()
     }
 
     /// The button row; `badge`: the trailing label after a spacer.
     @ViewBuilder func actionRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
         if content.run?.phase == .waiting {
-            waitingRow(content, lines: 2) { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge).padding(.leading, plain && content.primary?.prominent != true ? -8 : 0) }
+            waitingRow(content, lines: 2) { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
         } else if let run = content.run { runLine(run, lines: 3) } else { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
     }
 
@@ -473,10 +453,10 @@ struct PopupView: View {
         HStack(spacing: 7) {
             switch run.phase {
             case .waiting, .starting: ProgressView().controlSize(.small).frame(width: 16, height: 16)
-            case .running: Text(Image(systemName: "apple.terminal")).foregroundStyle(tint(theme.hue(.good)))
-            case .failed: Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundStyle(tint(theme.hue(.bad)))
+            case .running: Text(Image(systemName: "apple.terminal")).foregroundStyle(theme.hue(.good))
+            case .failed: Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundStyle(theme.hue(.bad))
             }
-            Text(verbatim: run.text).foregroundStyle(tint(run.phase == .failed ? theme.ink : theme.secondaryInk)).lineLimit(lines)
+            Text(verbatim: run.text).foregroundStyle(run.phase == .failed ? theme.ink : theme.secondaryInk).lineLimit(lines)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(theme.rowTitleFont)
@@ -505,14 +485,13 @@ struct PopupView: View {
                 }
                 if action.menu != nil { Text(Image(systemName: "chevron.down")).font(.system(size: 8, weight: .bold)).fixedSize() }
             }
-            .buttonStyle(PopupButtonStyle(theme: theme, signal: signal, ink: tint(theme.ink), onSignal: tint(theme.onSignal),
-                                          prominent: action.prominent, plain: plain, padding: action.padding))
+            .buttonStyle(PopupButtonStyle(theme: theme, prominent: action.prominent, plain: plain, padding: action.padding))
             .popupTip(action.help ?? action.title, floats: floats)
             .accessibilityLabel(action.title)
             .accessibilityHint(action.help ?? "")
             .layoutPriority(action.priority)
         } else {
-            Text(verbatim: action.title).font(theme.buttonFont).foregroundStyle(tint(theme.secondaryInk)).fixedSize()
+            Text(verbatim: action.title).font(theme.buttonFont).foregroundStyle(theme.secondaryInk).fixedSize()
                 .popupTip(action.help ?? action.title, floats: floats, pointer: false)
                 .accessibilityLabel(action.help ?? action.title)
         }
@@ -526,7 +505,7 @@ struct PopupView: View {
             Text(Image(systemName: symbol)).font(theme.iconFont).frame(width: 22, height: 22).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(tint(theme.secondaryInk))
+        .foregroundStyle(theme.secondaryInk)
         .popupTip(help, floats: floats)
         .accessibilityLabel(label)
     }
@@ -538,18 +517,27 @@ struct PopupView: View {
                    help: pinned ? "Let it collapse when the pointer leaves" : "Keep it open", action: onPin)
     }
 
-    /// Glass card with a neutral edge (never a level hue); opaque with a 2 pt `ink` edge under Increase Contrast. The system
-    /// makes the material opaque under Reduce Transparency.
-    func surface<S: InsettableShape>(_ shape: S) -> some View {
-        ZStack {
-            if contrast == .increased {
-                shape.fill(theme.surfaceOpaque)
-            } else {
-                shape.fill(theme.material)
-                shape.fill(theme.surfaceTint)
-            }
-        }
-        .overlay(shape.strokeBorder(contrast == .increased ? theme.ink : theme.stroke, lineWidth: contrast == .increased ? 2 : theme.strokeWidth))
+}
+
+/// A pop-up's card: the gradient or the plain surface, a soft edge (2 pt of ink under Increase Contrast), its shadow, and the
+/// hover and click area.
+struct PopupCardChrome: ViewModifier {
+    let shape: RoundedRectangle
+    let gradient: Bool
+    @Binding var hovering: Bool
+    @Binding var generation: Int
+    let onTap: (() -> Void)?
+    @Environment(\.popupTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .background(shape.fill(LinearGradient(colors: gradient ? [theme.heroTop, theme.heroBottom] : [theme.surface, theme.surface],
+                                                  startPoint: .top, endPoint: .bottom)))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(contrast == .increased ? theme.ink : theme.stroke, lineWidth: contrast == .increased ? 2 : theme.strokeWidth))
+            .shadow(color: theme.shadow, radius: 12, y: 6)
+            .modifier(HoverOpen(hovering: $hovering, generation: $generation, shape: shape, onTap: onTap))
     }
 }
 
@@ -583,14 +571,13 @@ struct PopupView: View {
     func height(_ rows: [PopupContent]) -> CGFloat { PopupBlockLayout.height(rows.map(rowHeight), shown: shown(rows)) }
 }
 
-/// The group block's geometry, pure: header, rows (each with its hairline above), footer (hairline, "+N more", the button). A row's
+/// The group block's geometry, pure: header, rows (each its own card), footer ("+N more", the button). A row's
 /// open height follows its text: the title's lines and the quote's (measured at the card's width, as SwiftUI wraps them).
 enum PopupBlockLayout {
     static let maxRows = 5
     static let header: CGFloat = 36
-    static let divider: CGFloat = 1
     /// A closed row: state line, title, repository and branch.
-    static let row: CGFloat = 82
+    static let row: CGFloat = 88
     static let titleLine: CGFloat = 17
     static let line: CGFloat = 15
     static let maxQuoteLines = 5
@@ -599,24 +586,37 @@ enum PopupBlockLayout {
     static var width: CGFloat = 420
     /// Five open rows with every part at its most: the block's panel never needs more.
     static var maxHeight: CGFloat {
-        height(Array(repeating: row + titleLine + 18 + CGFloat(maxQuoteLines) * line + 18 + 19 + 44, count: maxRows), shown: maxRows)
+        height(Array(repeating: row + titleLine + 18 + CGFloat(maxQuoteLines) * line + 2 * quotePadding.height + 18 + 19 + 44, count: maxRows), shown: maxRows)
+    }
+
+    /// Left of a row's text: its circle and the gap.
+    static let indent: CGFloat = 38
+    /// Around the quote in its panel.
+    static let quotePadding = NSSize(width: 9, height: 6)
+
+    static func rounded(_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont {
+        let font = NSFont.systemFont(ofSize: size, weight: weight)
+        return font.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? font
     }
 
     /// An open row's title takes up to two lines.
     static func titleLines(_ row: PopupContent) -> Int {
-        lines(row.title, font: .systemFont(ofSize: 13, weight: .semibold), width: width - 25 - 26 - 4 - 22 - 30, max: 2)  // 30: the row's ✕ and its gap
+        lines(row.title, font: rounded(13, .semibold), width: width - 25 - indent - 4 - 22 - 30, max: 2)  // 30: the row's ✕ and its gap
     }
-    static func quoteLines(_ row: PopupContent) -> Int { lines(row.detail, font: .systemFont(ofSize: 12), width: width - 25 - 26 - 8, max: maxQuoteLines) }
+    static func quoteLines(_ row: PopupContent) -> Int {
+        lines(row.detail, font: rounded(12, .medium), width: width - 25 - indent - 2 * quotePadding.width, max: maxQuoteLines)
+    }
 
     /// The row's top part: closed, or open with the title's second line. A message has only its state line.
     static func top(_ r: PopupContent, open: Bool) -> CGFloat {
         r.title == nil && r.meta == nil ? message : row + (open ? CGFloat(titleLines(r) - 1) * titleLine : 0)
     }
-    static let message: CGFloat = 34
+    static let message: CGFloat = 40
 
     /// Open: the top, who said it where, the quote, "+N more" and the buttons.
     static func openHeight(_ r: PopupContent) -> CGFloat {
-        top(r, open: true) + (r.context == nil ? 0 : 18) + CGFloat(quoteLines(r)) * line + (r.next == nil ? 0 : 18) + (r.others.isEmpty ? 0 : 19)
+        let quote = quoteLines(r)
+        return top(r, open: true) + (r.context == nil ? 0 : 18) + (quote == 0 ? 0 : CGFloat(quote) * line + 2 * quotePadding.height) + (r.next == nil ? 0 : 18) + (r.others.isEmpty ? 0 : 19)
             + 8 + buttons(r) + 10
     }
 
@@ -631,7 +631,7 @@ enum PopupBlockLayout {
         return min(max, Swift.max(1, Int((height / NSLayoutManager().defaultLineHeight(for: font)).rounded())))
     }
 
-    /// Rows shown (each at its height, hairline included): at most `maxRows`, and only as many as fit `room` (at least one).
+    /// Rows shown (each at its height): at most `maxRows`, and only as many as fit `room` (at least one).
     static func shown(_ heights: [CGFloat], room: CGFloat) -> Int {
         var count = min(heights.count, maxRows)
         while count > 1, height(heights, shown: count) > room { count -= 1 }
@@ -642,13 +642,10 @@ enum PopupBlockLayout {
 }
 
 /// The pop-up's buttons. Custom on purpose: the panel is never key, so system `.borderedProminent` buttons would draw in their
-/// grey inactive look. `prominent` fills with the level hue (one per pop-up); the rest have a soft fill and no outline (an edge
-/// only under Increase Contrast). `plain` (Hairline): flat until hovered.
+/// grey inactive look. `prominent` fills with the primary blue (one per pop-up); the rest have a soft fill (an edge only under
+/// Increase Contrast). `plain` (Hairline): flat until hovered.
 struct PopupButtonStyle: ButtonStyle {
     let theme: PopupTheme
-    let signal: Color
-    let ink: Color
-    let onSignal: Color
     var prominent = false
     var plain = false
     var padding: CGFloat = 10
@@ -664,19 +661,17 @@ struct PopupButtonStyle: ButtonStyle {
         @Environment(\.colorSchemeContrast) private var contrast
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: style.theme.buttonRadius, style: .continuous)
-            let rest = style.plain ? 0 : style.theme.buttonFill
-            let fill = hover ? rest + (style.theme.buttonHoverFill - style.theme.buttonFill) : rest
+            let theme = style.theme
             cfg.label
-                .font(style.theme.buttonFont)
+                .font(theme.buttonFont)
                 .padding(.horizontal, style.padding)
-                .padding(.vertical, 4)
-                .foregroundStyle(style.prominent ? style.onSignal : style.ink)
-                .background(shape.fill(style.prominent ? style.signal : style.ink.opacity(fill)))
-                .overlay(shape.strokeBorder(contrast == .increased && !style.prominent ? style.ink : .clear, lineWidth: 1.5))
+                .frame(height: 26)
+                .foregroundStyle(style.prominent ? theme.onPrimary : theme.ink)
+                .background(Capsule().fill(style.prominent ? theme.primary : hover ? theme.stroke : style.plain ? .clear : theme.soft))
+                .overlay(Capsule().strokeBorder(contrast == .increased && !style.prominent ? theme.ink : .clear, lineWidth: 1.5))
                 .opacity(style.prominent && hover ? 0.92 : 1)  // never brighten the fill: the text would lose contrast
                 .scaleEffect(cfg.isPressed ? 0.97 : 1)
-                .contentShape(shape)
+                .contentShape(Capsule())
                 .onHover { hover = $0 }
         }
     }

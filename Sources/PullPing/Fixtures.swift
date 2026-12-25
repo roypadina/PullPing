@@ -24,6 +24,35 @@ enum Fixtures {
         return store
     }
 
+    /// The sample store with 60 open items, for density checks: made-up repeats of the samples under other titles and numbers.
+    static func longStore(now: Date = Date()) -> Store {
+        let store = sampleStore(now: now)
+        let titles = ["Sort the export by date", "Cache avatars on disk", "Explain the release steps", "Drop the old export path", "Show the queue length",
+                      "Keep the session alive after sleep", "Let teams rename a workspace", "Log slow queries", "Trim long file names", "Warn before a full disk"]
+        let base = samplePRs(now: now).filter { $0.state == .open && !$0.hidden && !$0.muted }
+        store.setTracked { state in
+            for i in 0..<(60 - base.count) {
+                var pr = base[i % base.count]
+                let id = "\(pr.id)-\(i)"
+                pr.events = pr.events.map {
+                    PREvent(id: "\($0.id)-\(i)", prID: id, kind: $0.kind, actor: $0.actor, at: $0.at.addingTimeInterval(-Double(i) * 1900), summary: $0.summary,
+                            url: nil, isOwn: $0.isOwn)
+                }
+                var copy = TrackedPR(id: id, accountID: pr.accountID, firstTrackedAt: pr.firstTrackedAt)
+                (copy.isIssue, copy.isDiscussion, copy.category, copy.answered, copy.watched, copy.lastWord) = (pr.isIssue, pr.isDiscussion, pr.category, pr.answered, pr.watched, pr.lastWord)
+                (copy.repo, copy.number, copy.title, copy.url, copy.authorLogin) = (pr.repo, 200 + i, titles[i % titles.count], pr.url, pr.authorLogin)
+                (copy.roles, copy.isDraft, copy.ci, copy.mergeState, copy.reviewDecision, copy.autoMerge) = (pr.roles, pr.isDraft, pr.ci, pr.mergeState, pr.reviewDecision, pr.autoMerge)
+                (copy.checks, copy.reviewers, copy.requestedTeams, copy.headOID, copy.myReview) = (pr.checks, pr.reviewers, pr.requestedTeams, pr.headOID, pr.myReview)
+                (copy.headRef, copy.events) = (branch(copy.title), pr.events)
+                // Half of what can be read is read, so the list mixes both.
+                copy.lastReadAt = i % 2 == 0 ? now : pr.lastReadAt
+                copy.updatedAt = pr.events.last?.at ?? now
+                state.prs[id] = copy
+            }
+        }
+        return store
+    }
+
     /// Main window › Activity: notified events, phone, activity-only and muted ones, a run, a launch, one pull request no longer tracked.
     private static func sampleActivity(_ store: Store, now: Date) -> [ActivityEntry] {
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }

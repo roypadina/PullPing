@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prompt placeholder `{item}`: pull request, issue or discussion.
 
 ### Changed
+- **A new look** for the menu-bar panel and the notifications, light and dark. The panel opens with one sentence ("10 of 20 need you") and a ring that shows how your open items stand. Each item has a circle: its colour says whose turn it is, its icon whether it is a pull request, a review, an issue or a discussion. A click opens an item's details in full sentences; what waits on others folds into one line; the filters show their counts, and the header shrinks as you scroll, so long lists fit. Notifications say what happened in one plain sentence. Their styles, timing and buttons are the same.
 - A change made with `pullping` reaches the running app at once instead of within 30 seconds, and a change made in Settings at the same moment no longer replaces a whole list or group: both stay.
 - An event for a linked session that is open is handed to it instead of asking you; it is no longer held until you close it. A session that is working takes it at once, also within 10 minutes of the last run.
 - PullPing sees open sessions under every `~/.claude*` configuration folder, not only `~/.claude` and `$CLAUDE_CONFIG_DIR`.

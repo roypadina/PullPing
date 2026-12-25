@@ -23,7 +23,7 @@ final class ScreenshotRenderTests: XCTestCase {
             func save(_ name: String, _ view: some View, _ size: NSSize) throws {
                 try render(view, size: size, dark: dark, to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(suffix).png"))
             }
-            try save("status-panel", StatusPanelView(store: store), NSSize(width: 380, height: 520))
+            try save("status-panel", StatusPanelView(store: store), Self.panelSize)
             // Light only: offscreen, the dark sidebar's vibrant text renders black on near-black.
             if !dark { try save("main-window", MainView(store: store), NSSize(width: 1100, height: 680)) }
             try save("notification-banner", panel(PanelModel(pr: pr("PR_1"), events: Array(pr("PR_1").events.suffix(1)), alert: false, account: "@dana"), height: 200),
@@ -319,7 +319,7 @@ final class ScreenshotRenderTests: XCTestCase {
             try save("list-\(filter.rawValue)", PRListView(store: store, query: .constant("")), NSSize(width: 460, height: 1100))
         }
         store.selection = nil
-        try render(StatusPanelView(store: store), size: NSSize(width: 380, height: 520), dark: false, scrollToEnd: true,
+        try render(StatusPanelView(store: store), size: Self.panelSize, dark: false, scrollToEnd: true,
                    to: URL(fileURLWithPath: dir).appendingPathComponent("status-panel-end.png"))
         let pr = { store.tracked.prs[$0]! }
         let panels = VStack(spacing: 10) {
@@ -510,7 +510,7 @@ final class ScreenshotRenderTests: XCTestCase {
             panel.setTracked {  // a comment on a pull request waiting on others: the collapsed group gets a dot
                 $0.prs["PR_10"]?.events.append(PREvent(id: "EN", prID: "PR_10", kind: .comment, actor: "bob", at: Date(), summary: "", url: nil, isOwn: false))
             }
-            try save("indicators-panel", StatusPanelView(store: panel), NSSize(width: 380, height: 520), scrollToEnd: true)
+            try save("indicators-panel", StatusPanelView(store: panel), Self.panelSize, scrollToEnd: true)
             store.settings.badgeMode = .allUnread
             try save("indicators-menu-bar", MenuBarTab(store: store), NSSize(width: 580, height: 420))
             let bar = HStack(spacing: 24) {
@@ -542,7 +542,7 @@ final class ScreenshotRenderTests: XCTestCase {
             }
             func popover(_ name: String, _ store: Store, _ filter: Filter, account: String = "") throws {
                 defaults.register(defaults: [DefaultsKey.panelFilter: filter.rawValue, DefaultsKey.panelAccount: account])
-                try save("popover-\(name)", StatusPanelView(store: store).defaultAppStorage(defaults), NSSize(width: 380, height: 520))
+                try save("popover-\(name)", StatusPanelView(store: store).defaultAppStorage(defaults), Self.panelSize)
             }
             let store = Fixtures.sampleStore()
             store.selection = nil
@@ -595,7 +595,7 @@ final class ScreenshotRenderTests: XCTestCase {
             }.padding(12), NSSize(width: 3 * 412 + 12, height: 760))
             for (name, s, filter) in [("status-panel-repo", repoStore, Filter.needsMe), ("status-panel-repo-empty", repoEmpty, .myPRs)] {
                 defaults.register(defaults: [DefaultsKey.panelFilter: filter.rawValue, DefaultsKey.panelAccount: ""])
-                try save(name, StatusPanelView(store: s).defaultAppStorage(defaults), NSSize(width: 380, height: 520))
+                try save(name, StatusPanelView(store: s).defaultAppStorage(defaults), Self.panelSize)
             }
             repoStore.selection = nil
             try save("main-repo", MainView(store: repoStore), NSSize(width: 1180, height: 720))

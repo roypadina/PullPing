@@ -19,16 +19,16 @@ private func rgb(_ hex: UInt32) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
 }
 
-/// Signal hues. Light variants are deep (≥ 6:1 on #ECECEC), dark variants bright (≥ 5:1 on dark material),
-/// so they pass as text at caption size. State is never carried by colour alone: every use has a symbol and a word.
+/// Signal hues, the look's own (`PopupTheme.soft`): deep in light mode, pale in dark, so they pass as text at caption size.
+/// State is never carried by colour alone: every use has a symbol and a word.
 enum Theme {
-    static let needsYou = PopupTheme.nativeGlass.needsYou  // amber
-    static let good = PopupTheme.nativeGlass.good          // green
-    static let bad = PopupTheme.nativeGlass.bad            // red
-    static let merged = PopupTheme.nativeGlass.merged      // purple
+    static let needsYou = PopupTheme.soft.hue(.needsYou)  // amber
+    static let good = PopupTheme.soft.hue(.good)          // green
+    static let bad = PopupTheme.soft.hue(.bad)            // red
+    static let merged = PopupTheme.soft.hue(.merged)      // purple
     static let neutral = Color.secondary
     /// Text on a filled signal button: white on the deep light fills, ink on the bright dark fills.
-    static let onSignal = PopupTheme.nativeGlass.onSignal
+    static let onSignal = PopupTheme.soft.onSignal
     /// Ko-fi red, the support card's Tip button (MeetAlert's values).
     static let kofi = dyn(light: rgb(0xC8302D), dark: rgb(0xFF5E5B), hcLight: rgb(0xA32320), hcDark: rgb(0xFF8783))
     /// The support card's base tint over `.regularMaterial`: navy ink, not neutral black.
@@ -36,7 +36,7 @@ enum Theme {
 
     static let panelWidth: CGFloat = 420
     /// The open Island's most, the default pop-up (`AlertStyle.expanded`); renders size their pictures with it.
-    static let panelHeight: CGFloat = 270
+    static let panelHeight: CGFloat = 310
 }
 
 extension EventKind {
@@ -75,7 +75,7 @@ extension EventKind {
     var symbol: String { look.symbol }
     var level: PopupLevel { look.level }
     /// Lists and chips keep the system's secondary for neutral; the panels use the theme's.
-    var hue: Color { look.level == .neutral ? Theme.neutral : PopupTheme.nativeGlass.hue(look.level) }
+    var hue: Color { look.level == .neutral ? Theme.neutral : PopupTheme.soft.hue(look.level) }
 }
 
 /// Small capsule: symbol in the hue plus a word, so the state never rests on colour.
@@ -83,6 +83,8 @@ struct Chip: View {
     let text: String
     let symbol: String
     var tint: Color = Theme.neutral
+    /// The open pop-up's pill takes its colours from this (`LookPill`).
+    var level = PopupLevel.neutral
 
     var body: some View {
         HStack(spacing: 3) {
@@ -109,13 +111,13 @@ struct NewDot: View {
 }
 
 extension Attention.Lead.Tone {
-    var color: Color {
+    var level: PopupLevel {
         switch self {
-        case .needsYou: Theme.needsYou
-        case .good: Theme.good
-        case .bad: Theme.bad
-        case .merged: Theme.merged
-        case .neutral: Theme.neutral
+        case .needsYou: .needsYou
+        case .good: .good
+        case .bad: .bad
+        case .merged: .merged
+        case .neutral: .neutral
         }
     }
 }
@@ -124,26 +126,30 @@ extension TrackedPR {
     /// Issue, the status chip of its bucket (`Attention.lead`), the reminder, Draft, CI and Muted, in reading order.
     var chips: [Chip] {
         var chips: [Chip] = []
-        if isIssue { chips.append(Chip(text: "Issue", symbol: "smallcircle.filled.circle")) }
-        if isDiscussion { chips.append(Chip(text: category.map { "Discussion · \($0)" } ?? "Discussion", symbol: "quote.bubble")) }
-        if answered == true { chips.append(Chip(text: "Answered", symbol: "checkmark.bubble", tint: Theme.good)) }
-        let lead = Attention.lead(self)
-        if let lead { chips.append(Chip(text: lead.text, symbol: lead.symbol, tint: lead.tone.color)) }
-        if Attention.reminderDue(self) {
-            chips.append(Chip(text: "Reminder", symbol: "alarm", tint: Theme.needsYou))
-        } else if let remindAt {
-            chips.append(Chip(text: "Remind " + Remind.label(remindAt, now: Date()), symbol: "alarm"))
+        func add(_ text: String, _ symbol: String, _ level: PopupLevel = .neutral) {
+            let plain = [.neutral, .waiting].contains(level)
+            chips.append(Chip(text: text, symbol: symbol, tint: plain ? Theme.neutral : PopupTheme.soft.hue(level), level: level))
         }
-        if state == .open && isDraft && Attention.bucket(self) != .draft { chips.append(Chip(text: "Draft", symbol: "circle.dashed")) }
+        if isIssue { add("Issue", "smallcircle.filled.circle") }
+        if isDiscussion { add(category.map { "Discussion · \($0)" } ?? "Discussion", "quote.bubble") }
+        if answered == true { add("Answered", "checkmark.bubble", .good) }
+        let lead = Attention.lead(self)
+        if let lead { add(lead.text, lead.symbol, lead.tone == .neutral ? (LookState(self) == .waiting ? .waiting : .neutral) : lead.tone.level) }
+        if Attention.reminderDue(self) {
+            add("Reminder", "alarm", .needsYou)
+        } else if let remindAt {
+            add("Remind " + Remind.label(remindAt, now: Date()), "alarm")
+        }
+        if state == .open && isDraft && Attention.bucket(self) != .draft { add("Draft", "circle.dashed") }
         if state == .open && !(lead?.text.hasPrefix("CI") ?? false) {  // the status chip may already be about CI
             switch ci {
-            case .success: chips.append(Chip(text: "CI passed", symbol: "checkmark.circle", tint: Theme.good))
-            case .failure: chips.append(Chip(text: "CI failed", symbol: "xmark.circle", tint: Theme.bad))
-            case .pending: chips.append(Chip(text: "CI running", symbol: "circle.dotted", tint: Theme.needsYou))
+            case .success: add("CI passed", "checkmark.circle", .good)
+            case .failure: add("CI failed", "xmark.circle", .bad)
+            case .pending: add("CI running", "circle.dotted", .waiting)
             case .none: break
             }
         }
-        if muted { chips.append(Chip(text: "Muted", symbol: "bell.slash")) }
+        if muted { add("Muted", "bell.slash") }
         return chips
     }
 }

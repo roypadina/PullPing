@@ -1,0 +1,253 @@
+import PullPingCore
+import SwiftUI
+
+/// One item in the open pop-up: circle (colour = whose turn, icon = kind), title, where and when, pills; opened, its details.
+/// Three heights: `roomy`, `dense` for long lists (the pill shares the line with the repository) and `slim` for what needs nothing.
+struct LookRow: View {
+    enum Size { case roomy, dense, slim }
+    let pr: TrackedPR
+    /// "Work", only when the list mixes accounts.
+    let account: String?
+    let size: Size
+    /// Settings › Menu Bar's reasons.
+    let counting: Set<NeedReason>
+    let now: Date
+    /// Opened: its details.
+    var details: LookDetails?
+    /// A click on the row, not on its details: text is selected and buttons are pressed there.
+    var click: () -> Void = {}
+    let open: () -> Void
+    @State private var hovering = false
+    @Environment(\.popupTheme) private var theme
+
+    /// What needs me, or is unread, gets the room; the rest is one slim line and a half.
+    static func size(_ pr: TrackedPR, count: Int, counting: Set<NeedReason>) -> Size {
+        guard LookState(pr, counting: counting).needsMe || Attention.isAttention(pr) else { return .slim }
+        return count > longList ? .dense : .roomy
+    }
+    static let longList = 12
+
+    private var unread: Bool { Attention.unread(pr) > 0 }
+    private var pills: [Chip] { pr.pills(counting: counting) }
+    private var state: LookState { LookState(pr, counting: counting) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 11) {
+                LookCircle(level: state.level, symbol: pr.kindSymbol, size: size == .slim ? 24 : 28, unread: unread)
+                VStack(alignment: .leading, spacing: size == .slim ? 1 : 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: pr.title)
+                            .font(Look.font(size == .slim ? 13 : 14, Attention.isAttention(pr) ? .bold : .semibold))
+                            .foregroundStyle(pr.muted ? theme.secondaryInk : theme.ink)
+                            .lineLimit(size == .roomy ? 2 : 1).fixedSize(horizontal: false, vertical: true)
+                            .help(pr.title)
+                        Spacer(minLength: 0)
+                        trailing
+                    }
+                    if size == .roomy {
+                        meta
+                        LookFlow { ForEach(Array(pills.enumerated()), id: \.offset) { pill($0.element) } }.padding(.top, 1)
+                    } else {
+                        HStack(spacing: 6) {
+                            // The number never truncates: first a long status does, then who did what.
+                            let pills = pills, first = lead(pills)
+                            if let first { pill(pills[first]).layoutPriority(1) }
+                            ForEach(Array(pills.enumerated().filter { $0.offset != first }), id: \.offset) { pill($0.element, iconOnly: true).layoutPriority(2) }
+                            Text(verbatim: "\(pr.repo.split(separator: "/").last ?? "") #\(pr.number)").fixedSize().layoutPriority(2)
+                            ViewThatFits(in: .horizontal) {
+                                let more = [account, pr.events.last?.line].compactMap { $0 }
+                                ForEach((0..<more.count).reversed(), id: \.self) { Text(verbatim: "· " + more[0...$0].joined(separator: " · ")).lineLimit(1) }
+                                Color.clear.frame(width: 0, height: 1)
+                            }
+                        }
+                        .font(Look.font(12)).foregroundStyle(theme.secondaryInk)
+                    }
+                }
+            }
+            .padding(.horizontal, 11).padding(.vertical, size == .slim ? 7 : 9)
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture(count: 2).onEnded { open() })
+            .onTapGesture { click() }
+            if let details { details.padding(.leading, size == .slim ? 46 : 50).padding([.trailing, .bottom], 11) }
+        }
+        .onHover { hovering = $0 }
+    }
+
+    /// The pill that keeps its words on a one-line row: the status, not the kind (the circle's icon says that).
+    private func lead(_ chips: [Chip]) -> Int? {
+        chips.firstIndex { $0.text == Attention.lead(pr)?.text } ?? chips.firstIndex { $0.level != .neutral } ?? chips.indices.first
+    }
+
+    private func pill(_ chip: Chip, iconOnly: Bool = false) -> some View {
+        LookPill(text: chip.text, symbol: chip.symbol, level: chip.level, iconOnly: iconOnly)
+    }
+
+    /// The age; under the pointer, a button that opens the item.
+    private var trailing: some View {
+        ZStack(alignment: .trailing) {
+            Text(verbatim: pr.events.last.map { shortAge($0.at, now: now) } ?? "").font(Look.font(11.5)).foregroundStyle(theme.secondaryInk)
+                .monospacedDigit().opacity(hovering ? 0 : 1)
+            if hovering {
+                Button(action: open) { Image(systemName: "arrow.up.right.square").font(.system(size: 13, weight: .bold)).foregroundStyle(theme.primary) }
+                    .buttonStyle(.plain).help("Open in browser (↩)")
+            }
+        }
+        .fixedSize()
+        .accessibilityHidden(true)  // the row's label and actions have both
+    }
+
+    /// "octo-org/widgets #123 · Work · alice approved".
+    private var meta: some View {
+        Text(verbatim: ["\(pr.repo) #\(pr.number)", account, pr.events.last?.line].compactMap { $0 }.joined(separator: " · "))
+            .font(Look.font(12)).foregroundStyle(theme.secondaryInk).lineLimit(1).truncationMode(.tail)
+    }
+
+    /// "New. Fix flaky test, Pull request, octo-org/widgets #128, Work, Changes requested by @carol, CI failed · 2m".
+    static func spoken(_ pr: TrackedPR, account: String?, counting: Set<NeedReason>, now: Date) -> String {
+        ([Attention.unread(pr) > 0 ? "New" : nil, pr.title, pr.kindWord, "\(pr.repo) number \(pr.number)", account] + pr.pills(counting: counting).map(\.text)
+            + [pr.events.last.map { "\($0.line), \(relativeAge($0.at, now: now))" }]).compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// An opened row: a pale panel with small headings and full sentences, then the usual next clicks. Everything else stays in the
+/// row's right-click menu.
+struct LookDetails: View {
+    let store: Store
+    let pr: TrackedPR
+    let open: () -> Void
+    @Environment(\.popupTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(LookText.details(pr, counting: store.settings.badgeReasons, me: store.account(pr.accountID)?.login, agent: agent, now: store.now),
+                    id: \.heading) { detail in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: detail.heading).font(Look.font(11.5, .semibold)).foregroundStyle(theme.secondaryInk)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(Array(detail.lines.enumerated()), id: \.offset) { _, line in
+                        Text(verbatim: line).font(Look.font(12.5)).foregroundStyle(theme.ink).lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    }
+                }
+            }
+            LookFlow(spacing: 6) {
+                Button("Open", systemImage: "arrow.up.right.square", action: open).buttonStyle(LookButtonStyle(primary: true)).help("Open in browser (↩)")
+                Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }.buttonStyle(LookButtonStyle())
+                Button("Remind…") { store.askReminder([pr.id]) }.buttonStyle(LookButtonStyle())
+                Button { MainWindow.shared.show(select: pr.id) } label: { Image(systemName: "macwindow") }
+                    .buttonStyle(LookButtonStyle()).help("Show in the main window (⌘↩)").accessibilityLabel("Show in Window")
+            }
+            .padding(.top, 2)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.soft))
+    }
+
+    /// A running background draft, an automatic run that waits, or the linked session.
+    private var agent: [String] {
+        var lines: [String] = []
+        if let run = store.backgroundRun(for: pr), run.status?.isActive == true { lines.append("\(run.background?.title ?? "A run") is \(run.status?.word ?? "running").") }
+        lines += store.delayed(pr.id).map { $0.text + "." }
+        if let waiting = store.agentButtons(pr, events: [], offers: [], now: store.now).waiting { lines.append(waiting + ".") }
+        if let link = store.link(for: pr) { lines.append("A \(link.agent.title) session is linked to it.") }
+        return lines
+    }
+}
+
+/// A folded group in one line: "3 waiting on others". A dot while something in it is new.
+struct LookFold: View {
+    let section: ListSection
+    let open: Bool
+    let now: Date
+    let toggle: () -> Void
+    @Environment(\.popupTheme) private var theme
+
+    var body: some View {
+        let level: PopupLevel = section.title == "Drafts" ? .neutral : .waiting
+        let new = section.prs.contains { Attention.isNew($0, now: now) }
+        Button(action: toggle) {
+            HStack(spacing: 11) {
+                LookCircle(level: level, symbol: section.title == "Drafts" ? "pencil" : section.title == "Reviewed" ? "checkmark" : "clock", size: 24, unread: !open && new)
+                Text(verbatim: LookText.fold(section.title, section.prs.count)).font(Look.font(13, .bold)).foregroundStyle(theme.hue(level))
+                Spacer(minLength: 0)
+                Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.secondaryInk)
+            }
+            .padding(.horizontal, 11).padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(section.title), \(section.prs.count)" + (!open && new ? ", new activity" : ""))
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
+    }
+}
+
+/// The soft rounded card rows sit in.
+struct LookCard: ViewModifier {
+    @Environment(\.popupTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        content.background(shape.fill(theme.surface)).overlay(shape.strokeBorder(contrast == .increased ? theme.ink : theme.stroke))
+    }
+}
+
+/// Nothing to list: a big circle, one friendly line, what comes next.
+struct LookEmpty<Action: View>: View {
+    var level = PopupLevel.good
+    let symbol: String
+    let title: String
+    var text = ""
+    @ViewBuilder var action: () -> Action
+    @Environment(\.popupTheme) private var theme
+
+    var body: some View {
+        VStack(spacing: 8) {
+            LookCircle(level: level, symbol: symbol, size: 52).padding(.bottom, 4)
+            Text(verbatim: title).font(Look.font(16, .bold)).foregroundStyle(theme.ink)
+            if !text.isEmpty { Text(verbatim: text).font(Look.font(13)).foregroundStyle(theme.secondaryInk).frame(maxWidth: 300) }
+            action().padding(.top, 6)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+    }
+}
+
+extension LookEmpty where Action == EmptyView {
+    init(level: PopupLevel = .good, symbol: String, title: String, text: String = "") {
+        self.init(level: level, symbol: symbol, title: title, text: text) { EmptyView() }
+    }
+}
+
+/// The open pop-up's empty states: no accounts, first load (or it failed), nothing needs me, nothing in this list.
+struct LookEmptyState: View {
+    let store: Store
+    let filter: Filter
+    let scope: Scope
+
+    var body: some View {
+        if store.accounts.isEmpty {
+            LookEmpty(level: .info, symbol: "person.badge.plus", title: "Add your GitHub account", text: "Your pull requests, reviews and issues show up here.") {
+                Button("Add Account…") { SettingsWindow.shared.show(tab: "Accounts") }.buttonStyle(LookButtonStyle(primary: true))
+            }
+        } else if let first = store.firstSync.first {
+            if store.offline || store.hasError {
+                LookEmpty(level: .bad, symbol: "wifi.exclamationmark", title: "Nothing to show yet", text: "PullPing keeps trying. The reason is above.")
+            } else {
+                LookEmpty(level: .waiting, symbol: "arrow.down", title: "Getting \(first.displayName)", text: "The first time takes a moment.")
+            }
+        } else if filter == .needsMe {
+            let waiting = store.prs(scope, .myPRs).filter { LookState($0) == .waiting }.count
+            LookEmpty(symbol: "checkmark", title: "Nothing needs you",
+                      text: waiting == 0 ? "Reviews to do and pull requests to fix or merge appear here."
+                          : "\(waiting) of your pull requests \(waiting == 1 ? "is" : "are") waiting on others.")
+        } else {
+            LookEmpty(symbol: "checkmark", title: "Nothing here. All good!",
+                      text: filter == .issues ? "Open issues you are part of, and issues in repositories you track, appear here."
+                          : filter == .discussions ? "Open discussions in your watched repositories appear here." : "")
+        }
+    }
+}

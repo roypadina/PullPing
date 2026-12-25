@@ -710,7 +710,7 @@ struct NotificationContent: View {
                 })
         }
         if let note = model.note {
-            return PopupContent(level: .needsYou, symbol: "bolt.fill", state: note.title, detail: note.text, detailLines: 3,
+            return PopupContent(level: .needsYou, symbol: "bolt.fill", headline: note.title, state: note.title, detail: note.text, detailLines: 3,
                                 actions: model.actions.enumerated().map { i, action in
                                     PopupAction(title: action.title, symbol: action.symbol ?? "gearshape", prominent: i == 0,
                                                 run: { action.run(); onDismiss() })
@@ -767,6 +767,7 @@ struct NotificationContent: View {
         let asked = lead?.reason == .update ? nil : lead?.reason
         let sentence = event.flatMap { PopupText.sentence($0, reason: lead?.reason, pr: pr, now: now) }
         let said = event.flatMap { $0.excerpt ?? PopupText.excerpt($0.summary) }
+        let context = sentence == nil && said != nil ? event.flatMap { PopupText.context($0, pr: pr) } : nil
         let others = model.events.reversed().filter { $0.id != event?.id }.map(Self.shortLine)
         var chips = event.map { ["\(Self.ago($0.at, now: now)) ago"] } ?? []
         if pr.isPullRequest {
@@ -782,6 +783,8 @@ struct NotificationContent: View {
         return PopupContent(
             level: lead.map { asked?.look.level ?? $0.event.kind.level } ?? .neutral,
             symbol: lead.map { asked?.look.symbol ?? $0.event.kind.symbol } ?? "bell",
+            kind: pr.kindSymbol,
+            headline: sentence ?? context ?? event?.line,
             state: lead.map { asked?.panelTitle ?? PopupText.kindTitle($0.event, pr: pr) } ?? "Update",
             stateDetail: [model.events.count > 1 ? "\(model.events.count) updates" : nil,
                           model.snoozedAt.map { "⏰ Snoozed \(Self.ago($0, now: now)) ago" }].compactMap { $0 }.joined(separator: " · ").nilIfEmpty,
@@ -790,7 +793,7 @@ struct NotificationContent: View {
             branch: pr.isPullRequest ? pr.headRef : nil,
             subMeta: pr.isPullRequest ? nil : ([pr.noun.capitalized, pr.category] + ["opened by \(pr.authorLogin)"]).compactMap { $0 }.joined(separator: " · "),
             who: event.map { [$0.actor == "CI" ? nil : $0.actor, Self.ago($0.at, now: now)].compactMap { $0 }.joined(separator: " · ") },
-            context: sentence == nil && said != nil ? event.flatMap { PopupText.context($0, pr: pr) } : nil,
+            context: context,
             detail: sentence ?? said ?? event?.line,
             detailLines: model.starts == nil ? 3 : 2,
             next: model.starts != nil ? nil : (model.run == nil ? model.waiting : nil) ?? event.flatMap { PopupText.next($0, reason: lead?.reason, pr: pr) },
@@ -813,8 +816,8 @@ extension PopupView {
     func waitingRow(_ c: PopupContent, lines: Int, @ViewBuilder buttons: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(Image(systemName: "clock")).foregroundStyle(tint(theme.secondaryInk)).accessibilityHidden(true)
-                Text(verbatim: c.run?.text ?? "").foregroundStyle(tint(theme.secondaryInk)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+                Text(Image(systemName: "clock")).foregroundStyle(theme.hue(.waiting)).accessibilityHidden(true)
+                Text(verbatim: c.run?.text ?? "").foregroundStyle(theme.ink).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
                     .popupTip(c.run?.text ?? "", floats: floats, pointer: false)
                 Spacer(minLength: 4)
                 ForEach(Array(c.runActions.enumerated()), id: \.offset) { _, action in button(action, plain: false).fixedSize() }

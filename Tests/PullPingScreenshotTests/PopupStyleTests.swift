@@ -57,21 +57,21 @@ final class PopupStyleTests: XCTestCase {
         typealias L = PopupBlockLayout
         XCTAssertEqual(L.shown(Array(repeating: L.row, count: 6), room: .greatestFiniteMagnitude), 5)
         XCTAssertEqual(L.shown(Array(repeating: L.row, count: 2), room: .greatestFiniteMagnitude), 2)
-        XCTAssertEqual(L.row, 82, "state line, title, repository and branch")
-        XCTAssertEqual(L.height([L.row, L.row], shown: 2), 36 + 2 * 82 + 44)
+        XCTAssertEqual(L.row, 88, "state line, title, repository and branch")
+        XCTAssertEqual(L.height([L.row, L.row], shown: 2), 36 + 2 * 88 + 44)
         XCTAssertEqual(L.shown([200, 200, 200], room: 36 + 2 * 200 + 44), 2, "only what fits")
         XCTAssertEqual(L.shown([200, 200], room: 10), 1, "at least one row")
         XCTAssertEqual(AlertStyle.digest.expandedHeight, L.maxHeight)
         // Open: the title's lines, who said it where, the quote's lines (≤ 5), "+N more", the buttons.
         var row = PopupContent(level: .needsYou, symbol: "at", state: "Mentioned", title: "Short", detail: "One line")
-        XCTAssertEqual(L.openHeight(row), 141, "82 + 15 + 8 + 26 + 10")
+        XCTAssertEqual(L.openHeight(row), 159, "88 + 15 + 12 around the quote + 8 + 26 + 10")
         row.context = "sam mentioned you in a comment"
         row.others = ["CI passed"]
         row.title = String(repeating: "A long pull request title ", count: 4)
         row.detail = String(repeating: "word ", count: 300)
         XCTAssertEqual(L.titleLines(row), 2)
         XCTAssertEqual(L.quoteLines(row), 5, "the quote stops at 5 lines")
-        XCTAssertEqual(L.openHeight(row), 255, "82 + 17 + 18 + 5 × 15 + 19 + 8 + 26 + 10")
+        XCTAssertEqual(L.openHeight(row), 273, "88 + 17 + 18 + 5 × 15 + 12 + 19 + 8 + 26 + 10")
         XCTAssertEqual(L.lines(nil, font: .systemFont(ofSize: 12), width: 300, max: 5), 0)
         let six = content(PanelModel.sampleDigest(6))
         XCTAssertEqual(six.rows.count, 6)
@@ -247,8 +247,8 @@ final class PopupStyleTests: XCTestCase {
         }
     }
 
-    /// Every text token of every theme reaches 4.5:1, light and dark: ink, secondary ink and each level hue on the opaque card
-    /// surface and on the Island, and the filled button's text on each hue. A new theme is checked by adding it to `all`.
+    /// Every text of every theme reaches 4.5:1, light and dark, on each surface it is drawn on: the header's gradient (both
+    /// ends), cards, pills, circles and the filled button. A new theme is checked by adding it to `all`.
     func test_themeContrast() {
         var dark = EnvironmentValues()
         dark.colorScheme = .dark
@@ -271,18 +271,23 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertNotEqual(rgb(Theme.needsYou, dark, over: (0, 0, 0)).0, rgb(Theme.needsYou, light, over: (0, 0, 0)).0, accuracy: 0.01,
                           "dynamic hues resolve per environment")
         for theme in PopupTheme.all {
-            // (background, environment): the card in light and dark, and the Island (always dark).
-            for (place, background, env) in [("card light", theme.surfaceOpaque, light), ("card dark", theme.surfaceOpaque, dark),
-                                              ("island", theme.islandFill, dark)] {
-                let base = rgb(background, env, over: (1, 1, 1))
-                var texts: [(String, Color)] = [("ink", theme.ink), ("secondaryInk", theme.secondaryInk)]
-                texts += PopupLevel.allCases.map { ("\($0)", theme.hue($0)) }
-                for (name, color) in texts {
-                    XCTAssertGreaterThanOrEqual(ratio(rgb(color, env, over: base), base), 4.5, "\(theme.id) \(place): \(name)")
+            for (mode, env) in [("light", light), ("dark", dark)] {
+                func check(_ name: String, _ text: Color, on background: Color) {
+                    let base = rgb(background, env, over: (1, 1, 1))
+                    XCTAssertGreaterThanOrEqual(ratio(rgb(text, env, over: base), base), 4.5, "\(theme.id) \(mode): \(name)")
                 }
+                let surfaces = [("window", theme.window), ("card", theme.surface), ("header top", theme.heroTop), ("header bottom", theme.heroBottom), ("soft", theme.soft)]
+                for (place, surface) in surfaces {
+                    check("ink on \(place)", theme.ink, on: surface)
+                    check("secondaryInk on \(place)", theme.secondaryInk, on: surface)
+                    check("primary on \(place)", theme.primary, on: surface)
+                }
+                check("the filled button", theme.onPrimary, on: theme.primary)
                 for level in PopupLevel.allCases {
-                    let fill = rgb(theme.hue(level), env, over: base)
-                    XCTAssertGreaterThanOrEqual(ratio(rgb(theme.onSignal, env, over: fill), fill), 4.5, "\(theme.id) \(place): onSignal on \(level)")
+                    check("\(level) on its pill", theme.hue(level), on: theme.pill(level))
+                    check("\(level) on a card", theme.hue(level), on: theme.surface)
+                    check("the icon in the \(level) circle", theme.circleInk, on: theme.pastel(level))
+                    check("onSignal on \(level)", theme.onSignal, on: theme.hue(level))
                 }
             }
         }
@@ -306,7 +311,7 @@ extension ScreenshotRenderTests {
         /// A panel on a desktop-like backdrop, `pad` around its whole (fixed) frame.
         @discardableResult
         func shot(_ name: String, _ model: PanelModel, open: Bool, dark: Bool, appearance: NSAppearance.Name? = nil,
-                  theme: PopupTheme = .nativeGlass) throws -> NSBitmapImageRep {
+                  theme: PopupTheme = .soft) throws -> NSBitmapImageRep {
             let size = model.style.panelSize
             return try render(content(model, open: open).environment(\.popupTheme, theme).padding(16).background(Self.backdrop(dark)),
                               size: NSSize(width: size.width + 32, height: size.height + 32), dark: dark, appearance: appearance, to: file(name))
@@ -374,15 +379,8 @@ extension ScreenshotRenderTests {
                 for (state, open) in states {
                     for (mode, dark) in modes {
                         let name = "\(theme.id)-\(style.rawValue)-\(c.rawValue)-\(state)-\(mode)"
-                        let bitmap = try shot(name, styled(c, style), open: open, dark: dark, theme: theme)
+                        try shot(name, styled(c, style), open: open, dark: dark, theme: theme)
                         images.append(name)
-                        if style == .island, dark, let light = NSBitmapImageRep(data: try Data(contentsOf: file(name.replacingOccurrences(of: "-dark", with: "-light")))) {
-                            // The Island is the same in both appearances, minus the backdrop: compare its middle row.
-                            let y = 16 + 18
-                            for x in stride(from: 40, to: Int(Theme.panelWidth) - 40, by: 7) {
-                                XCTAssertEqual(Self.pixel(bitmap, (x + 16 + 24) * 2, y * 2), Self.pixel(light, (x + 16 + 24) * 2, y * 2), "\(name) x=\(x)")
-                            }
-                        }
                     }
                 }
             }

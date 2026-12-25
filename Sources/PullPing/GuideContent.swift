@@ -46,7 +46,7 @@ enum GuideApp {
                   picture: "A notification panel: a review request.", art: .notifications),
         GuidePage(tour: "pop-up-style", introduced: "0.9.0", updated: "0.11.0", changed: "Every case is an Island now, with the repository, branch and what was said.",
                   title: "Choose how notifications look",
-                  text: "Every notification is an Island: a dark card with the repository, branch and what was said. Point at it for a detail card; two or more at once share one card. Pick Hairline or Capsule per case in Settings › Pop-ups.",
+                  text: "Every notification is an Island: a card with the repository, branch and what was said. Point at it for a detail card; two or more at once share one card. Pick Hairline or Capsule per case in Settings › Pop-ups.",
                   picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and Updates in a group set to Click to expand.", art: .popupLadder),
         GuidePage(tour: "window", introduced: "0.8.0",
                   title: "Every list in one window",
@@ -71,7 +71,7 @@ enum GuideApp {
                   picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar"),
         GuidePage(news: "pop-up-styles", introduced: "0.9.0",
                   title: "New pop-up styles",
-                  text: "Notifications come in three styles: Hairline is a full card, Capsule a one-line pill and Island a dark card. Point at a Capsule to open it, or pin it open. Two or more at once share one card, newest first.",
+                  text: "Notifications come in three styles: Hairline is a plain card, Capsule a one-line pill and Island a card in PullPing's sky colours. Point at a Capsule to open it, or pin it open. Two or more at once share one card, newest first.",
                   picture: "A review request as a Hairline card, a mention as a Capsule and a new comment as an Island.", art: .popupStyles,
                   guide: "pop-up-style"),
         GuidePage(news: "digest", introduced: "0.9.0", updated: "0.10.0", changed: "Click a row to open it; nothing moves other pop-ups any more.",
@@ -141,7 +141,7 @@ struct GuidePicture: View {
         ]))
         case .popupStyles: popupStyles
         case .popupLadder: popupLadder
-        case .popupDigest: popup(.review, .digest, scale: 0.4, rows: 4, open: 0)
+        case .popupDigest: popup(.review, .digest, scale: 0.35, rows: 4, open: 0)
         }
     }
 
@@ -208,18 +208,19 @@ struct GuidePicture: View {
     // MARK: pictures
 
     private func row(_ pr: TrackedPR) -> some View {
-        PRRow(pr: pr, account: nil, now: Self.now)
+        LookRow(pr: pr, account: nil, size: .dense, counting: Set(NeedReason.counted), now: Self.now) {}.modifier(LookCard())
     }
 
-    /// A list section's header as the window writes it, "To Review (1)"; the panel's has no count.
-    private func header(_ title: String, _ count: Int? = nil) -> some View {
-        Text(verbatim: count.map { "\(title) (\($0))" } ?? title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+    /// A list section's heading, "To Review 1".
+    private func header(_ title: String, _ count: Int) -> some View {
+        (Text(title) + Text(verbatim: "  \(count)").foregroundStyle(Look.theme.secondaryInk)).font(Look.font(13, .heavy)).foregroundStyle(Look.theme.ink)
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+            .background(Look.theme.window)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Look.theme.stroke))
     }
 
     private var menuBar: some View {
@@ -237,21 +238,25 @@ struct GuidePicture: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
             .background(.bar)
             card {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text("Pull Requests").font(.headline)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 10) {
+                        LookRing(counts: [(.fix, 1), (.turn, 1), (.ready, 1)], size: 34)
+                        Text(verbatim: LookText.headline(needs: prs.count, open: 5, accounts: true, firstSync: false, failed: false)).font(Look.font(15, .heavy))
+                            .foregroundStyle(Look.theme.ink)
                         Spacer()
-                        Label("Needs Me \(prs.count)", systemImage: Filter.needsMe.symbol).font(.callout)
                     }
-                    Text(Attention.breakdown(prs)).font(.caption).foregroundStyle(Theme.needsYou).padding(.bottom, 3)
-                    header("To Review")
-                    row(Self.review)
-                    header("Your Pull Requests")
-                    row(Self.fix)
+                    .padding(.horizontal, 10).frame(height: 46).background(Look.hero)
+                    VStack(alignment: .leading, spacing: 5) {
+                        header("To Review", 1)
+                        row(Self.review)
+                        header("Your Pull Requests", 2)
+                        row(Self.fix)
+                    }
+                    .padding(.horizontal, 9).padding(.bottom, 9)
                 }
-                .padding(8)
             }
-            .frame(width: 340)
+            .frame(width: 350)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.trailing, 50)
         }
         .padding(.top, 4)
@@ -301,7 +306,6 @@ struct GuidePicture: View {
             VStack(alignment: .leading, spacing: 4) {
                 header("To Review", 1)
                 row(Self.review)
-                Divider()
                 header("Your Pull Requests", 2)
                 row(Self.fix)
                 row(Self.merge)
@@ -315,7 +319,7 @@ struct GuidePicture: View {
         let model = PanelModel(pr: pr, events: pr.events, alert: true, account: "@alex", actions: actions)
         model.starts = starts
         return NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }, forceExpanded: true)
-            .frame(height: 190, alignment: .top)  // the card, not the panel's empty room below it
+            .frame(height: 200, alignment: .top)  // the card, not the panel's empty room below it
     }
 
     private var notifications: some View {
@@ -343,7 +347,6 @@ struct GuidePicture: View {
             VStack(alignment: .leading, spacing: 4) {
                 header("To Review", 1)
                 row(Self.review)
-                Divider()
                 header("Your Pull Requests", 2)
                 row(Self.fix)
                 Spacer(minLength: 0)
@@ -417,8 +420,8 @@ struct GuidePicture: View {
         model.style = style
         let view = NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in })
         model.block.expanded = open.map { model.rows[$0].pr.id }
-        // An open card sizes to its text inside the panel's frame: the sample's card is under 180 pt.
-        let height = style == .digest ? model.block.height(view.content.rows) : style.collapsed?.height ?? 180
+        // An open card sizes to its text inside the panel's frame: the sample's card is under 215 pt.
+        let height = style == .digest ? model.block.height(view.content.rows) : style.collapsed?.height ?? 215
         return view
             .frame(width: Theme.panelWidth, height: height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
@@ -428,15 +431,15 @@ struct GuidePicture: View {
     /// What's New hero: the three styles, each with its name and one line.
     private var popupStyles: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 16) {
-            ForEach([(AlertStyle.hairline, PopupCase.review, "A full card, always open"), (.capsule, .direct, "A one-line pill that opens up"),
-                     (.island, .comments, "A dark card, always open")], id: \.0) { style, c, line in
+            ForEach([(AlertStyle.hairline, PopupCase.review, "A plain card, always open"), (.capsule, .direct, "A one-line pill that opens up"),
+                     (.island, .comments, "PullPing's sky colours, always open")], id: \.0) { style, c, line in
                 GridRow {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(style.name).font(.callout.weight(.semibold))
                         Text(line).font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(width: 130, alignment: .leading)
-                    popup(c, style, scale: style == .capsule ? 0.6 : 0.44)
+                    popup(c, style, scale: style == .capsule ? 0.54 : 0.36)
                 }
             }
         }
@@ -450,7 +453,7 @@ struct GuidePicture: View {
                          (.capsule, .fix, "a choice")], id: \.0) { style, c, cases in
                     VStack(alignment: .leading, spacing: 3) {
                         (Text(style.name).fontWeight(.semibold) + Text(verbatim: " · \(cases)").foregroundStyle(.secondary)).font(.caption)
-                        popup(c, style, scale: style == .capsule ? 0.4 : 0.34)
+                        popup(c, style, scale: style == .capsule ? 0.38 : 0.3)
                     }
                 }
             }
@@ -469,7 +472,7 @@ struct GuidePicture: View {
     }
 
     private var agents: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 4) {
             HStack(spacing: 10) {  // Settings › Automations › Handle with Agent, with its defaults
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Handle with Agent").fontWeight(.semibold)
