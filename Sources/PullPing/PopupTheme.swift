@@ -25,6 +25,8 @@ struct PopupTheme: Identifiable {
     var surface: Color
     var heroTop: Color
     var heroBottom: Color
+    /// The ring's empty part, on the header's gradient.
+    var track: Color
     /// Quotes, detail panels, soft buttons, filters.
     var soft: Color
     /// The card's edge: neutral, never a level hue.
@@ -95,17 +97,17 @@ struct PopupTheme: Identifiable {
         id: "soft", name: "Soft",
         window: dyn(0xFFFFFF, 0x151B2B), surface: dyn(0xFFFFFF, 0x1D253A),
         heroTop: dyn(0xCFE6FB, 0x1C2540), heroBottom: dyn(0xFFE6D9, 0x443C5C),
-        soft: dyn(0xF4F9FE, 0x263049), stroke: dyn(0xE0EAF5, 0x35415F), strokeWidth: 1, shadow: .black.opacity(0.22),
+        track: dyn(0xF6FAFF, 0x3D4869), soft: dyn(0xF4F9FE, 0x263049), stroke: dyn(0xE0EAF5, 0x35415F), strokeWidth: 1, shadow: .black.opacity(0.22),
         ink: dyn(0x2B3857, 0xEDF2FB), secondaryInk: dyn(0x55617D, 0xB4BFD6), circleInk: dyn(0x2B3857, 0x2B3857),
         primary: dyn(0x2F66A8, 0xA3CBF5), onPrimary: dyn(0xFFFFFF, 0x151B2B), onSignal: dyn(0xFFFFFF, 0x151B2B),
-        needsYou: tone((0x775614, 0xF8DDA3), (0xFFF4DC, 0x483D25), 0xF7D289),  // amber: your turn
-        good: tone((0x1F626B, 0xA9E0E6), (0xE0F4F6, 0x1F4149), 0x7CC7CF),      // teal: ready
-        bad: tone((0x99452D, 0xFCC9BA), (0xFFECE6, 0x503430), 0xF5A893),       // coral: fix it
+        needsYou: tone((0x775614, 0xF8DDA3), (0xFFF4DC, 0x483D25), 0xF6C445),  // amber: your turn
+        good: tone((0x1B6345, 0xA8EBC8), (0xE0F6EA, 0x1D4635), 0x86DDB0),      // mint: ready, and far from the blue of "not you" for every eye
+        bad: tone((0x99452D, 0xFCC9BA), (0xFFECE6, 0x503430), 0xF4856F),       // coral: fix it
         merged: tone((0x5F4A99, 0xD6C8F5), (0xF0EBFB, 0x383252), 0xBFADE6),    // lavender: over
         neutral: tone((0x55617D, 0xB4BFD6), (0xEDF1F7, 0x2C3650), 0xCBD5E4),   // slate: nothing to do
-        info: tone((0x2F66A8, 0xA3CBF5), (0xE3F0FC, 0x26314C), 0x93B6EE),      // blue: news
-        waiting: tone((0x355A99, 0xBFD4F8), (0xE7EFFC, 0x2A3A5C), 0x93B6EE),   // periwinkle: someone else's turn
-        stateFont: rounded(11.5, .semibold), headlineFont: rounded(16, .bold), titleFont: rounded(14, .bold),
+        info: tone((0x2F66A8, 0xA3CBF5), (0xE3F0FC, 0x26314C), 0x95AEF5),      // blue: news
+        waiting: tone((0x355A99, 0xBFD4F8), (0xE7EFFC, 0x2A3A5C), 0x95AEF5),   // periwinkle: someone else's turn
+        stateFont: rounded(11.5, .semibold), headlineFont: rounded(17, .bold), titleFont: rounded(14, .bold),
         rowTitleFont: rounded(13, .semibold), metaFont: rounded(12), smallFont: rounded(11),
         buttonFont: rounded(12, .bold), iconFont: .system(size: 11, weight: .bold),
         monoFont: .system(size: 11, weight: .medium, design: .monospaced),

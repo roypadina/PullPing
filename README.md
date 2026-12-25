@@ -116,8 +116,8 @@ open dist/PullPing.app
 2. Add an account: **Add Account…** in the Welcome window, or **Settings → Accounts**. See
    [Accounts and tokens](#accounts-and-tokens).
 3. Click the menu-bar icon. **↩** opens the selected pull request in your browser, **⌘↩** opens it in the
-   main window, **Esc** closes the panel. A click on a row opens its details in full sentences, a double-click the pull request. The circle's
-   colour says whose turn it is (red: fix it, yellow: your turn, teal: ready, blue: someone else's), its icon what it is. Right-click a row for Open in Browser, Mark as Read (or Unread),
+   main window, **Esc** closes the panel. A click on a row opens its details, a double-click the pull request. The circle's
+   colour says whose turn it is (red: fix it, yellow: your turn, green: ready, blue: someone else's), its icon what it is. Right-click a row for Open in Browser, Mark as Read (or Unread),
    Remind Me, Mute, Mute owner/name, Hide, Snooze Notifications and Stop Tracking; ⌘-click or ⇧-click to act on several rows. Right-click the menu-bar icon, or click **⋯** in the panel, for the same menu (Pause Notifications included).
 4. To see one repository only, pick it under **Repository** in the main window's toolbar (or View → Repository) or
    **More ▸ Repository** in the panel's filters; a line above the list says so, with **Show All**. Counts, dots and

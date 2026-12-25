@@ -33,7 +33,7 @@ enum LookState: CaseIterable {
         case .fix: "to fix"
         case .turn: "your turn"
         case .ready: "ready"
-        case .waiting: "waiting"
+        case .waiting: "with others"
         case .quiet: "quiet"
         case .done: "closed"
         }
@@ -76,9 +76,28 @@ extension TrackedPR {
         if let lead = Attention.lead(self) {
             if let i = pills.firstIndex(where: { $0.text == lead.text }), pills[i].level == .neutral { pills[i].level = state.level }
         } else if !(reason == .reminder && Attention.reminderDue(self)) {  // "Reminder" is there already
-            pills.insert(Chip(text: reason.panelTitle, symbol: reason.look.symbol, level: state.level), at: 0)
+            pills.insert(Chip(text: reason == .waitingReply ? "Reply needed" : reason.panelTitle, symbol: reason.look.symbol, level: state.level), at: 0)
         }
-        return pills
+        return pills.map { Chip(text: $0.text.replacingOccurrences(of: " since your review", with: ""), symbol: $0.symbol, tint: $0.tint, level: $0.level) }
+    }
+
+    /// The last event's line, unless a pill or the title's age says the same ("CI failed", "carol requested your review").
+    func news(_ pills: [Chip]) -> String? {
+        guard let last = events.last else { return nil }
+        let said: String? = switch last.kind {
+        case .reviewRequested, .reviewChangesRequested: "requested by @\(last.actor)"
+        case .ciPassed, .ciFailed: "CI "
+        case .conflicts: "Conflicts"
+        case .readyToMerge: "Ready to merge"
+        case .mentioned: NeedReason.mentioned.panelTitle
+        case .assigned: NeedReason.assigned.panelTitle
+        case .reminder: "Reminder"
+        case .issueOpened: "New issue by"
+        case .discussionOpened: "New discussion by"
+        case .newCommits: "Re-review"
+        default: nil
+        }
+        return said.map { word in pills.contains { $0.text.contains(word) } } == true ? nil : last.line
     }
 }
 
@@ -149,7 +168,7 @@ struct LookPill: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: symbol).font(.system(size: 10, weight: .bold)).accessibilityHidden(!iconOnly).accessibilityLabel(text)
-            if !iconOnly { Text(verbatim: text).font(Look.font(11.5, .semibold)).lineLimit(1) }
+            if !iconOnly { Text(verbatim: text).font(Look.font(11.5)).lineLimit(1) }
         }
         .foregroundStyle(theme.hue(level))
         .padding(.horizontal, iconOnly ? 5 : 8)
@@ -168,7 +187,7 @@ struct LookButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let edge = contrast == .increased && !primary ? Look.theme.ink : primary ? Look.theme.primary : Look.theme.stroke
         configuration.label
-            .font(Look.font(12, .bold)).lineLimit(1)
+            .font(Look.font(12, primary ? .bold : .semibold)).lineLimit(1)
             .padding(.horizontal, 11).frame(height: 26)
             .foregroundStyle(primary ? Look.theme.onPrimary : Look.theme.ink)
             // The edge is a fill under the fill: a stroked capsule draws stray ticks at its ends.
@@ -178,7 +197,8 @@ struct LookButtonStyle: ButtonStyle {
     }
 }
 
-/// The states of the open items as arcs around the app's icon, warm ones first from the top. At most five arcs.
+/// How much of what is open needs me, around the app's icon: an arc per state that does, warm first from the top, and an empty
+/// track for the rest. When nothing does, the calm states close the ring.
 struct LookRing: View {
     let counts: [(state: LookState, count: Int)]
     let size: CGFloat
@@ -197,11 +217,18 @@ struct LookRing: View {
         }
     }
 
+    /// What the arcs show: with something to do, only that.
+    static func colored(_ counts: [(state: LookState, count: Int)]) -> [(state: LookState, count: Int)] {
+        let mine = counts.filter(\.state.needsMe)
+        return mine.isEmpty ? counts : mine
+    }
+
     var body: some View {
-        let width = size * 0.1
+        let width = size * 0.11
+        let colored = Self.colored(counts), rest = counts.reduce(0) { $0 + $1.count } - colored.reduce(0) { $0 + $1.count }
         ZStack {
-            Circle().inset(by: width / 2).stroke(theme.stroke, lineWidth: width)
-            ForEach(Array(zip(counts, Self.arcs(counts.map(\.count))).enumerated()), id: \.offset) { _, arc in
+            Circle().inset(by: width / 2).stroke(theme.track, lineWidth: width)
+            ForEach(Array(zip(colored, Self.arcs(colored.map(\.count) + (rest > 0 ? [rest] : []))).enumerated()), id: \.offset) { _, arc in
                 Circle().inset(by: width / 2).trim(from: arc.1.from, to: arc.1.to)
                     .stroke(theme.pastel(arc.0.state.level), lineWidth: width).rotationEffect(.degrees(-90))
             }

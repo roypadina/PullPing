@@ -176,7 +176,7 @@ struct PopupView: View {
             }
             .frame(height: 20)
             HStack(alignment: .top, spacing: 12) {
-                LookCircle(level: content.level, symbol: content.kind ?? content.symbol, size: 36)
+                LookCircle(level: content.level, symbol: content.kind ?? content.symbol, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     headline(lines: 2)
                     itemLines(content, titleFont: theme.rowTitleFont, titleLines: 2)
@@ -185,7 +185,7 @@ struct PopupView: View {
             }
             .padding(.top, 9)
             ViewThatFits(in: .horizontal) {  // level with the text while the buttons have room there, else from the card's edge
-                actionRow(includePrimary: true, plain: plain, badge: true).padding(.leading, 48)
+                actionRow(includePrimary: true, plain: plain, badge: true).padding(.leading, 56)
                 actionRow(includePrimary: true, plain: plain, badge: true)
             }
             .padding(.top, 11)
@@ -214,7 +214,7 @@ struct PopupView: View {
         return VStack(alignment: .leading, spacing: 0) {
             // The top part stays put when the pill opens: the primary action never moves under the pointer.
             HStack(spacing: 12) {
-                LookCircle(level: content.level, symbol: content.kind ?? content.symbol, size: 38)
+                LookCircle(level: content.level, symbol: content.kind ?? content.symbol, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         PopupSourceTag()
@@ -244,7 +244,7 @@ struct PopupView: View {
                     quoteBlock(content, lines: min(content.detailLines, 2), context: false).padding(.top, 6)
                     actionRow(includePrimary: false, plain: false, badge: true).padding(.top, 10)
                 }
-                .padding(.leading, 50).padding(.bottom, 14)
+                .padding(.leading, 56).padding(.bottom, 14)
             }
         }
         .padding(.leading, 16).padding(.trailing, 14)
@@ -305,8 +305,8 @@ struct PopupView: View {
         for row in rows { row.close?.run?() }
     }
 
-    /// One block row. Its top never moves: symbol, state and who · age, the title, repository and branch, and the chevron.
-    /// Open, the title takes two lines and the row adds who said it where, the quote (≤ 5 lines), "+N more" and every button,
+    /// One block row. Its top never moves: symbol, state and who · age, the title, repository, and the chevron.
+    /// Open, the title takes two lines and the row adds the branch, who said it where, the quote (≤ 5 lines), "+N more" and every button,
     /// the main one (Resume Session, Handle with Agent) first and unfilled (the footer holds the card's one filled button).
     /// `toggle` nil: Always expanded, no chevron. A click on the row's top runs `toggle`; hovering it shows its detail card.
     func digestRow(_ row: PopupContent, open: Bool, toggle: (() -> Void)?) -> some View {
@@ -330,7 +330,7 @@ struct PopupView: View {
                     }
                     .lineLimit(1)
                     .frame(height: 18)
-                    itemLines(row, titleFont: theme.rowTitleFont, titleLines: open ? PopupBlockLayout.titleLines(row) : 1)
+                    itemLines(row, titleFont: theme.rowTitleFont, titleLines: open ? PopupBlockLayout.titleLines(row) : 1, branch: open)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 4)
@@ -409,8 +409,8 @@ struct PopupView: View {
         Text(verbatim: who).font(theme.smallFont).foregroundStyle(theme.secondaryInk).lineLimit(1).fixedSize()
     }
 
-    /// The title (`titleLines`; 0: none, the Capsule has it in its top row), the repository and the branch (or `subMeta`).
-    func itemLines(_ c: PopupContent, titleFont: Font, titleLines: Int) -> some View {
+    /// The title (`titleLines`; 0: none, the Capsule has it in its top row), the repository and, with `branch`, the branch (or `subMeta`).
+    func itemLines(_ c: PopupContent, titleFont: Font, titleLines: Int, branch: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if titleLines > 0, let title = c.title {
                 Text(verbatim: title).font(titleFont).foregroundStyle(theme.ink).lineLimit(titleLines)
@@ -418,7 +418,9 @@ struct PopupView: View {
             }
             Group {
                 if let meta = c.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk) }
-                if let branch = c.branch {
+                if !branch {
+                    EmptyView()
+                } else if let branch = c.branch {
                     (Text(Image(systemName: "arrow.triangle.branch")) + Text(verbatim: " " + branch))
                         .font(theme.monoFont).foregroundStyle(theme.hue(.merged))
                         .accessibilityLabel("Branch \(branch)")
@@ -576,8 +578,10 @@ struct PopupCardChrome: ViewModifier {
 enum PopupBlockLayout {
     static let maxRows = 5
     static let header: CGFloat = 36
-    /// A closed row: state line, title, repository and branch.
-    static let row: CGFloat = 88
+    /// A closed row: state line, title, repository.
+    static let row: CGFloat = 72
+    /// The branch (or the issue's own line), open rows only.
+    static let branchLine: CGFloat = 16
     static let titleLine: CGFloat = 17
     static let line: CGFloat = 15
     static let maxQuoteLines = 5
@@ -586,7 +590,7 @@ enum PopupBlockLayout {
     static var width: CGFloat = 420
     /// Five open rows with every part at its most: the block's panel never needs more.
     static var maxHeight: CGFloat {
-        height(Array(repeating: row + titleLine + 18 + CGFloat(maxQuoteLines) * line + 2 * quotePadding.height + 18 + 19 + 44, count: maxRows), shown: maxRows)
+        height(Array(repeating: row + branchLine + titleLine + 18 + CGFloat(maxQuoteLines) * line + 2 * quotePadding.height + 18 + 19 + 44, count: maxRows), shown: maxRows)
     }
 
     /// Left of a row's text: its circle and the gap.
@@ -607,9 +611,9 @@ enum PopupBlockLayout {
         lines(row.detail, font: rounded(12, .medium), width: width - 25 - indent - 2 * quotePadding.width, max: maxQuoteLines)
     }
 
-    /// The row's top part: closed, or open with the title's second line. A message has only its state line.
+    /// The row's top part: closed, or open with the title's second line and the branch. A message has only its state line.
     static func top(_ r: PopupContent, open: Bool) -> CGFloat {
-        r.title == nil && r.meta == nil ? message : row + (open ? CGFloat(titleLines(r) - 1) * titleLine : 0)
+        r.title == nil && r.meta == nil ? message : row + (open ? CGFloat(titleLines(r) - 1) * titleLine + (r.branch ?? r.subMeta == nil ? 0 : branchLine) : 0)
     }
     static let message: CGFloat = 40
 

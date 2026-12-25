@@ -57,21 +57,24 @@ final class PopupStyleTests: XCTestCase {
         typealias L = PopupBlockLayout
         XCTAssertEqual(L.shown(Array(repeating: L.row, count: 6), room: .greatestFiniteMagnitude), 5)
         XCTAssertEqual(L.shown(Array(repeating: L.row, count: 2), room: .greatestFiniteMagnitude), 2)
-        XCTAssertEqual(L.row, 88, "state line, title, repository and branch")
-        XCTAssertEqual(L.height([L.row, L.row], shown: 2), 36 + 2 * 88 + 44)
+        XCTAssertEqual(L.row, 72, "state line, title, repository")
+        XCTAssertEqual(L.height([L.row, L.row], shown: 2), 36 + 2 * 72 + 44)
         XCTAssertEqual(L.shown([200, 200, 200], room: 36 + 2 * 200 + 44), 2, "only what fits")
         XCTAssertEqual(L.shown([200, 200], room: 10), 1, "at least one row")
         XCTAssertEqual(AlertStyle.digest.expandedHeight, L.maxHeight)
         // Open: the title's lines, who said it where, the quote's lines (≤ 5), "+N more", the buttons.
         var row = PopupContent(level: .needsYou, symbol: "at", state: "Mentioned", title: "Short", detail: "One line")
-        XCTAssertEqual(L.openHeight(row), 159, "88 + 15 + 12 around the quote + 8 + 26 + 10")
+        XCTAssertEqual(L.openHeight(row), 143, "72 + 15 + 12 around the quote + 8 + 26 + 10")
         row.context = "sam mentioned you in a comment"
         row.others = ["CI passed"]
         row.title = String(repeating: "A long pull request title ", count: 4)
         row.detail = String(repeating: "word ", count: 300)
         XCTAssertEqual(L.titleLines(row), 2)
         XCTAssertEqual(L.quoteLines(row), 5, "the quote stops at 5 lines")
-        XCTAssertEqual(L.openHeight(row), 273, "88 + 17 + 18 + 5 × 15 + 12 + 19 + 8 + 26 + 10")
+        XCTAssertEqual(L.openHeight(row), 257, "72 + 17 + 18 + 5 × 15 + 12 + 19 + 8 + 26 + 10")
+        row.branch = "feature/limits"
+        XCTAssertEqual(L.openHeight(row), 273, "and the branch, open rows only")
+        XCTAssertEqual(L.top(row, open: false), L.row)
         XCTAssertEqual(L.lines(nil, font: .systemFont(ofSize: 12), width: 300, max: 5), 0)
         let six = content(PanelModel.sampleDigest(6))
         XCTAssertEqual(six.rows.count, 6)

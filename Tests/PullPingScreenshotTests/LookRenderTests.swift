@@ -22,7 +22,8 @@ extension ScreenshotRenderTests {
 
     private func renderLookPopup(dark: Bool) throws {
         func panel(_ name: String, _ store: Store, filter: Filter = .needsMe, expanded: [String] = [], scrolled: Bool = false) throws {
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: "look-\(UUID().uuidString)"))
+            let suite = "PullPing.LookRenderTests-\(dark)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
             defaults.set(filter.rawValue, forKey: DefaultsKey.panelFilter)
             try render(StatusPanelView(store: store, expanded: expanded).defaultAppStorage(defaults), size: Self.panelSize, dark: dark, scrollToEnd: scrolled, to: lookFile(name, dark))
         }

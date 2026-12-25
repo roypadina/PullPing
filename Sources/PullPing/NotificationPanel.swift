@@ -657,6 +657,9 @@ struct NotificationContent: View {
 
     /// The event that asks the most of me (`Notify.lead`): the panel's title, symbol and level, and its words.
     private var lead: (event: PREvent, reason: NeedReason?)? { Notify.lead(model.events, pr: model.pr) }
+    /// Steps the sentence above them says already ("riley asked you to review").
+    static let plainSteps: Set<String> = ["Review it", "Merge it", "Take a look"]
+
     /// "now", "4 min", "2 h", "3 d".
     // shortcut: set when the row is built, it doesn't tick; use a TimelineView if groups stay up for long.
     static func ago(_ date: Date, now: Date = Date()) -> String { PopupText.age(date, now: now) }
@@ -768,6 +771,7 @@ struct NotificationContent: View {
         let sentence = event.flatMap { PopupText.sentence($0, reason: lead?.reason, pr: pr, now: now) }
         let said = event.flatMap { $0.excerpt ?? PopupText.excerpt($0.summary) }
         let context = sentence == nil && said != nil ? event.flatMap { PopupText.context($0, pr: pr) } : nil
+        let state = lead.map { asked?.panelTitle ?? PopupText.kindTitle($0.event, pr: pr) } ?? "Update"
         let others = model.events.reversed().filter { $0.id != event?.id }.map(Self.shortLine)
         var chips = event.map { ["\(Self.ago($0.at, now: now)) ago"] } ?? []
         if pr.isPullRequest {
@@ -781,11 +785,12 @@ struct NotificationContent: View {
             if approvals > 0 { chips.append("\(approvals) approval\(approvals == 1 ? "" : "s")") }
         }
         return PopupContent(
-            level: lead.map { asked?.look.level ?? $0.event.kind.level } ?? .neutral,
+            // A green check alone is news, not "ready to merge": that colour stays with what can be merged.
+            level: lead.map { asked?.look.level ?? ($0.event.kind == .ciPassed ? .info : $0.event.kind.level) } ?? .neutral,
             symbol: lead.map { asked?.look.symbol ?? $0.event.kind.symbol } ?? "bell",
             kind: pr.kindSymbol,
             headline: sentence ?? context ?? event?.line,
-            state: lead.map { asked?.panelTitle ?? PopupText.kindTitle($0.event, pr: pr) } ?? "Update",
+            state: state,
             stateDetail: [model.events.count > 1 ? "\(model.events.count) updates" : nil,
                           model.snoozedAt.map { "⏰ Snoozed \(Self.ago($0, now: now)) ago" }].compactMap { $0 }.joined(separator: " · ").nilIfEmpty,
             title: pr.title,
@@ -794,9 +799,9 @@ struct NotificationContent: View {
             subMeta: pr.isPullRequest ? nil : ([pr.noun.capitalized, pr.category] + ["opened by \(pr.authorLogin)"]).compactMap { $0 }.joined(separator: " · "),
             who: event.map { [$0.actor == "CI" ? nil : $0.actor, Self.ago($0.at, now: now)].compactMap { $0 }.joined(separator: " · ") },
             context: context,
-            detail: sentence ?? said ?? event?.line,
+            detail: sentence == state ? nil : sentence ?? said ?? event?.line,
             detailLines: model.starts == nil ? 3 : 2,
-            next: model.starts != nil ? nil : (model.run == nil ? model.waiting : nil) ?? event.flatMap { PopupText.next($0, reason: lead?.reason, pr: pr) },
+            next: model.starts != nil ? nil : (model.run == nil ? model.waiting : nil) ?? event.flatMap { PopupText.next($0, reason: lead?.reason, pr: pr) }.flatMap { Self.plainSteps.contains($0) ? nil : $0 },
             highlight: model.me.map { "@" + $0 },
             others: others,
             author: pr.roles.contains(.author) ? "you" : pr.authorLogin.nilIfEmpty,

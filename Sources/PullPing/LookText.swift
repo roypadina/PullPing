@@ -5,10 +5,11 @@ import PullPingCore
 enum LookText {
     /// How things are, in one sentence. `needs` of `open` items need me.
     static func headline(needs: Int, open: Int, accounts: Bool, firstSync: Bool, failed: Bool) -> String {
-        if !accounts { return "Welcome! Connect GitHub to start" }
+        if !accounts { return "Welcome!" }
         if open == 0 && firstSync { return failed ? "Nothing loaded yet" : "Getting your pull requests" }
-        if open == 0 { return "Nothing open. Enjoy the quiet" }
-        if needs == 0 { return "All clear. Nothing needs you" }
+        if needs == 0 && failed { return "Clear, but not all loaded" }
+        if open == 0 { return "Nothing open" }
+        if needs == 0 { return "Nothing needs you" }
         return "\(needs) of \(open) \(needs == 1 ? "needs" : "need") you"
     }
 
@@ -26,6 +27,9 @@ enum LookText {
     static func chip(_ filter: Filter, _ count: Int) -> String {
         switch filter {
         case .needsMe: count == 1 ? "Needs Me" : "Need Me"
+        case .reviews where count == 1: "Review"
+        case .issues where count == 1: "Issue"
+        case .discussions where count == 1: "Discussion"
         case .myPRs: "Mine"
         case .mutedHidden: "Muted"
         default: filter.title
@@ -37,7 +41,14 @@ enum LookText {
         let lines: [String]
     }
 
-    /// An opened row: what to do next, what happened last, who reviews, the checks, the branch. `me`: the account's login, so
+    /// The next step in words ("Review it"); nil when it doesn't need me.
+    static func step(_ pr: TrackedPR, counting: Set<NeedReason>) -> String? {
+        guard let reason = Attention.needReason(pr, counting: counting) else { return nil }
+        let event = pr.events.last ?? PREvent(id: "", prID: pr.id, kind: .comment, actor: "", at: pr.updatedAt, summary: "", url: nil, isOwn: false)
+        return PopupText.next(event, reason: reason, pr: pr)
+    }
+
+    /// An opened row: what happened last (unless the row says it), who reviews, the checks, the branch. `me`: the account's login, so
     /// my own review reads "You". `agent`: what an agent does or waits for on it.
     static func details(_ pr: TrackedPR, counting: Set<NeedReason>, me: String?, agent: [String], now: Date) -> [Detail] {
         var out: [Detail] = []
@@ -45,13 +56,8 @@ enum LookText {
             let lines = lines.compactMap { $0 }.filter { !$0.isEmpty }
             if !lines.isEmpty { out.append(Detail(heading: heading, lines: lines)) }
         }
-        if let reason = Attention.needReason(pr, counting: counting) {
-            let event = pr.events.last ?? PREvent(id: "", prID: pr.id, kind: .comment, actor: "", at: now, summary: "", url: nil, isOwn: false)
-            add("Your turn", [PopupText.next(event, reason: reason, pr: pr).map { $0 + "." }])
-        }
-        if let last = pr.events.last {
-            let said = last.excerpt ?? PopupText.excerpt(last.summary)
-            add("What happened last", ["\(last.line), \(relativeAge(last.at, now: now)).", said.map { "\u{201C}\($0)\u{201D}" }])
+        if let last = pr.events.last, case let said = last.excerpt ?? PopupText.excerpt(last.summary), said != nil || pr.news(pr.pills(counting: counting)) != nil {
+            add("Latest", ["\(last.line), \(relativeAge(last.at, now: now)).", said.map { "\u{201C}\($0)\u{201D}" }])
         }
         if pr.isPullRequest {
             add("Reviewers", reviewers(pr, me: me))

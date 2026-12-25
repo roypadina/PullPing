@@ -17,13 +17,18 @@ struct StatusPanelView: View {
     /// Where the arrows are.
     @State private var cursor: String?
     @State private var expanded: Set<String> = []
-    /// Collapsed groups the user opened (Waiting on Others, Reviewed, Drafts), by title.
-    @State private var opened: Set<String> = []
+    /// Collapsed groups (Waiting on Others, Reviewed, Drafts) the user opened or closed, by title.
+    @State private var folds: [String: Bool] = [:]
+    /// Up to this many items in all, the groups start open: there is room, and nothing to hide.
+    static let fewItems = 5
+    /// Decided once per list, so a check that adds or removes an item never opens or closes a group by itself.
+    @State private var startsOpen: Bool?
     @State private var scroll = LookScroll()
     /// The filters' (and banners') height under the header.
     @State private var barHeight: CGFloat = 46
     @FocusState private var listFocused: Bool
     @Environment(\.popupTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(DefaultsKey.panelFilter) private var filter = Filter.needsMe
     /// Account id, empty = All Accounts; `Store.panelScope` resolves it.
     @AppStorage(DefaultsKey.panelAccount) private var account = ""
@@ -89,17 +94,22 @@ struct StatusPanelView: View {
 
     private func segment(_ name: String, _ option: Scope, chosen: Bool) -> some View {
         let signal = store.signals(option).values.reduce(Signal(), +)
+        let failed = store.errorAccounts.first { option == .account($0.id) }.flatMap { store.statuses[$0.id]?.word }
         return Button { account = option.key } label: {
             HStack(spacing: 4) {
-                Text(verbatim: signal.needs > 0 ? "\(name) \(signal.needs)" : name).font(Look.font(11.5, .bold)).fixedSize()
-                if signal.new > 0 { Circle().frame(width: 5, height: 5) }
+                Text(verbatim: signal.needs > 0 ? "\(name) \(signal.needs)" : name).font(Look.font(11.5, chosen ? .bold : .medium)).fixedSize()
+                if failed != nil {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(chosen ? theme.onPrimary : theme.hue(.bad))
+                } else if signal.new > 0 && !chosen {
+                    Circle().fill(theme.primary).frame(width: 5, height: 5)
+                }
             }
             .foregroundStyle(chosen ? theme.onPrimary : theme.ink)
             .padding(.horizontal, 8).frame(height: 20)
             .background(Capsule().fill(chosen ? theme.primary : .clear)).contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(signal.spoken.isEmpty ? name : "\(name), \(signal.spoken)")
+        .accessibilityLabel([name, failed ?? "", signal.spoken].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
@@ -123,7 +133,6 @@ struct StatusPanelView: View {
                     Button("Fix in Settings…") { SettingsWindow.shared.show(tab: "Accounts") }.buttonStyle(LookButtonStyle())
                 }
             }
-            if store.offline { LookBanner(symbol: "wifi.slash", text: store.freshness) { EmptyView() } }
             if !store.accounts.isEmpty { filters(scope, repo: repo) }
             if let repo {  // right above the list: the Repository choice shows itself, with the way back (PRN-2)
                 HStack(spacing: 6) {
@@ -166,9 +175,9 @@ struct StatusPanelView: View {
     }
 
     private func chip(_ option: Filter, _ count: Int, _ map: [Bucket: Signal]) -> some View {
-        let signal = option.signal(map)
+        let signal = option.signal(map), loading = count == 0 && store.firstSync.contains(where: store.panelScope(account).covers)  // "0" would read as "found nothing"
         return Button { choose(option) } label: {
-            LookChip(count: count, title: LookText.chip(option, count), chosen: option == filter, new: signal.new > 0)
+            LookChip(count: loading ? nil : count, title: LookText.chip(option, count), chosen: option == filter, new: signal.new > 0)
         }
         .buttonStyle(.plain)
         .help(signal.spoken.isEmpty ? option.title : "\(option.title): \(signal.spoken)")
@@ -197,10 +206,13 @@ struct StatusPanelView: View {
 
     /// The filter's sections, of one repository (`repo`) or all; Needs Me adds what waits on others and what I reviewed, collapsed.
     private func sections(_ scope: Scope, repo: String?) -> [ListSection] {
-        filter.sections(store.prs(scope, filter, repo: repo)) + (filter == .needsMe ? [
-            ListSection(title: "Waiting on Others", prs: Filter.myPRs.sections(store.prs(scope, .myPRs, repo: repo)).first { $0.title == "Waiting on Others" }?.prs ?? [], collapsed: true),
-            ListSection(title: "Reviewed", prs: Filter.reviews.sections(store.prs(scope, .reviews, repo: repo)).first { $0.title == "Reviewed" }?.prs ?? [], collapsed: true),
-        ].filter { !$0.prs.isEmpty } : [])
+        let main = filter.sections(store.prs(scope, filter, repo: repo))
+        guard filter == .needsMe else { return main }
+        let listed = Set(main.flatMap(\.prs).map(\.id))  // one that waits and has news for me is above already: never twice, the arrows walk by id
+        func rest(_ from: Filter, _ title: String) -> ListSection {
+            ListSection(title: title, prs: (from.sections(store.prs(scope, from, repo: repo)).first { $0.title == title }?.prs ?? []).filter { !listed.contains($0.id) }, collapsed: true)
+        }
+        return main + [rest(.myPRs, "Waiting on Others"), rest(.reviews, "Reviewed")].filter { !$0.prs.isEmpty }
     }
 
     private func content(_ scope: Scope) -> some View {
@@ -208,12 +220,14 @@ struct StatusPanelView: View {
         let sections = sections(scope, repo: repo)
         let ids = sections.flatMap(\.prs).map(\.id)
         // What the arrows walk: the rows on show, not the ones in a closed group.
-        let rows = sections.filter { !$0.collapsed || opened.contains($0.title) }.flatMap(\.prs).map(\.id)
+        let few = startsOpen ?? (ids.count <= Self.fewItems)
+        let rows = sections.filter { !$0.collapsed || folds[$0.title] ?? few }.flatMap(\.prs).map(\.id)
+        let first = filter == .needsMe ? sections.first { !$0.collapsed }?.prs.first : nil
         let count = sections.filter { !$0.collapsed }.reduce(0) { $0 + $1.prs.count }
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
-                    if count == 0 {  // also above closed groups: Needs Me is empty
+                    if ids.isEmpty || count == 0 && filter == .needsMe {  // also above the groups: Needs Me is empty
                         if let repo, case let hidden = self.sections(scope, repo: nil).reduce(0, { $0 + $1.prs.count }), hidden > 0, ids.isEmpty {
                             LookEmpty(level: .info, symbol: "book.closed", title: "Nothing in \(repo)",
                                       text: "\(filter.title) has \(hidden) \(hidden == 1 ? "item" : "items") in other repositories.") {
@@ -225,10 +239,10 @@ struct StatusPanelView: View {
                     }
                     ForEach(sections, id: \.title) { section in
                         if section.collapsed {
-                            fold(section, scope, rows: rows)
+                            fold(section, scope, open: folds[section.title] ?? few, rows: rows)
                         } else {
                             if !section.title.isEmpty { heading(section) }
-                            ForEach(section.prs) { pr in row(pr, scope, count: count, rows: rows).modifier(LookCard()).overlay { outline(pr) } }
+                            ForEach(section.prs) { pr in row(pr, scope, count: count, rows: rows, first: pr.id == first?.id).modifier(LookCard()).overlay { outline(pr) } }
                         }
                     }
                 }
@@ -255,10 +269,12 @@ struct StatusPanelView: View {
             }
             .onKeyPress(keys: [.space, .leftArrow, .rightArrow], phases: .down) { press in
                 guard let cursor, selection.contains(cursor) else { return .ignored }
-                switch press.key {
-                case .leftArrow: expanded.remove(cursor)
-                case .rightArrow: expanded.insert(cursor)
-                default: expanded.formSymmetricDifference([cursor])
+                withAnimation(opening) {
+                    switch press.key {
+                    case .leftArrow: expanded.remove(cursor)
+                    case .rightArrow: expanded.insert(cursor)
+                    default: expanded.formSymmetricDifference([cursor])
+                    }
                 }
                 return .handled
             }
@@ -274,28 +290,35 @@ struct StatusPanelView: View {
             }
             .onCommand(#selector(NSResponder.selectAll(_:))) { selection = Set(rows) }  // Edit › Select All, ⌘A
             .prKeys(store: store, ids: selection)
-            .onChange(of: ids) { _, ids in  // never act on a row the list no longer shows
-                if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
+            .onChange(of: rows) { _, rows in  // never act on a row the list no longer shows
+                if !selection.isSubset(of: rows) { selection.formIntersection(rows) }
+                if startsOpen == nil, !ids.isEmpty { startsOpen = few }  // the first load brought them
             }
             .onChange(of: filter) { proxy.scrollTo("top", anchor: .top) }
-            .onAppear { listFocused = true }
+            .onChange(of: [filter.rawValue, account, repo ?? ""]) { startsOpen = ids.isEmpty ? nil : ids.count <= Self.fewItems }
+            .onAppear {
+                listFocused = true
+                startsOpen = ids.isEmpty ? nil : ids.count <= Self.fewItems
+            }
         }
     }
+
+    /// Rows and groups open and close with a short slide, so the eye can follow what moved.
+    private var opening: Animation? { reduceMotion ? nil : .easeOut(duration: 0.18) }
 
     private func heading(_ section: ListSection) -> some View {
         HStack(spacing: 6) {
             Text(verbatim: section.title).foregroundStyle(theme.ink)
             Text(verbatim: "\(section.prs.count)").foregroundStyle(theme.secondaryInk)
         }
-        .font(Look.font(14, .heavy)).padding(.horizontal, 4).padding(.top, 8)
+        .font(Look.font(13, .bold)).padding(.horizontal, 4).padding(.top, 8)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 
     /// A folded group: one line; opened, its rows share the card, divided by hairlines.
-    private func fold(_ section: ListSection, _ scope: Scope, rows: [String]) -> some View {
-        let open = opened.contains(section.title)
-        return LazyVStack(spacing: 0) {
-            LookFold(section: section, open: open, now: store.now) { opened.formSymmetricDifference([section.title]) }
+    private func fold(_ section: ListSection, _ scope: Scope, open: Bool, rows: [String]) -> some View {
+        LazyVStack(spacing: 0) {
+            LookFold(section: section, open: open, now: store.now) { withAnimation(opening) { folds[section.title] = !open } }
             if open {
                 ForEach(section.prs) { pr in
                     Rectangle().fill(theme.stroke).frame(height: 1).padding(.leading, 46)
@@ -307,15 +330,17 @@ struct StatusPanelView: View {
         .padding(.top, 2)
     }
 
-    private func row(_ pr: TrackedPR, _ scope: Scope, count: Int, rows: [String]) -> some View {
+    private func row(_ pr: TrackedPR, _ scope: Scope, count: Int, rows: [String], first: Bool = false) -> some View {
         let account = scope == .all ? store.login(for: pr) : nil, counting = store.settings.badgeReasons
         let isOpen = expanded.contains(pr.id), chosen = selection.contains(pr.id)
+        let step = first ? LookText.step(pr, counting: counting) : nil
         return LookRow(pr: pr, account: account, size: LookRow.size(pr, count: count, counting: counting), counting: counting, now: store.now,
+                       step: step, stepFilled: expanded.isDisjoint(with: rows),
                        details: isOpen ? LookDetails(store: store, pr: pr) { store.open(pr.id) } : nil, click: { click(pr.id, rows: rows) }) { store.open(pr.id) }
             .id(pr.id)
             .contextMenu { PRMenuItems(store: store, ids: chosen ? selection : [pr.id]) }
             .accessibilityElement(children: isOpen ? .contain : .ignore)
-            .accessibilityLabel(LookRow.spoken(pr, account: account, counting: counting, now: store.now))
+            .accessibilityLabel(LookRow.spoken(pr, account: account, counting: counting, now: store.now) + (step.map { ". First: \($0)" } ?? ""))
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { click(pr.id, rows: rows) }
@@ -338,7 +363,7 @@ struct StatusPanelView: View {
         cursor = id
         selection = Self.clicked(id, keys, selection, anchor: anchor, rows)
         if !keys.contains(.shift) { anchor = id }
-        if keys.isDisjoint(with: [.command, .shift]) { expanded.formSymmetricDifference([id]) }
+        if keys.isDisjoint(with: [.command, .shift]) { withAnimation(opening) { expanded.formSymmetricDifference([id]) } }
     }
 
     /// The selection after a click with these keys down.

@@ -12,6 +12,10 @@ struct LookRow: View {
     /// Settings › Menu Bar's reasons.
     let counting: Set<NeedReason>
     let now: Date
+    /// The list's first row says what to do ("Review it"), beside the pop-up's one filled button.
+    var step: String?
+    /// False while another row is open: its Open is the filled one.
+    var stepFilled = true
     /// Opened: its details.
     var details: LookDetails?
     /// A click on the row, not on its details: text is selected and buttons are pressed there.
@@ -38,7 +42,7 @@ struct LookRow: View {
                 VStack(alignment: .leading, spacing: size == .slim ? 1 : 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(verbatim: pr.title)
-                            .font(Look.font(size == .slim ? 13 : 14, Attention.isAttention(pr) ? .bold : .semibold))
+                            .font(Look.font(size == .slim ? 13 : 14, Attention.isAttention(pr) ? .bold : .medium))
                             .foregroundStyle(pr.muted ? theme.secondaryInk : theme.ink)
                             .lineLimit(size == .roomy ? 2 : 1).fixedSize(horizontal: false, vertical: true)
                             .help(pr.title)
@@ -47,7 +51,8 @@ struct LookRow: View {
                     }
                     if size == .roomy {
                         meta
-                        LookFlow { ForEach(Array(pills.enumerated()), id: \.offset) { pill($0.element) } }.padding(.top, 1)
+                        // A passed check is one small sign, so the pills stay on one line; a failed or running one keeps its words.
+                        LookFlow { ForEach(Array(pills.enumerated()), id: \.offset) { pill($0.element, iconOnly: $0.element.text == "CI passed") } }.padding(.top, 1)
                     } else {
                         HStack(spacing: 6) {
                             // The number never truncates: first a long status does, then who did what.
@@ -56,7 +61,7 @@ struct LookRow: View {
                             ForEach(Array(pills.enumerated().filter { $0.offset != first }), id: \.offset) { pill($0.element, iconOnly: true).layoutPriority(2) }
                             Text(verbatim: "\(pr.repo.split(separator: "/").last ?? "") #\(pr.number)").fixedSize().layoutPriority(2)
                             ViewThatFits(in: .horizontal) {
-                                let more = [account, pr.events.last?.line].compactMap { $0 }
+                                let more = [account, pr.news(pills)].compactMap { $0 }
                                 ForEach((0..<more.count).reversed(), id: \.self) { Text(verbatim: "· " + more[0...$0].joined(separator: " · ")).lineLimit(1) }
                                 Color.clear.frame(width: 0, height: 1)
                             }
@@ -69,7 +74,12 @@ struct LookRow: View {
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture(count: 2).onEnded { open() })
             .onTapGesture { click() }
-            if let details { details.padding(.leading, size == .slim ? 46 : 50).padding([.trailing, .bottom], 11) }
+            // Both outside the click area: a double click on a button must not open the item again.
+            if let details {
+                details.padding(.leading, size == .slim ? 46 : 50).padding([.trailing, .bottom], 11)
+            } else if let step {
+                LookStep(text: step, filled: stepFilled, open: open).onTapGesture { click() }.padding(.leading, 50).padding([.trailing, .bottom], 11)
+            }
         }
         .onHover { hovering = $0 }
     }
@@ -97,10 +107,22 @@ struct LookRow: View {
         .accessibilityHidden(true)  // the row's label and actions have both
     }
 
-    /// "octo-org/widgets #123 · Work · alice approved".
+    /// "octo-org/widgets #123 · Work · alice approved". The number and the account always show: the news goes first, then the
+    /// repository's middle.
     private var meta: some View {
-        Text(verbatim: ["\(pr.repo) #\(pr.number)", account, pr.events.last?.line].compactMap { $0 }.joined(separator: " · "))
-            .font(Look.font(12)).foregroundStyle(theme.secondaryInk).lineLimit(1).truncationMode(.tail)
+        let news = pr.news(pills)
+        return ViewThatFits(in: .horizontal) {
+            if let news { metaLine(news) }
+            metaLine(nil)
+        }
+        .font(Look.font(12)).foregroundStyle(theme.secondaryInk).lineLimit(1)
+    }
+
+    private func metaLine(_ news: String?) -> some View {
+        HStack(spacing: 0) {
+            Text(verbatim: pr.repo).truncationMode(.middle)
+            Text(verbatim: ([" #\(pr.number)", account, news].compactMap { $0 }).joined(separator: " · ")).fixedSize()
+        }
     }
 
     /// "New. Fix flaky test, Pull request, octo-org/widgets #128, Work, Changes requested by @carol, CI failed · 2m".
@@ -110,8 +132,26 @@ struct LookRow: View {
     }
 }
 
-/// An opened row: a pale panel with small headings and full sentences, then the usual next clicks. Everything else stays in the
-/// row's right-click menu.
+/// Where to start: the next step in words and the button for it.
+struct LookStep: View {
+    let text: String
+    let filled: Bool
+    let open: () -> Void
+    @Environment(\.popupTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            (Text("First: ").foregroundStyle(theme.secondaryInk) + Text(verbatim: text).fontWeight(.semibold)).font(Look.font(13)).foregroundStyle(theme.ink).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Open", systemImage: "arrow.up.right.square", action: open).buttonStyle(LookButtonStyle(primary: filled)).help("Open in browser (↩)")
+        }
+        .padding(.leading, 11).padding(.trailing, 5).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.soft))
+    }
+}
+
+/// An opened row: a pale panel with the next step and the usual clicks first, then the facts, a label and a full sentence each.
+/// Everything else stays in the row's right-click menu.
 struct LookDetails: View {
     let store: Store
     let pr: TrackedPR
@@ -119,30 +159,40 @@ struct LookDetails: View {
     @Environment(\.popupTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            ForEach(LookText.details(pr, counting: store.settings.badgeReasons, me: store.account(pr.accountID)?.login, agent: agent, now: store.now),
+        VStack(alignment: .leading, spacing: 10) {
+            if let step = LookText.step(pr, counting: store.settings.badgeReasons) {
+                Text(verbatim: step).font(Look.font(13, .semibold)).foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
+            }
+            buttons
+            Rectangle().fill(theme.stroke).frame(height: 1)
+            Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 6) { ForEach(LookText.details(pr, counting: store.settings.badgeReasons, me: store.account(pr.accountID)?.login, agent: agent, now: store.now),
                     id: \.heading) { detail in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: detail.heading).font(Look.font(11.5, .semibold)).foregroundStyle(theme.secondaryInk)
+                GridRow {
+                    Text(verbatim: detail.heading).font(Look.font(12)).foregroundStyle(theme.secondaryInk).fixedSize()
                         .accessibilityAddTraits(.isHeader)
-                    ForEach(Array(detail.lines.enumerated()), id: \.offset) { _, line in
-                        Text(verbatim: line).font(Look.font(12.5)).foregroundStyle(theme.ink).lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(Array(detail.lines.enumerated()), id: \.offset) { _, line in
+                            Text(verbatim: line).font(Look.font(12)).foregroundStyle(theme.ink).lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }
-            LookFlow(spacing: 6) {
-                Button("Open", systemImage: "arrow.up.right.square", action: open).buttonStyle(LookButtonStyle(primary: true)).help("Open in browser (↩)")
-                Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }.buttonStyle(LookButtonStyle())
-                Button("Remind…") { store.askReminder([pr.id]) }.buttonStyle(LookButtonStyle())
-                Button { MainWindow.shared.show(select: pr.id) } label: { Image(systemName: "macwindow") }
-                    .buttonStyle(LookButtonStyle()).help("Show in the main window (⌘↩)").accessibilityLabel("Show in Window")
-            }
-            .padding(.top, 2)
+            } }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.soft))
+    }
+
+    private var buttons: some View {
+        LookFlow(spacing: 6) {
+            Button("Open", systemImage: "arrow.up.right.square", action: open).buttonStyle(LookButtonStyle(primary: true)).help("Open in browser (↩)")
+            Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }.buttonStyle(LookButtonStyle())
+            Button("Remind…") { store.askReminder([pr.id]) }.buttonStyle(LookButtonStyle())
+            Button { MainWindow.shared.show(select: pr.id) } label: { Image(systemName: "macwindow") }
+                .buttonStyle(LookButtonStyle()).help("Show in the main window (⌘↩)").accessibilityLabel("Show in Window")
+        }
     }
 
     /// A running background draft, an automatic run that waits, or the linked session.
@@ -170,7 +220,7 @@ struct LookFold: View {
         Button(action: toggle) {
             HStack(spacing: 11) {
                 LookCircle(level: level, symbol: section.title == "Drafts" ? "pencil" : section.title == "Reviewed" ? "checkmark" : "clock", size: 24, unread: !open && new)
-                Text(verbatim: LookText.fold(section.title, section.prs.count)).font(Look.font(13, .bold)).foregroundStyle(theme.hue(level))
+                Text(verbatim: LookText.fold(section.title, section.prs.count)).font(Look.font(13, .semibold)).foregroundStyle(theme.hue(level))
                 Spacer(minLength: 0)
                 Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.secondaryInk)
             }
@@ -233,17 +283,25 @@ struct LookEmptyState: View {
             LookEmpty(level: .info, symbol: "person.badge.plus", title: "Add your GitHub account", text: "Your pull requests, reviews and issues show up here.") {
                 Button("Add Account…") { SettingsWindow.shared.show(tab: "Accounts") }.buttonStyle(LookButtonStyle(primary: true))
             }
-        } else if let first = store.firstSync.first {
+        } else if let first = store.firstSync.first(where: scope.covers) {
             if store.offline || store.hasError {
                 LookEmpty(level: .bad, symbol: "wifi.exclamationmark", title: "Nothing to show yet", text: "PullPing keeps trying. The reason is above.")
             } else {
-                LookEmpty(level: .waiting, symbol: "arrow.down", title: "Getting \(first.displayName)", text: "The first time takes a moment.")
+                VStack(spacing: 8) {
+                    ProgressView().controlSize(.regular).padding(.bottom, 6)
+                    Text(verbatim: "Loading your \(first.displayName) account").font(Look.font(16, .bold)).foregroundStyle(Look.theme.ink)
+                    Text("The first time takes a moment.").font(Look.font(13)).foregroundStyle(Look.theme.secondaryInk)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 44)
+                .accessibilityElement(children: .combine)
             }
+        } else if filter == .needsMe, store.offline || store.errorAccounts.contains(where: scope.covers) {
+            LookEmpty(level: .neutral, symbol: "clock", title: "Nothing so far", text: "What PullPing has may be out of date. The reason is above.")
         } else if filter == .needsMe {
             let waiting = store.prs(scope, .myPRs).filter { LookState($0) == .waiting }.count
-            LookEmpty(symbol: "checkmark", title: "Nothing needs you",
+            LookEmpty(symbol: "checkmark", title: "All clear",
                       text: waiting == 0 ? "Reviews to do and pull requests to fix or merge appear here."
-                          : "\(waiting) of your pull requests \(waiting == 1 ? "is" : "are") waiting on others.")
+                          : "\(waiting) of your pull requests \(waiting == 1 ? "is" : "are") waiting on others. You hear when it is your turn again.")
         } else {
             LookEmpty(symbol: "checkmark", title: "Nothing here. All good!",
                       text: filter == .issues ? "Open issues you are part of, and issues in repositories you track, appear here."
