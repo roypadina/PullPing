@@ -54,6 +54,7 @@ enum BackgroundRunner {
         var rule: Automation?
         var index: RepoIndex
         var runsDir: URL
+        var transport: GraphQLTransport = URLSessionTransport()  // tests record what a run sends
     }
 
     struct Outcome: Sendable {
@@ -75,27 +76,28 @@ enum BackgroundRunner {
         guard BackgroundDraft.url(runID: input.runID, runsDir: input.runsDir) != nil else { return failed("Not a plain run id (an edited record)") }
         do {
             try fm.createDirectory(at: input.runsDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            AgentLauncher.removeOldRuns()  // drafts live 7 days, like every run's files
+            AgentLauncher.removeOldRuns(in: input.runsDir)  // drafts live 7 days, like every run's files
             try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         } catch {
             return failed("Couldn't create the run folder: \(error.localizedDescription)")
         }
         // 1. The input, fetched by PullPing.
-        let client = GitHubClient(transport: URLSessionTransport(), token: input.token)
+        let client = GitHubClient(transport: input.transport, token: input.token)
         let context: BackgroundContext, diff: String, diffCut: BackgroundDraft.Cut?
-        let triage = input.action == .triage  // an issue: its discussion only, no diff
+        let triage = input.action == .triage  // an issue or a discussion: its text and comments only, no diff
         do {
             if triage {
-                context = try await client.issueContext(issueID: input.pr.id)
+                context = input.pr.isDiscussion ? try await client.discussionContext(discussionID: input.pr.id) : try await client.issueContext(issueID: input.pr.id)
                 (diff, diffCut) = ("", nil)
             } else {
                 context = try await client.backgroundContext(prID: input.pr.id)
                 (diff, diffCut) = try await client.diff(repo: input.pr.repo, number: input.pr.number)
             }
         } catch {
-            return failed("Couldn't fetch the \(triage ? "issue" : "pull request"): \((error as? AccountStatus)?.word ?? error.localizedDescription)")
+            return failed("Couldn't fetch the \(triage ? input.pr.noun : "pull request"): \((error as? AccountStatus)?.word ?? error.localizedDescription)")
         }
         if let stop = job.stopped { return Outcome(status: stop, error: stop.word.capitalized, head: context.head) }
+        if input.pr.isDiscussion && !context.open { return failed("The discussion is closed or locked", head: context.head) }
         // 2. The run folder.
         var pr = input.pr
         pr.headOID = context.head

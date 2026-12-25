@@ -152,7 +152,7 @@ final class StoreDeliveryTests: StoreQACase {
         XCTAssertTrue(plan.promptText.contains("PullPing automation \"Re-review\""), "the rule's own prompt")
         await settle(store, looks: 2)
         let p = pr(store)
-        XCTAssertEqual(store.automationStore.load().link(for: p.repo, number: p.number)?.sessionID, "thread-1")
+        XCTAssertEqual(store.automationStore.load().link(for: p.ref)?.sessionID, "thread-1")
         XCTAssertTrue(inbox().isEmpty, "the old session no longer gets it")
         store.mutateAutomationFile { $0.setLink(self.link(store, session: "thread-2")) }
         await settle(store)

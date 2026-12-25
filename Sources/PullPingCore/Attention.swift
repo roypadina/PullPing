@@ -6,6 +6,15 @@ public enum NeedReason: String, Codable, Sendable, CaseIterable, CodingKeyRepres
     case toReview = "to review", reReview = "to re-review", changesRequested = "changes requested", ciFailed = "CI failed"
     case conflicts = "with conflicts", toTriage = "to triage", mentioned, assigned, reminder = "reminder due", newComments = "with new comments", readyToMerge = "ready to merge"
     case teamToReview = "team review"
+    /// An open issue or discussion in a repository I own where someone else had the last word (`LastWord`). A state, never an
+    /// alert: only lists and counts have it.
+    case waitingReply = "waiting for your reply"
+    /// Worth an alert, but nobody waits for me (merged, closed, a new discussion): `Notify.reason` only, never a reason to be in
+    /// Needs Me.
+    case update = "updates"
+
+    /// The reasons that can put an item in Needs Me and its count (Settings > Menu Bar).
+    public static let counted = allCases.filter { $0 != .update }
 }
 
 /// Where a tracked item lives: whose turn it is. Exactly one per item (`Attention.bucket`); hidden and muted are flags, not buckets.
@@ -15,6 +24,8 @@ public enum Bucket: String, Sendable, CaseIterable {
     /// Others' pull requests. Needs your review: `review`, `reReview`. Then `teamReview`, `reviewed`.
     case review, reReview, teamReview, reviewed
     case issueAssigned, issueMine, issueWatched, issueMentioned
+    /// Discussions I started, take part in (commented, mentioned), or only watch.
+    case discussionMine, discussionPart, discussionWatched
     /// Open, not mine, no review role (commented, mentioned, assigned); merged or closed.
     case watching, closed
 }
@@ -59,7 +70,7 @@ public enum Attention {
 
     /// One pass: each item adds `needs` (it has a reason in `counting`) and `new` (`isNew`) to its bucket. Muted and hidden
     /// items add nothing.
-    public static func signals(_ prs: some Sequence<TrackedPR>, counting: Set<NeedReason> = Set(NeedReason.allCases),
+    public static func signals(_ prs: some Sequence<TrackedPR>, counting: Set<NeedReason> = Set(NeedReason.counted),
                                now: Date) -> [Bucket: Signal] {
         var map: [Bucket: Signal] = [:]
         for pr in prs {
@@ -88,7 +99,7 @@ public enum Attention {
     public static func markUnread(_ pr: inout TrackedPR) {
         pr.markedUnread = true
         let others = pr.events.filter { !$0.isOwn }
-        let reasons = Set<EventKind>([.mentioned, .assigned, .reminder, .issueOpened]).union(mine(pr) ? talk : [])
+        let reasons = Set<EventKind>([.mentioned, .assigned, .reminder, .issueOpened, .discussionOpened]).union(mine(pr) ? talk : [])
         guard let newest = others.filter({ reasons.contains($0.kind) }).map(\.at).max() ?? others.map(\.at).max(),
               let read = pr.lastReadAt, read >= newest else { return }
         // Whole seconds: the state file stores ISO-8601 dates without fractions.
@@ -102,8 +113,13 @@ public enum Attention {
         pr.events.contains { $0.kind == kind && !$0.isOwn && $0.at > (pr.lastReadAt ?? .distantPast) }
     }
 
-    /// Mine to answer: what I opened, issues assigned to me, issues in repositories I watch.
-    static func mine(_ pr: TrackedPR) -> Bool { pr.roles.contains(.author) || (pr.isIssue && (pr.roles.contains(.assigned) || pr.watched)) }
+    /// Mine to answer: what I opened, issues assigned to me, issues in repositories I watch, discussions I wrote in.
+    static func mine(_ pr: TrackedPR) -> Bool {
+        pr.roles.contains(.author) || (pr.isIssue && (pr.roles.contains(.assigned) || pr.watched)) || (pr.isDiscussion && pr.roles.contains(.commenter))
+    }
+
+    /// `mine`, without the issues I only watch.
+    static func own(_ pr: TrackedPR) -> Bool { mine(pr) && !(pr.isIssue && pr.roles.isDisjoint(with: [.author, .assigned])) }
 
     public static func awaitingMyReview(_ pr: TrackedPR) -> Bool {
         pr.state == .open && !pr.isDraft && !pr.roles.isDisjoint(with: [.reviewRequested, .teamReviewRequested])
@@ -138,6 +154,9 @@ public enum Attention {
         let roles = pr.roles
         if pr.isIssue {
             return roles.contains(.assigned) ? .issueAssigned : roles.contains(.author) ? .issueMine : pr.watched ? .issueWatched : .issueMentioned
+        }
+        if pr.isDiscussion {
+            return roles.contains(.author) ? .discussionMine : roles.isEmpty ? .discussionWatched : .discussionPart
         }
         if roles.contains(.author) {
             let decision = decision(pr)
@@ -213,14 +232,16 @@ public enum Attention {
             return Lead(text: "Closed", symbol: "xmark.circle", tone: .neutral)
         case .issueWatched where unreadEvent(pr, .issueOpened):
             return Lead(text: "New issue by @\(pr.authorLogin)", symbol: "plus.circle", tone: .needsYou)
-        case .issueAssigned, .issueMine, .issueWatched, .issueMentioned, .watching: return nil
+        case .discussionWatched where unreadEvent(pr, .discussionOpened):
+            return Lead(text: "New discussion by @\(pr.authorLogin)", symbol: "plus.circle", tone: .neutral)
+        case .issueAssigned, .issueMine, .issueWatched, .issueMentioned, .discussionMine, .discussionPart, .discussionWatched, .watching: return nil
         }
     }
 
     /// Why an open, shown, unmuted item needs me, from its bucket, plus unread new issues, mentions, assignments and (`mine`)
     /// unread comments or reviews. Only reasons in `counting` (Settings > Menu Bar) apply;
     /// the first match in `NeedReason` order wins, so each item counts once.
-    public static func needReason(_ pr: TrackedPR, counting: Set<NeedReason> = Set(NeedReason.allCases)) -> NeedReason? {
+    public static func needReason(_ pr: TrackedPR, counting: Set<NeedReason> = Set(NeedReason.counted)) -> NeedReason? {
         guard pr.state == .open, !pr.muted, !pr.hidden else { return nil }
         let unread = pr.events.filter { !$0.isOwn && $0.at > (pr.lastReadAt ?? .distantPast) }
         let mine = Attention.mine(pr), bucket = bucket(pr)
@@ -237,6 +258,7 @@ public enum Attention {
             (.newComments, mine && unread.contains { talk.contains($0.kind) }),
             (.readyToMerge, bucket == .merge),
             (.teamToReview, bucket == .teamReview),
+            (.waitingReply, pr.lastWord?.waits == true),
         ]
         return checks.first { counting.contains($0.0) && $0.1 }?.0
     }
@@ -245,7 +267,9 @@ public enum Attention {
     static let talk: Set<EventKind> = [.comment, .reviewApproved, .reviewChangesRequested, .reviewCommented]
 
     /// When the item entered `reason`: its newest event of a kind that causes the reason, else `updatedAt`.
-    public static func waitingSince(_ pr: TrackedPR, _ reason: NeedReason) -> Date { causedAt(pr, reason) ?? pr.updatedAt }
+    public static func waitingSince(_ pr: TrackedPR, _ reason: NeedReason) -> Date {
+        (reason == .waitingReply ? pr.lastWord?.at : causedAt(pr, reason)) ?? pr.updatedAt
+    }
 
     /// The newest event of a kind that causes `reason`; nil when none is stored.
     static func causedAt(_ pr: TrackedPR, _ reason: NeedReason) -> Date? {
@@ -261,6 +285,7 @@ public enum Attention {
         case .reminder: [.reminder]
         case .newComments: [.comment, .reviewApproved, .reviewChangesRequested, .reviewCommented]
         case .readyToMerge: [.reviewApproved, .ciPassed, .readyToMerge]
+        case .waitingReply, .update: []
         }
         return pr.events.filter { kinds.contains($0.kind) }.map(\.at).max()
     }
@@ -277,12 +302,12 @@ public enum Attention {
         return result
     }
 
-    public static func needsMe(_ pr: TrackedPR, counting: Set<NeedReason> = Set(NeedReason.allCases)) -> Bool {
+    public static func needsMe(_ pr: TrackedPR, counting: Set<NeedReason> = Set(NeedReason.counted)) -> Bool {
         needReason(pr, counting: counting) != nil
     }
 
     /// "2 to review · 1 ready to merge"; empty when nothing needs me.
-    public static func breakdown(_ prs: [TrackedPR], counting: Set<NeedReason> = Set(NeedReason.allCases)) -> String {
+    public static func breakdown(_ prs: [TrackedPR], counting: Set<NeedReason> = Set(NeedReason.counted)) -> String {
         let reasons = prs.compactMap { needReason($0, counting: counting) }
         return NeedReason.allCases.compactMap { reason in
             let count = reasons.filter { $0 == reason }.count
@@ -291,7 +316,7 @@ public enum Attention {
     }
 
     public static func badgeCount(_ prs: [TrackedPR], enabledAccounts: Set<UUID>, mode: BadgeMode = .allUnread,
-                                  counting: Set<NeedReason> = Set(NeedReason.allCases)) -> Int {
+                                  counting: Set<NeedReason> = Set(NeedReason.counted)) -> Int {
         let prs = prs.filter { enabledAccounts.contains($0.accountID) }
         switch mode {
         case .needsMe: return prs.filter { needsMe($0, counting: counting) }.count
@@ -308,7 +333,7 @@ public enum Attention {
     /// The one list order: items that need me first, by reason (`NeedReason` order), oldest waiting first (they are queues);
     /// then the rest, latest activity first. Ties by number, highest first, then id. Unread is no rank of its own.
     /// `counting: []` gives plain latest-activity order (Waiting on Others, Reviewed, Watching, Closed).
-    public static func sorted(_ prs: [TrackedPR], counting: Set<NeedReason> = Set(NeedReason.allCases)) -> [TrackedPR] {
+    public static func sorted(_ prs: [TrackedPR], counting: Set<NeedReason> = Set(NeedReason.counted)) -> [TrackedPR] {
         let rank = Dictionary(uniqueKeysWithValues: NeedReason.allCases.enumerated().map { ($1, $0) })
         return prs.map { pr -> (pr: TrackedPR, rank: Int, at: Date) in
             let reason = needReason(pr, counting: counting)

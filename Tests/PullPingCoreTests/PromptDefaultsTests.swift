@@ -39,8 +39,9 @@ final class PromptDefaultsTests: XCTestCase {
             return try JSONDecoder().decode(AutomationFile.self, from: JSONEncoder().encode(file))
         }
         for (handler, rule) in [(Automation.legacyHandlerPrompt, Automation.legacyPrompt), (Automation.handlerPrompt07, Automation.defaultPrompt07),
-                                (Automation.handlerPrompt12, Automation.defaultPrompt07)] {
+                                (Automation.handlerPrompt12, Automation.defaultPrompt07), (Automation.handlerPrompt14, Automation.defaultPrompt14)] {
             XCTAssertNotEqual(handler, Automation.defaultHandlerPrompt)
+            XCTAssertNotEqual(rule, Automation.defaultPrompt)
             let file = try loaded(handler: handler, rule: rule)
             XCTAssertEqual(file.handler.prompt, Automation.defaultHandlerPrompt)
             XCTAssertEqual(file.automations[0].prompt, Automation.defaultPrompt)

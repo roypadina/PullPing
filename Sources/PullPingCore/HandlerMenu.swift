@@ -56,11 +56,11 @@ public enum HandlerMenuModel {
 
     /// The last section, "In Background" (Background Runs on): the actions this pull request allows, or Cancel Background
     /// Review while one runs on it. Empty when there is neither.
-    public static func background(actions: [BackgroundAction], running: BackgroundAction?) -> [HandlerMenuSection] {
+    public static func background(actions: [BackgroundAction], running: BackgroundAction?, discussion: Bool = false) -> [HandlerMenuSection] {
         let items = running.map { r in
-            [HandlerMenuItem(title: r == .review ? "Cancel Background Review" : r == .triage ? "Cancel Background Triage" : "Cancel Summary", choice: .cancelBackground)]
+            [HandlerMenuItem(title: r == .review ? "Cancel Background Review" : r == .triage ? discussion ? "Cancel Background Reply" : "Cancel Background Triage" : "Cancel Summary", choice: .cancelBackground)]
         }
-            ?? actions.map { HandlerMenuItem(title: $0.title, choice: .background($0)) }
+            ?? actions.map { HandlerMenuItem(title: $0.title(discussion: discussion), choice: .background($0)) }
         return items.isEmpty ? [] : [HandlerMenuSection(title: "In Background", items: items)]
     }
 }

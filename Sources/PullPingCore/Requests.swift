@@ -31,7 +31,7 @@ public struct StateRequest: Codable, Sendable, Equatable {
     /// The tracked items an item request names (every account's copy); none for a repository request.
     public func ids(in state: TrackedState) -> Set<String> {
         guard let ref = AutomationCLI.parseRef(target) else { return [] }
-        return Set(state.prs.values.filter { ref.matches($0.repo, $0.number) }.map(\.id))
+        return Set(state.prs.values.filter { ref.matches($0) }.map(\.id))
     }
 
     /// Writes `<microseconds>-<uuid>.json` (0600) into `dir`: the name keeps the order (`at` has whole seconds only).

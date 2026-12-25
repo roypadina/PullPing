@@ -1,0 +1,2030 @@
+{
+  "I_43 assigned" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 assigned by me" : [
+
+  ],
+  "I_43 ciFailed" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "offer Mine in the background",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 ciFailed by me" : [
+
+  ],
+  "I_43 ciPassed" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 ciPassed by me" : [
+
+  ],
+  "I_43 closed" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 closed by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests"
+  ],
+  "I_43 comment" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "offer Mine in the background",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 comment by me" : [
+
+  ],
+  "I_43 conflicts" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 conflicts by me" : [
+
+  ],
+  "I_43 convertedToDraft" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 convertedToDraft by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests"
+  ],
+  "I_43 issueOpened" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 issueOpened by me" : [
+
+  ],
+  "I_43 labeled" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 labeled by me" : [
+
+  ],
+  "I_43 mentioned" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 mentioned by me" : [
+
+  ],
+  "I_43 menu" : [
+    "Everything auto",
+    "Everything ask",
+    "Summarize",
+    "Triage",
+    "Linked",
+    "Hook on 43",
+    "Mine in the background"
+  ],
+  "I_43 merged" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 merged by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests"
+  ],
+  "I_43 missed" : [
+
+  ],
+  "I_43 newCommits" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 newCommits by me" : [
+
+  ],
+  "I_43 readyForReview" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 readyForReview by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests"
+  ],
+  "I_43 readyToMerge" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 readyToMerge by me" : [
+
+  ],
+  "I_43 reminder" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 reminder by me" : [
+
+  ],
+  "I_43 reopened" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 reopened by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests"
+  ],
+  "I_43 retitled" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 retitled by me" : [
+
+  ],
+  "I_43 reviewApproved" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 reviewApproved by me" : [
+
+  ],
+  "I_43 reviewChangesRequested" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 reviewChangesRequested by me" : [
+
+  ],
+  "I_43 reviewCommented" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 reviewCommented by me" : [
+
+  ],
+  "I_43 reviewDismissed" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 reviewDismissed by me" : [
+
+  ],
+  "I_43 reviewReminder" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 reviewReminder by me" : [
+
+  ],
+  "I_43 reviewRequested" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Hook on 43",
+    "skipped Summarize: Summarize is for pull requests",
+    "button"
+  ],
+  "I_43 reviewRequested by me" : [
+
+  ],
+  "I_watched assigned" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched assigned by me" : [
+
+  ],
+  "I_watched ciFailed" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched ciFailed by me" : [
+
+  ],
+  "I_watched ciPassed" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched ciPassed by me" : [
+
+  ],
+  "I_watched closed" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched closed by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it"
+  ],
+  "I_watched comment" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched comment by me" : [
+
+  ],
+  "I_watched conflicts" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched conflicts by me" : [
+
+  ],
+  "I_watched convertedToDraft" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched convertedToDraft by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it"
+  ],
+  "I_watched issueOpened" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched issueOpened by me" : [
+
+  ],
+  "I_watched labeled" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched labeled by me" : [
+
+  ],
+  "I_watched mentioned" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched mentioned by me" : [
+
+  ],
+  "I_watched menu" : [
+    "Everything auto",
+    "Everything ask",
+    "Summarize",
+    "Triage",
+    "First review",
+    "Re-review"
+  ],
+  "I_watched merged" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched merged by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it"
+  ],
+  "I_watched missed" : [
+
+  ],
+  "I_watched newCommits" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched newCommits by me" : [
+
+  ],
+  "I_watched readyForReview" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched readyForReview by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it"
+  ],
+  "I_watched readyToMerge" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched readyToMerge by me" : [
+
+  ],
+  "I_watched reminder" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched reminder by me" : [
+
+  ],
+  "I_watched reopened" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched reopened by me" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it"
+  ],
+  "I_watched retitled" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched retitled by me" : [
+
+  ],
+  "I_watched reviewApproved" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched reviewApproved by me" : [
+
+  ],
+  "I_watched reviewChangesRequested" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched reviewChangesRequested by me" : [
+
+  ],
+  "I_watched reviewCommented" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched reviewCommented by me" : [
+
+  ],
+  "I_watched reviewDismissed" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched reviewDismissed by me" : [
+
+  ],
+  "I_watched reviewReminder" : [
+    "auto Everything auto",
+    "auto Triage",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched reviewReminder by me" : [
+
+  ],
+  "I_watched reviewRequested" : [
+    "auto Everything auto",
+    "auto Triage",
+    "auto First review",
+    "offer Everything ask",
+    "skipped Summarize: Summarize is for pull requests",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "I_watched reviewRequested by me" : [
+
+  ],
+  "PR_first assigned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first assigned by me" : [
+
+  ],
+  "PR_first ciFailed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first ciFailed by me" : [
+
+  ],
+  "PR_first ciPassed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first ciPassed by me" : [
+
+  ],
+  "PR_first closed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first closed by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_first comment" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first comment by me" : [
+
+  ],
+  "PR_first conflicts" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first conflicts by me" : [
+
+  ],
+  "PR_first convertedToDraft" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first convertedToDraft by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_first issueOpened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first issueOpened by me" : [
+
+  ],
+  "PR_first labeled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first labeled by me" : [
+
+  ],
+  "PR_first mentioned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first mentioned by me" : [
+
+  ],
+  "PR_first menu" : [
+    "Everything auto",
+    "Everything ask",
+    "Summarize",
+    "Triage",
+    "First review",
+    "Re-review"
+  ],
+  "PR_first merged" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first merged by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_first missed" : [
+    "missed reviewRequested"
+  ],
+  "PR_first newCommits" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first newCommits by me" : [
+
+  ],
+  "PR_first readyForReview" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first readyForReview by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_first readyToMerge" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first readyToMerge by me" : [
+
+  ],
+  "PR_first reminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first reminder by me" : [
+
+  ],
+  "PR_first reopened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first reopened by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_first retitled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first retitled by me" : [
+
+  ],
+  "PR_first reviewApproved" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first reviewApproved by me" : [
+
+  ],
+  "PR_first reviewChangesRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first reviewChangesRequested by me" : [
+
+  ],
+  "PR_first reviewCommented" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first reviewCommented by me" : [
+
+  ],
+  "PR_first reviewDismissed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first reviewDismissed by me" : [
+
+  ],
+  "PR_first reviewReminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first reviewReminder by me" : [
+
+  ],
+  "PR_first reviewRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto First review",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_first reviewRequested by me" : [
+
+  ],
+  "PR_mine assigned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine assigned by me" : [
+
+  ],
+  "PR_mine ciFailed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Mine in the background",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine ciFailed by me" : [
+
+  ],
+  "PR_mine ciPassed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine ciPassed by me" : [
+
+  ],
+  "PR_mine closed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine closed by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions"
+  ],
+  "PR_mine comment" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "offer Mine in the background",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine comment by me" : [
+
+  ],
+  "PR_mine conflicts" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine conflicts by me" : [
+
+  ],
+  "PR_mine convertedToDraft" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine convertedToDraft by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions"
+  ],
+  "PR_mine issueOpened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine issueOpened by me" : [
+
+  ],
+  "PR_mine labeled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine labeled by me" : [
+
+  ],
+  "PR_mine mentioned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine mentioned by me" : [
+
+  ],
+  "PR_mine menu" : [
+    "Everything auto",
+    "Everything ask",
+    "Summarize",
+    "Triage",
+    "Linked",
+    "Mine in the background"
+  ],
+  "PR_mine merged" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine merged by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions"
+  ],
+  "PR_mine missed" : [
+
+  ],
+  "PR_mine newCommits" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine newCommits by me" : [
+
+  ],
+  "PR_mine readyForReview" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine readyForReview by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions"
+  ],
+  "PR_mine readyToMerge" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine readyToMerge by me" : [
+
+  ],
+  "PR_mine reminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine reminder by me" : [
+
+  ],
+  "PR_mine reopened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine reopened by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions"
+  ],
+  "PR_mine retitled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine retitled by me" : [
+
+  ],
+  "PR_mine reviewApproved" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine reviewApproved by me" : [
+
+  ],
+  "PR_mine reviewChangesRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine reviewChangesRequested by me" : [
+
+  ],
+  "PR_mine reviewCommented" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine reviewCommented by me" : [
+
+  ],
+  "PR_mine reviewDismissed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine reviewDismissed by me" : [
+
+  ],
+  "PR_mine reviewReminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine reviewReminder by me" : [
+
+  ],
+  "PR_mine reviewRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Linked",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "button"
+  ],
+  "PR_mine reviewRequested by me" : [
+
+  ],
+  "PR_none assigned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none assigned by me" : [
+
+  ],
+  "PR_none ciFailed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none ciFailed by me" : [
+
+  ],
+  "PR_none ciPassed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none ciPassed by me" : [
+
+  ],
+  "PR_none closed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none closed by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_none comment" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none comment by me" : [
+
+  ],
+  "PR_none conflicts" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none conflicts by me" : [
+
+  ],
+  "PR_none convertedToDraft" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none convertedToDraft by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_none issueOpened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none issueOpened by me" : [
+
+  ],
+  "PR_none labeled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none labeled by me" : [
+
+  ],
+  "PR_none mentioned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none mentioned by me" : [
+
+  ],
+  "PR_none menu" : [
+    "Everything auto",
+    "Everything ask",
+    "Summarize",
+    "Triage",
+    "First review",
+    "Re-review"
+  ],
+  "PR_none merged" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none merged by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_none missed" : [
+
+  ],
+  "PR_none newCommits" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none newCommits by me" : [
+
+  ],
+  "PR_none readyForReview" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none readyForReview by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_none readyToMerge" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none readyToMerge by me" : [
+
+  ],
+  "PR_none reminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none reminder by me" : [
+
+  ],
+  "PR_none reopened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none reopened by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_none retitled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none retitled by me" : [
+
+  ],
+  "PR_none reviewApproved" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none reviewApproved by me" : [
+
+  ],
+  "PR_none reviewChangesRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none reviewChangesRequested by me" : [
+
+  ],
+  "PR_none reviewCommented" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none reviewCommented by me" : [
+
+  ],
+  "PR_none reviewDismissed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none reviewDismissed by me" : [
+
+  ],
+  "PR_none reviewReminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none reviewReminder by me" : [
+
+  ],
+  "PR_none reviewRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto First review",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_none reviewRequested by me" : [
+
+  ],
+  "PR_review assigned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review assigned by me" : [
+
+  ],
+  "PR_review ciFailed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review ciFailed by me" : [
+
+  ],
+  "PR_review ciPassed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review ciPassed by me" : [
+
+  ],
+  "PR_review closed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review closed by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_review comment" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review comment by me" : [
+
+  ],
+  "PR_review conflicts" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review conflicts by me" : [
+
+  ],
+  "PR_review convertedToDraft" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review convertedToDraft by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_review issueOpened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review issueOpened by me" : [
+
+  ],
+  "PR_review labeled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review labeled by me" : [
+
+  ],
+  "PR_review mentioned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review mentioned by me" : [
+
+  ],
+  "PR_review menu" : [
+    "Everything auto",
+    "Everything ask",
+    "Summarize",
+    "Triage",
+    "First review",
+    "Re-review"
+  ],
+  "PR_review merged" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review merged by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_review missed" : [
+    "missed reviewRequested"
+  ],
+  "PR_review newCommits" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review newCommits by me" : [
+
+  ],
+  "PR_review readyForReview" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review readyForReview by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_review readyToMerge" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review readyToMerge by me" : [
+
+  ],
+  "PR_review reminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review reminder by me" : [
+
+  ],
+  "PR_review reopened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review reopened by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_review retitled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review retitled by me" : [
+
+  ],
+  "PR_review reviewApproved" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review reviewApproved by me" : [
+
+  ],
+  "PR_review reviewChangesRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review reviewChangesRequested by me" : [
+
+  ],
+  "PR_review reviewCommented" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review reviewCommented by me" : [
+
+  ],
+  "PR_review reviewDismissed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review reviewDismissed by me" : [
+
+  ],
+  "PR_review reviewReminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review reviewReminder by me" : [
+
+  ],
+  "PR_review reviewRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto First review",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_review reviewRequested by me" : [
+
+  ],
+  "PR_reviewed assigned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed assigned by me" : [
+
+  ],
+  "PR_reviewed ciFailed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed ciFailed by me" : [
+
+  ],
+  "PR_reviewed ciPassed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed ciPassed by me" : [
+
+  ],
+  "PR_reviewed closed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed closed by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_reviewed comment" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Re-review",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed comment by me" : [
+
+  ],
+  "PR_reviewed conflicts" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed conflicts by me" : [
+
+  ],
+  "PR_reviewed convertedToDraft" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed convertedToDraft by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_reviewed issueOpened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed issueOpened by me" : [
+
+  ],
+  "PR_reviewed labeled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed labeled by me" : [
+
+  ],
+  "PR_reviewed mentioned" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed mentioned by me" : [
+
+  ],
+  "PR_reviewed menu" : [
+    "Everything auto",
+    "Everything ask",
+    "Summarize",
+    "Triage",
+    "First review",
+    "Re-review"
+  ],
+  "PR_reviewed merged" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed merged by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_reviewed missed" : [
+    "missed newCommits"
+  ],
+  "PR_reviewed newCommits" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Re-review",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed newCommits by me" : [
+
+  ],
+  "PR_reviewed readyForReview" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed readyForReview by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_reviewed readyToMerge" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed readyToMerge by me" : [
+
+  ],
+  "PR_reviewed reminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed reminder by me" : [
+
+  ],
+  "PR_reviewed reopened" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed reopened by me" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it"
+  ],
+  "PR_reviewed retitled" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed retitled by me" : [
+
+  ],
+  "PR_reviewed reviewApproved" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed reviewApproved by me" : [
+
+  ],
+  "PR_reviewed reviewChangesRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed reviewChangesRequested by me" : [
+
+  ],
+  "PR_reviewed reviewCommented" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed reviewCommented by me" : [
+
+  ],
+  "PR_reviewed reviewDismissed" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed reviewDismissed by me" : [
+
+  ],
+  "PR_reviewed reviewReminder" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed reviewReminder by me" : [
+
+  ],
+  "PR_reviewed reviewRequested" : [
+    "auto Everything auto",
+    "auto Summarize",
+    "auto Re-review",
+    "offer Everything ask",
+    "skipped Triage: Triage in Background is for issues and discussions",
+    "skipped Linked: no session is linked to it",
+    "button"
+  ],
+  "PR_reviewed reviewRequested by me" : [
+
+  ]
+}

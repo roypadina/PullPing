@@ -263,7 +263,7 @@ final class BackgroundTests: XCTestCase {
         XCTAssertEqual(BackgroundQueue.eligible(.review, pr: pr(state: .merged)), "The pull request is not open")
         XCTAssertEqual(BackgroundQueue.eligible(.summarize, pr: pr(issue: true)), "Summarize is for pull requests")
         XCTAssertEqual(BackgroundQueue.eligible(.review, pr: pr(issue: true)), "Review in Background is for pull requests")
-        XCTAssertEqual(BackgroundQueue.eligible(.triage, pr: pr()), "Triage in Background is for issues")
+        XCTAssertEqual(BackgroundQueue.eligible(.triage, pr: pr()), "Triage in Background is for issues and discussions")
         XCTAssertEqual(BackgroundQueue.eligible(.triage, pr: pr(state: .closed, issue: true)), "The issue is not open")
         XCTAssertNil(BackgroundQueue.eligible(.triage, pr: pr(author: true, issue: true)))
         XCTAssertNil(BackgroundQueue.eligible(.summarize, pr: pr(author: true, draft: true, state: .closed)))

@@ -153,12 +153,12 @@ public enum LaunchPlanner {
         let notes = ["resume_note": note, "session_life_note": sessionLife ?? Scenario.sessionLife]
         var values = [
             "pr_url": pr.url.absoluteString, "pr_number": "\(pr.number)", "repo": pr.repo, "repo_owner": parts[0], "repo_name": parts[1],
-            "is_issue": pr.isIssue ? "true" : "false", "head_sha": pr.headOID,
+            "is_issue": pr.isIssue ? "true" : "false", "item": pr.noun, "head_sha": pr.headOID,
             "event": event?.kind.rawValue ?? "manual", "event_label": event?.kind.label ?? "Manual run",
             "account": account, "session_id": session ?? "", "automation": a.name,
             "title": PromptTemplate.clean(pr.title, max: 200), "author": PromptTemplate.clean(pr.authorLogin, max: 64),
             "actor": PromptTemplate.clean(event?.actor ?? account, max: 64), "summary": PromptTemplate.clean(event?.summary ?? "", max: 120),
-            "branch": pr.isIssue ? "" : PromptTemplate.clean(pr.headRef ?? "", max: 255),
+            "branch": !pr.isPullRequest ? "" : PromptTemplate.clean(pr.headRef ?? "", max: 255),
             "scenario": scenario.rawValue, "scenario_label": scenario.label,
             "event_url": eventURL(event, pr: pr), "reviewed_sha": pr.myReview?.commitOID.flatMap { $0.wholeMatch(of: #/[0-9a-f]{40}/#) == nil ? nil : $0 } ?? "",
         ]
@@ -174,7 +174,7 @@ public enum LaunchPlanner {
         let folderKeys = ["repo_dir", "repo_root", "main_dir", "worktree_dir"]
         var location: RepoLocation?
         if folderKeys.contains(where: { a.workingDirectory.contains("{\($0)}") || template.contains("{\($0)}") }) {
-            let at = RepoLocator.locate(repo: pr.repo, headRef: pr.isIssue ? nil : pr.headRef, hints: hints, folders: folders,
+            let at = RepoLocator.locate(repo: pr.repo, headRef: pr.isPullRequest ? pr.headRef : nil, hints: hints, folders: folders,
                                         index: index ?? RepoIndex.scan(roots: folders.roots, home: home, now: Date()), home: home)
             for (key, value) in zip(folderKeys, [at.repoDir, at.repoRoot, at.mainDir, at.worktreeDir]) { values[key] = value }
             location = at
@@ -184,7 +184,7 @@ public enum LaunchPlanner {
                           "event_url", "reviewed_sha"] + lostKeys
         let cwd = try directory(PromptTemplate.render(a.workingDirectory, values.filter { !promptOnly.contains($0.key) }), home: home)
         values["cwd"] = cwd
-        let title = PromptTemplate.clean("PullPing: \(pr.repo) #\(pr.number)", max: 200)
+        let title = PromptTemplate.clean("PullPing: \(pr.ref.words)", max: 200)
         let promptPath = prompt ? runsDir.appendingPathComponent("\(runID).prompt.md").path : ""
         let scriptPath = runsDir.appendingPathComponent("\(runID).command").path
         let command = agentCommand(a, session: session, newSession: newSession, promptPath: promptPath)
@@ -194,7 +194,7 @@ public enum LaunchPlanner {
         // -il: interactive login shell, so the user's PATH, functions and aliases apply; the exec keeps the window open.
         let script = """
             #!/bin/zsh -il
-            # PullPing automation "\(PromptTemplate.clean(a.name, max: 200))" — \(pr.repo) #\(pr.number) — \(values["event"]!)
+            # PullPing automation "\(PromptTemplate.clean(a.name, max: 200))" — \(pr.ref.words) — \(values["event"]!)
             cd \(shellQuote(cwd)) || exit 1
             pullping_ran() { (umask 077; print -r -- "$1 $SECONDS" > \(shellQuote(exitPath))) }
             trap 'pullping_ran 129; exit 129' HUP

@@ -17,7 +17,7 @@ enum FirstReview {
     /// The run that started the first review, within the wait's limit, by a review rule for pull requests without my review; nil once
     /// I reviewed it.
     static func run(on pr: TrackedPR, automations: [Automation], runs: [RunRecord], now: Date) -> RunRecord? {
-        guard isMissing(pr), !pr.roles.contains(.author) else { return nil }
+        guard !pr.isDiscussion, isMissing(pr), !pr.roles.contains(.author) else { return nil }
         let rules = Set(automations.filter { !$0.isHook && Stacks.reviews($0) && ($0.myReview ?? .notReviewed) == .notReviewed }.map(\.id))
         return runs.last { $0.ok && $0.prID == pr.id && rules.contains($0.automationID) && now.timeIntervalSince($0.at) < AutomationMatcher.waitLimit }
     }

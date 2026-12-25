@@ -69,7 +69,7 @@ final class FocusQATests: QACase {
         let old = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
         evidence("given-old-file.json", String(decoding: old, as: UTF8.self))
         let loaded = try decoder.decode(AutomationFile.self, from: old)
-        let resolved = loaded.automations.map { loaded.focus(for: $0, repo: ref.repo, number: 99) }
+        let resolved = loaded.automations.map { loaded.focus(for: $0, item: PRRef(repo: ref.repo, number: 99)) }
         evidence("then-keep-file.txt", "autoFocus=\(loaded.autoFocus.rawValue) rules=\(loaded.automations.count) links=\(loaded.sessions.count)\nresolved=\(resolved.map(\.rawValue))")
         XCTAssertEqual(loaded.automations.count, 5)
         XCTAssertEqual(loaded.sessions.count, 3)
@@ -84,7 +84,7 @@ final class FocusQATests: QACase {
         XCTAssertTrue(back.automations.allSatisfy { $0.focus == nil } && back.sessions.allSatisfy { $0.focus == nil })
         root["autoFocus"] = "show"
         let shown = try decoder.decode(AutomationFile.self, from: JSONSerialization.data(withJSONObject: root))
-        let shownResolved = shown.automations.map { shown.focus(for: $0, repo: ref.repo, number: 99) }
+        let shownResolved = shown.automations.map { shown.focus(for: $0, item: PRRef(repo: ref.repo, number: 99)) }
         evidence("then-show-file.txt", "autoFocus=\(shown.autoFocus.rawValue) resolved=\(shownResolved.map(\.rawValue))")
         XCTAssertEqual(shownResolved, Array(repeating: .show, count: 5))
     }

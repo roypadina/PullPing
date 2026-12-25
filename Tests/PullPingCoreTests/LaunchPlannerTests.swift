@@ -176,7 +176,7 @@ final class LaunchPlannerTests: XCTestCase {
                                    sessionLife: life).promptText
         }
         XCTAssertEqual(try text("x {session_life_note}"),
-                       "x " + Scenario.sessionLife.replacingOccurrences(of: "{pr_url}", with: pr.url.absoluteString))
+                       "x " + Scenario.sessionLife.replacingOccurrences(of: "{pr_url}", with: pr.url.absoluteString).replacingOccurrences(of: "{item}", with: "pull request"))
         XCTAssertEqual(try text("x {session_life_note}", life: "Stop at {pr_number}."), "x Stop at 12.")
         XCTAssertEqual(try text("x {lost_reason}|{lost_transcript}"), "x |")
     }
@@ -449,7 +449,7 @@ final class LaunchPlannerTests: XCTestCase {
         for url in ["https://evil.example/octo-org/widgets/pull/12", "http://github.com/x", nil] {
             let e = PREvent(id: "C", prID: "PR_1", kind: .comment, actor: "a", at: t0, summary: "", url: url.flatMap(URL.init(string:)), isOwn: false)
             XCTAssertEqual(try plan(automation(tokens, session: "sid-1"), pr: p, event: e).promptText,
-                           "\ngeneral|Anything else|\(Scenario.resumeNote)|https://github.com/octo-org/widgets/pull/12|")
+                           "\ngeneral|Anything else|\(Scenario.resumeNote.replacingOccurrences(of: "{item}", with: "pull request"))|https://github.com/octo-org/widgets/pull/12|")
         }
         // A custom resume note: only on a resume, its placeholders filled, GitHub text inside it not expanded again.
         var titled = pr

@@ -35,12 +35,13 @@ public enum AutomationMatcher {
         return pattern.hasSuffix("/*") ? repo.hasPrefix(pattern.dropLast()) : pattern == repo
     }
 
-    /// Hooks: their pull request (repo + number). Rules: scope and repositories: any plain pattern (none = every repository) and
+    /// Hooks: their pull request (repo + number). Rules: the kind of item (`Automation.covers`), scope and repositories: any plain pattern (none = every repository) and
     /// no `!pattern` (`!owner/*` leaves those out). Kinds and actors aside. A linked-session automation fits only pull requests
     /// with a link in `sessions`.
     static func fits(_ a: Automation, _ pr: TrackedPR, sessions: [SessionLink] = []) -> Bool {
-        if a.usesLinkedSession && !a.startsNewWithoutLink && !sessions.contains(where: { $0.pr.matches(pr.repo, pr.number) }) { return false }
-        if let ref = a.pr { return ref.repo.lowercased() == pr.repo.lowercased() && ref.number == pr.number }
+        if a.usesLinkedSession && !a.startsNewWithoutLink && !sessions.contains(where: { $0.pr.matches(pr) }) { return false }
+        if let ref = a.pr { return ref.matches(pr) }
+        guard a.covers(pr) else { return false }
         let mine = pr.roles.contains(.author)
         guard a.scope == .any || (a.scope == .mine) == mine else { return false }
         let (excluded, included) = (a.repos.filter { $0.hasPrefix("!") }, a.repos.filter { !$0.hasPrefix("!") })
@@ -97,7 +98,7 @@ public enum AutomationMatcher {
         return covered ? "a run already covered \(aboutHead ? "this commit" : "it")" : nil
     }
 
-    static func limitReason(_ a: Automation) -> String { "Already ran \(a.maxRunsPerPR) \(a.maxRunsPerPR == 1 ? "time" : "times") on this pull request" }
+    static func limitReason(_ a: Automation) -> String { "Already ran \(a.maxRunsPerPR) \(a.maxRunsPerPR == 1 ? "time" : "times") on this \(a.itemNoun)" }
 
     /// Runs per pull request aside (the limit notice's Run Anyway): every other reason of `blocked` still counts.
     public static func unlimited(_ a: Automation) -> Automation {
@@ -202,7 +203,7 @@ public enum AutomationMatcher {
                     skipped.append((match, why))
                     continue
                 }
-                let session = a.usesLinkedSession ? sessions.first { $0.pr.matches(pr.repo, pr.number) }?.sessionID : a.sessionID
+                let session = a.usesLinkedSession ? sessions.first { $0.pr.matches(pr) }?.sessionID : a.sessionID
                 let atOnce = cooling && session.map(working) == true
                 if cooling && !atOnce {
                     let last = runs.filter { $0.automationID == a.id && $0.prID == pr.id }.map(\.at).max() ?? now
@@ -233,7 +234,7 @@ public enum AutomationMatcher {
         }
         // A rule for the linked session fits nothing without a link: say so.
         for (event, _, _) in fresh {
-            guard let (pr, account) = live(event.prID), !sessions.contains(where: { $0.pr.matches(pr.repo, pr.number) }) else { continue }
+            guard let (pr, account) = live(event.prID), !sessions.contains(where: { $0.pr.matches(pr) }) else { continue }
             for a in automations where a.mode == .auto && a.usesLinkedSession && !a.startsNewWithoutLink && (a.expiresAt ?? .distantFuture) > now {
                 var any = a
                 any.sessionID = nil
@@ -284,7 +285,7 @@ public enum AutomationMatcher {
                 dropped.append((w, "no longer matches or may not run (rule off, pull request muted or gone)")); continue
             }
             guard matches(a, pr: pr, event: w.event, me: account.login, sessions: sessions) else {
-                let unlinked = a.usesLinkedSession && !sessions.contains { $0.pr.matches(pr.repo, pr.number) }
+                let unlinked = a.usesLinkedSession && !sessions.contains { $0.pr.matches(pr) }
                 dropped.append((w, unlinked ? "the pull request has no linked session any more" : "the rule no longer matches it")); continue
             }
             let mine = runs.filter { $0.automationID == a.id && $0.prID == pr.id }

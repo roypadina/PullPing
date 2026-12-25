@@ -94,7 +94,7 @@ final class BackgroundCLITests: XCTestCase {
     /// Triage in Background: open issues only; a rule with `--background triage`.
     func testTriage() throws {
         run(["background", "on"])
-        XCTAssertEqual(run(["background", "run", "triage", "--pr", "octo-org/widgets#7"]).error, "pullping: Triage in Background is for issues")
+        XCTAssertEqual(run(["background", "run", "triage", "--pr", "octo-org/widgets#7"]).error, "pullping: Triage in Background is for issues and discussions")
         XCTAssertEqual(run(["background", "run", "review", "--pr", "octo-org/widgets#9"]).error, "pullping: Review in Background is for pull requests")
         let dry = run(["background", "run", "triage", "--pr", "octo-org/widgets#9", "--dry-run"])
         XCTAssertEqual(dry.status, 0, dry.error)

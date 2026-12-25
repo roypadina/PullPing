@@ -46,11 +46,11 @@ final class CompatibilityTests: XCTestCase {
     /// them off sticks.
     func testAssignedReasonMigration() throws {
         let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{ "badgeReasons": ["to review", "mentioned"] }"#.utf8))
-        XCTAssertEqual(old.badgeReasons, [.toReview, .mentioned, .assigned, .reReview, .conflicts, .reminder, .toTriage])
+        XCTAssertEqual(old.badgeReasons, [.toReview, .mentioned, .assigned, .reReview, .conflicts, .reminder, .toTriage, .waitingReply])
         var mine = old
         mine.badgeReasons.subtract([.assigned, .conflicts, .reminder])
         let again = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(mine))
-        XCTAssertEqual(again.badgeReasons, [.toReview, .mentioned, .reReview, .reminder, .toTriage], "a reminder I set always counts")
+        XCTAssertEqual(again.badgeReasons, [.toReview, .mentioned, .reReview, .reminder, .toTriage, .waitingReply], "a reminder I set always counts")
         XCTAssertTrue(again.trackIssues)
     }
 
@@ -95,7 +95,7 @@ final class CompatibilityTests: XCTestCase {
 
         let settings = try JSONDecoder().decode(AppSettings.self, from: fixture("v061-settings"))
         XCTAssertEqual(settings.needStyles, AppSettings.defaultNeedStyles)
-        XCTAssertEqual(settings.badgeReasons, Set(NeedReason.allCases))
+        XCTAssertEqual(settings.badgeReasons, Set(NeedReason.counted))
         XCTAssertEqual(settings.phoneMine, [.merged, .ciFailed])
         XCTAssertEqual(settings.style(for: .comment, mine: false), .off)  // kept for a downgrade and phone priority
         XCTAssertEqual(settings.excludedIssueRepos, [])
@@ -122,9 +122,9 @@ final class CompatibilityTests: XCTestCase {
         XCTAssertEqual(h.prompt, (original["handler"] as? [String: Any])?["prompt"] as? String, "a custom prompt is untouched")
         XCTAssertFalse(h.prompt.contains("{task}"))
         XCTAssertTrue(h.enabled && file.findSessions && file.enabled)
-        XCTAssertEqual(h.kinds.count, 12, "the default kinds gain issueOpened")
+        XCTAssertEqual(h.kinds.count, 13, "the default kinds gain issueOpened and discussionOpened")
         XCTAssertTrue(h.kinds.contains(.issueOpened))
-        XCTAssertEqual(file.version, 2)
+        XCTAssertEqual(file.version, 3)
         XCTAssertEqual(file.sessions.map(\.sessionID), ["0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a"])
         XCTAssertEqual(file.runs.count, 1)
         XCTAssertEqual(file.repoFolders.overrides, ["octo-org/widgets": "~/src/widgets-main"])
@@ -137,10 +137,11 @@ final class CompatibilityTests: XCTestCase {
         func handler(_ json: [String: Any]) -> (NSDictionary, Set<String>) {  // kinds: a set, written in any order
             var h = json["handler"] as? [String: Any] ?? [:]
             let kinds = Set(h.removeValue(forKey: "kinds") as? [String] ?? [])
+            XCTAssertEqual(Set(h.removeValue(forKey: "appliesTo") as? [String] ?? ["involved", "issues"]), ["involved", "issues"])  // new, the default
             return (h as NSDictionary, kinds)
         }
         XCTAssertEqual(handler(saved).0, handler(original).0, "0.7 reads the same handler")
-        XCTAssertEqual(handler(saved).1, handler(original).1.union(["issueOpened"]))
+        XCTAssertEqual(handler(saved).1, handler(original).1.union(["issueOpened", "discussionOpened"]))
         XCTAssertEqual(saved["sessions"] as? NSArray, original["sessions"] as? NSArray)
         XCTAssertEqual(saved["repoFolders"] as? NSDictionary, original["repoFolders"] as? NSDictionary)
         XCTAssertEqual(AutomationStore(url: url).load().targets, file.targets)

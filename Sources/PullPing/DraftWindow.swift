@@ -17,7 +17,7 @@ final class DraftWindows {
         }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = switch draft.action { case .review: "Review Draft"; case .triage: "Triage Draft"; case .summarize: "Summary" }
+        window.title = switch draft.action { case .review: "Review Draft"; case .triage: draft.isDiscussion ? "Reply Draft" : "Triage Draft"; case .summarize: "Summary" }
         window.subtitle = "\(draft.repo) #\(draft.number)"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 540, height: 420)
@@ -32,7 +32,7 @@ final class DraftWindows {
 
 /// The draft, editable, and the only Post button in PullPing. The agent's verdict is preselected, but Approve is never the
 /// default button (Return posts a comment only), and Approve and Request Changes are refused once the pull request moved
-/// past the draft's commit (`DraftPost.refusal`). A triage draft posts one comment on its issue.
+/// past the draft's commit (`DraftPost.refusal`). A triage draft posts one comment on its issue or in its discussion.
 struct DraftView: View {
     let store: Store
     let draft: BackgroundDraft
@@ -64,7 +64,7 @@ struct DraftView: View {
                 Text(verbatim: "Drafted by \(draft.agent.title)" + (triage ? "" : " · at commit \(draft.head.prefix(7))") + " · \(relativeAge(draft.createdAt, now: store.now))")
                     .font(.callout).foregroundStyle(.secondary)
                 if draft.notCloned {
-                    Text(triage ? "Not cloned on this Mac: drafted from the issue only." : "Not cloned on this Mac: drafted from the diff and the discussion only.")
+                    Text(triage ? "Not cloned on this Mac: drafted from the \(noun) only." : "Not cloned on this Mac: drafted from the diff and the discussion only.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 if let cut = draft.diffCut {
@@ -75,7 +75,7 @@ struct DraftView: View {
                     Text("The discussion was cut: the agent saw \(kb(cut.kept)) of \(kb(cut.total)).").font(.callout).foregroundStyle(.secondary)
                 }
             }
-            if triage && !draft.summary.isEmpty {  // the kind of issue and the suggested labels; not posted
+            if triage && !draft.summary.isEmpty {  // the kind of issue and the suggested labels, or what the discussion asks; not posted
                 Text(verbatim: draft.summary).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if draft.action != .summarize {
@@ -117,7 +117,7 @@ struct DraftView: View {
                     Button(postTitle) { post() }
                         .keyboardShortcut(event == .comment ? .defaultAction : nil)  // Return never approves or requests changes
                         .disabled(posting || refusal != nil)
-                        .help(refusal ?? (triage ? "Posts a comment on the issue as @\(draft.login)" : "Posts on GitHub as @\(draft.login), at commit \(draft.head.prefix(7))"))
+                        .help(refusal ?? (triage ? "Posts a comment \(draft.isDiscussion ? "in" : "on") the \(noun) as @\(draft.login)" : "Posts on GitHub as @\(draft.login), at commit \(draft.head.prefix(7))"))
                 } else {
                     Button("Copy") {
                         NSPasteboard.general.clearContents()
@@ -138,11 +138,13 @@ struct DraftView: View {
         .confirmationDialog("Discard this draft?", isPresented: $askDiscard) {
             Button("Discard", role: .destructive) { store.discardDraft(draft.runID) }
         } message: {
-            Text("The agent's \(draft.action.result) is deleted. Its session stays and Open Session in Recent Runs still finds it.")
+            Text("The agent's \(draft.result) is deleted. Its session stays and Open Session in Recent Runs still finds it.")
         }
     }
 
     private var triage: Bool { draft.action == .triage }
+    /// Of a triage draft.
+    private var noun: String { draft.isDiscussion ? "discussion" : "issue" }
 
     private func kb(_ bytes: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
 
@@ -195,11 +197,11 @@ struct AgentDraftRow: View {
         if let draft {
             switch draft.action {
             case .review: return "Review draft by \(draft.agent.title) · suggests \(draft.verdict.phrase) · \(age)"
-            case .triage: return "Triage draft by \(draft.agent.title) · \(age)"
+            case .triage: return "\(draft.isDiscussion ? "Reply" : "Triage") draft by \(draft.agent.title) · \(age)"
             case .summarize: return "Summary · \(draft.summary)"
             }
         }
-        let title = run.background?.title ?? ""
+        let title = run.background?.title(discussion: store.tracked.prs[run.prID]?.isDiscussion == true) ?? ""
         return run.status?.isActive == true ? "\(title) · \(run.status?.word ?? "") · \(age)" : "\(title) · \(run.detail) · \(age)"
     }
 }

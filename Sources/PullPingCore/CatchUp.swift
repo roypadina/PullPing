@@ -22,7 +22,7 @@ public enum CatchUp {
         let reviews = Set(automations.filter(Stacks.reviews).map(\.id)).union([Automation.handlerID])
         let news = Set(events.filter { !$0.isOwn && asks.contains($0.kind) }.map(\.prID))
         var next: [String: SeenHead] = [:], missed: [QueuedRun] = []
-        for pr in prs.values.sorted(by: { $0.id < $1.id }) where pr.state == .open && !pr.isIssue && !pr.headOID.isEmpty && !pr.roles.contains(.author) {
+        for pr in prs.values.sorted(by: { $0.id < $1.id }) where pr.state == .open && pr.isPullRequest && !pr.headOID.isEmpty && !pr.roles.contains(.author) {
             var head = known?[pr.id].flatMap { $0.oid == pr.headOID ? $0 : nil } ?? SeenHead(oid: pr.headOID, since: now, done: known == nil)
             defer { next[pr.id] = head }
             guard !head.done else { continue }

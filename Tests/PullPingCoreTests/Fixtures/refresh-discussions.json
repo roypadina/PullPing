@@ -1,0 +1,69 @@
+{
+  "data": {
+    "nodes": [
+      {
+        "id": "D_kwDOTest01",
+        "number": 43,
+        "title": "How do I pin a widget version?",
+        "url": "https://github.com/orgs/octo-org/discussions/43",
+        "body": "The docs only show `latest`.\n\n@dana do you know?",
+        "createdAt": "2026-12-01T08:00:00Z",
+        "updatedAt": "2026-12-03T12:30:00Z",
+        "closed": true,
+        "closedAt": "2026-12-03T12:30:00Z",
+        "stateReason": "RESOLVED",
+        "viewerCanClose": false,
+        "viewerCanReopen": true,
+        "author": { "__typename": "User", "login": "alice" },
+        "category": { "name": "Q&A", "isAnswerable": true },
+        "repository": { "nameWithOwner": "octo-org/widgets" },
+        "isAnswered": true,
+        "answerChosenAt": "2026-12-03T12:00:00Z",
+        "answerChosenBy": { "__typename": "User", "login": "alice" },
+        "answer": { "id": "DC_kwDOTest02", "url": "https://github.com/orgs/octo-org/discussions/43#discussioncomment-2" },
+        "comments": {
+          "totalCount": 3,
+          "nodes": [
+            {
+              "id": "DC_kwDOTest01",
+              "url": "https://github.com/orgs/octo-org/discussions/43#discussioncomment-1",
+              "createdAt": "2026-12-01T08:00:05Z",
+              "body": "Thanks for asking!",
+              "author": { "__typename": "Bot", "login": "github-actions" },
+              "replies": { "totalCount": 0, "nodes": [] }
+            },
+            {
+              "id": "DC_kwDOTest02",
+              "url": "https://github.com/orgs/octo-org/discussions/43#discussioncomment-2",
+              "createdAt": "2026-12-02T09:00:00Z",
+              "body": "Set `version` in **widgets.json**.",
+              "author": { "__typename": "User", "login": "bob" },
+              "replies": {
+                "totalCount": 12,
+                "nodes": [
+                  {
+                    "id": "DC_kwDOTest04",
+                    "url": "https://github.com/orgs/octo-org/discussions/43#discussioncomment-4",
+                    "createdAt": "2026-12-03T11:00:00Z",
+                    "body": "That works.",
+                    "author": { "__typename": "User", "login": "alice" }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "DC_kwDOTest03",
+              "url": "https://github.com/orgs/octo-org/discussions/43#discussioncomment-3",
+              "createdAt": "2026-12-02T10:00:00Z",
+              "body": "Same question here.",
+              "author": null,
+              "replies": { "totalCount": 0, "nodes": [] }
+            }
+          ]
+        }
+      },
+      null
+    ],
+    "rateLimit": { "cost": 1, "remaining": 4990, "resetAt": "2026-12-03T13:00:00Z" }
+  }
+}

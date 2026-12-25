@@ -224,7 +224,7 @@ extension Store {
         dropNote(Self.noteID(r))
         let file = automationStore.load(), now = Date()
         guard let pr = tracked.prs[r.prID], let account = account(pr.accountID) else {
-            return NotificationPanels.shared.show(note: "PullPing no longer tracks this pull request.", title: "\(r.repo) #\(r.number)", id: Self.noteID(r), actions: [])
+            return NotificationPanels.shared.show(note: "PullPing no longer tracks this \(r.pull.noun).", title: r.ref.words, id: Self.noteID(r), actions: [])
         }
         var rule = file.automations.first { $0.id == r.ruleID } ?? file.handler
         rule.sessionID = nil

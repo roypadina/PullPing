@@ -2,7 +2,7 @@ import Foundation
 
 /// A background run's input, fetched by PullPing with the account's token before the agent starts (it has no network).
 public struct BackgroundContext: Sendable, Equatable {
-    /// The head commit when the discussion was fetched: the draft is pinned to it. "" for an issue.
+    /// The head commit when the discussion was fetched: the draft is pinned to it. "" for an issue or a discussion.
     public var head: String
     public var open: Bool
     public var isDraft: Bool
@@ -41,20 +41,44 @@ extension GitHubClient {
     }
     """
 
+    /// shortcut: the newest 100 comments with their newest 50 replies, page when someone answers in longer discussions. `answer`:
+    /// the marked answer, also when it is not among them.
+    static let discussionThreadQuery = """
+    query DiscussionThread($id: ID!) {
+      node(id: $id) {
+        ... on Discussion {
+          number title url closed locked body createdAt
+          author { login }
+          category { name }
+          answer { author { login } createdAt body }
+          comments(last: 100) { nodes { author { login } createdAt isAnswer body replies(last: 50) { nodes { author { login } createdAt isAnswer body } } } }
+        }
+      }
+      rateLimit { cost remaining resetAt }
+    }
+    """
+
     static let headQuery = "query Head($id: ID!) { node(id: $id) { ... on PullRequest { headRefOid state } } rateLimit { cost remaining resetAt } }"
 
-    /// One of the two writes PullPing makes to GitHub, both on a click in the draft window: one review (`postReview`), or one
-    /// comment on an issue (`postIssueComment`).
+    /// One of the three writes PullPing makes to GitHub, all on a click in the draft window: one review (`postReview`), or one
+    /// comment on an issue (`postIssueComment`) or in a discussion (`postDiscussionComment`).
     static let addReviewMutation = """
     mutation AddReview($input: AddPullRequestReviewInput!) {
       addPullRequestReview(input: $input) { pullRequestReview { url state } }
     }
     """
 
-    /// The other write: a triage draft's reply (`postIssueComment`).
+    /// A triage draft's reply (`postIssueComment`).
     static let addCommentMutation = """
     mutation AddComment($input: AddCommentInput!) {
       addComment(input: $input) { commentEdge { node { url } } }
+    }
+    """
+
+    /// A reply draft's comment in its discussion (`postDiscussionComment`).
+    static let addDiscussionCommentMutation = """
+    mutation AddDiscussionComment($input: AddDiscussionCommentInput!) {
+      addDiscussionComment(input: $input) { comment { url } }
     }
     """
 
@@ -72,6 +96,15 @@ extension GitHubClient {
         guard let issue = data.node, issue.number != nil else { throw AccountStatus.failed("Not an issue, or no access") }
         let discussion = BackgroundPlanner.capped(Data(Self.markdown(issue).utf8), cap: BackgroundPlanner.discussionCap, what: "discussion")
         return BackgroundContext(head: "", open: issue.state == "OPEN", isDraft: false, discussion: discussion.text, discussionCut: discussion.cut)
+    }
+
+    /// The discussion (node id) as Markdown for `discussion.md`: text, comments with their replies, the marked answer. `open` is
+    /// false when it is closed or locked.
+    public func discussionContext(discussionID: String) async throws -> BackgroundContext {
+        let data: DiscussionThreadData = try await run(Self.discussionThreadQuery, ["id": discussionID])
+        guard let thread = data.node, thread.number != nil else { throw AccountStatus.failed("Not a discussion, or no access") }
+        let discussion = BackgroundPlanner.capped(Data(Self.markdown(thread).utf8), cap: BackgroundPlanner.discussionCap, what: "discussion")
+        return BackgroundContext(head: "", open: thread.closed != true && thread.locked != true, isDraft: false, discussion: discussion.text, discussionCut: discussion.cut)
     }
 
     /// `diff.patch`: the pull request's diff (REST, `application/vnd.github.diff`), capped (`BackgroundPlanner.diffCap`).
@@ -121,13 +154,55 @@ extension GitHubClient {
     /// Posts one comment on an issue. Called only from the triage draft window's Post Comment button, never from the CLI or a
     /// rule. GitHub's own refusal (a token without Issues write) comes back as the error's text.
     public func postIssueComment(issueID: String, body: String) async throws -> URL? {
-        let request = try commentRequest(issueID: issueID, body: body)
+        try await postComment(commentRequest(issueID: issueID, body: body))
+    }
+
+    /// The request `postDiscussionComment` sends (tests check it with a fake transport).
+    func discussionCommentRequest(discussionID: String, body: String) throws -> URLRequest {
+        try request(Self.addDiscussionCommentMutation, ["input": ["discussionId": discussionID, "body": body]])
+    }
+
+    /// Posts one comment in a discussion, at the top level (no `replyToId`: the draft doesn't know which comment it answers).
+    /// Called only from the draft window's Post Comment button, never from the CLI or a rule.
+    public func postDiscussionComment(discussionID: String, body: String) async throws -> URL? {
+        try await postComment(discussionCommentRequest(discussionID: discussionID, body: body), permission: "Discussions")
+    }
+
+    /// Posts a triage draft's reply where the draft is from: on its issue, or in its discussion.
+    public func postReply(_ draft: BackgroundDraft, body: String) async throws -> URL? {
+        draft.isDiscussion ? try await postDiscussionComment(discussionID: draft.prID, body: body) : try await postIssueComment(issueID: draft.prID, body: body)
+    }
+
+    /// Sends one comment, once (`run` would retry, which could post twice). `permission`: what a token that may not write lacks.
+    private func postComment(_ request: URLRequest, permission: String? = nil) async throws -> URL? {
         let data: Data, http: HTTPURLResponse
         do { (data, http) = try await transport.send(request) } catch { throw Self.status(for: error) }
         let decoded = try? Self.decoder.decode(GraphQLResponse<AddCommentData>.self, from: data)
-        if let comment = decoded?.data?.addComment?.commentEdge?.node { return URL(string: comment.url ?? "") }
+        if let comment = decoded?.data?.comment { return URL(string: comment.url ?? "") }
         if http.statusCode == 401 { throw AccountStatus.badToken }
+        if let permission, decoded?.errors?.contains(where: { $0.message.contains("Resource not accessible") }) == true { throw AccountStatus.missingPermission(permission) }
         throw AccountStatus.failed(decoded?.errors?.first.map { PromptTemplate.clean($0.message, max: 300) } ?? "HTTP \(http.statusCode)")
+    }
+
+    /// A discussion's `discussion.md`, as `markdown(_ pr:)`; replies one heading level under their comment.
+    static func markdown(_ discussion: DiscussionThreadData.Discussion) -> String {
+        typealias Comment = DiscussionThreadData.Comment
+        func heading(_ mark: String, _ c: Comment, answer: Bool) -> String {
+            "\(mark) @\(c.author?.login ?? "ghost") · \(c.createdAt?.ISO8601Format() ?? "")" + (answer ? " · marked answer" : "")
+        }
+        let comments = discussion.comments?.items ?? []
+        var lines = ["# \(discussion.title ?? "") (#\(discussion.number ?? 0))",
+                     "Author @\(discussion.author?.login ?? "ghost") · category \(discussion.category?.name ?? "none") · \(discussion.answer == nil ? "no marked answer" : "answered")",
+                     "", "## Text", "", (discussion.body ?? "").isEmpty ? "(none)" : discussion.body ?? ""]
+        if let answer = discussion.answer, !comments.contains(where: { $0.isAnswer == true || $0.replies?.items.contains { $0.isAnswer == true } == true }) {
+            lines += ["", "## Marked answer (an older comment)", "", heading("###", answer, answer: true), "", answer.body ?? ""]
+        }
+        lines += ["", "## Comments (\(comments.count))"]
+        for c in comments {
+            lines += ["", heading("###", c, answer: c.isAnswer == true), "", c.body ?? ""]
+            for r in c.replies?.items ?? [] { lines += ["", heading("#### Reply by", r, answer: r.isAnswer == true), "", r.body ?? ""] }
+        }
+        return lines.joined(separator: "\n") + "\n"
     }
 
     /// An issue's `discussion.md`, as `markdown(_ pr:)`.
@@ -188,6 +263,16 @@ struct IssueDiscussionData: Decodable {
     var node: Issue?
 }
 
+struct DiscussionThreadData: Decodable {
+    struct Comment: Decodable { var author: Login?; var createdAt: Date?; var isAnswer: Bool?; var body: String?; var replies: Nodes<Comment>? }
+    struct Discussion: Decodable {
+        struct Category: Decodable { var name: String }
+        var number: Int?; var title: String?; var url: String?; var closed: Bool?; var locked: Bool?; var body: String?; var author: Login?
+        var category: Category?; var answer: Comment?; var comments: Nodes<Comment>?
+    }
+    var node: Discussion?
+}
+
 struct HeadData: Decodable {
     struct Node: Decodable { var headRefOid: String?; var state: String? }
     var node: Node?
@@ -202,9 +287,13 @@ struct AddReviewData: Decodable {
 }
 
 struct AddCommentData: Decodable {
+    struct Node: Decodable { var url: String? }
     struct Payload: Decodable {
-        struct Edge: Decodable { struct Node: Decodable { var url: String? }; var node: Node? }
+        struct Edge: Decodable { var node: Node? }
         var commentEdge: Edge?
     }
+    struct DiscussionPayload: Decodable { var comment: Node? }
     var addComment: Payload?
+    var addDiscussionComment: DiscussionPayload?
+    var comment: Node? { addComment?.commentEdge?.node ?? addDiscussionComment?.comment }
 }

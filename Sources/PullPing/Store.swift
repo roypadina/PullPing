@@ -6,7 +6,7 @@ import PullPingCore
 /// from the other rows; every item lives in one of the others (`home`). Hidden items show only under Muted & Hidden.
 /// Raw values are stored (panel filter); an unknown one falls back to Needs Me.
 enum Filter: String, CaseIterable {
-    case needsMe, myPRs, reviews, issues, watching, closed, mutedHidden
+    case needsMe, myPRs, reviews, issues, discussions, watching, closed, mutedHidden
 
     var title: String {
         switch self {
@@ -14,6 +14,7 @@ enum Filter: String, CaseIterable {
         case .myPRs: "My Pull Requests"
         case .reviews: "Reviews"
         case .issues: "Issues"
+        case .discussions: "Discussions"
         case .watching: "Watching"
         case .closed: "Closed"
         case .mutedHidden: "Muted & Hidden"
@@ -26,6 +27,7 @@ enum Filter: String, CaseIterable {
         case .myPRs: "person"
         case .reviews: "eye"
         case .issues: "smallcircle.filled.circle"
+        case .discussions: "quote.bubble"
         case .watching: "bubble.left.and.bubble.right"
         case .closed: "archivebox"
         case .mutedHidden: "bell.slash"
@@ -39,6 +41,7 @@ enum Filter: String, CaseIterable {
         case .fix, .merge, .waitingReview, .waitingCI, .waitingMerge, .draft: return .myPRs
         case .review, .reReview, .teamReview, .reviewed: return .reviews
         case .issueAssigned, .issueMine, .issueWatched, .issueMentioned: return .issues
+        case .discussionMine, .discussionPart, .discussionWatched: return .discussions
         case .watching: return .watching
         case .closed: return .closed
         }
@@ -66,6 +69,9 @@ enum Filter: String, CaseIterable {
         case .myPRs: return Signal(needs: sum([.fix, .merge]).needs, new: sum([.fix, .merge, .waitingReview, .waitingCI, .waitingMerge, .draft]).new)
         case .reviews: return Signal(needs: sum(reviews).needs, new: sum(reviews + [.reviewed]).new)
         case .issues: return Signal(needs: sum(issues).needs, new: sum(issues).new)
+        case .discussions:
+            let all = sum([.discussionMine, .discussionPart, .discussionWatched])
+            return Signal(needs: all.needs, new: all.new)
         case .watching: return Signal(new: sum([.watching]).new)
         case .closed: return Signal(new: sum([.closed]).new)
         case .mutedHidden: return Signal()
@@ -80,26 +86,30 @@ enum Filter: String, CaseIterable {
             switch self {
             case .needsMe:
                 if [.review, .reReview, .teamReview].contains(bucket) { return "To Review" }
+                if Attention.needReason(pr) == .waitingReply { return "Waiting for My Reply" }  // no unread reason is left
                 if bucket == .issueWatched { return "Issues in My Repositories" }  // by bucket: reading it doesn't move the row
-                return !pr.isIssue && pr.roles.contains(.author) ? "Your Pull Requests" : "Mentions, Assigned & Reminders"
+                return pr.isPullRequest && pr.roles.contains(.author) ? "Your Pull Requests" : "Mentions, Assigned & Reminders"
             case .myPRs: return [.fix, .merge].contains(bucket) ? "Your Turn" : bucket == .draft ? "Drafts" : "Waiting on Others"
             case .reviews: return [.review, .reReview].contains(bucket) ? "Needs Your Review" : bucket == .teamReview ? "Team Requests" : "Reviewed"
             case .issues:
                 return bucket == .issueAssigned ? "Assigned to Me" : bucket == .issueMine ? "Opened by Me" : bucket == .issueWatched ? "In My Repositories" : "Mentioned"
+            case .discussions: return bucket == .discussionMine ? "Started by Me" : bucket == .discussionPart ? "Taking Part" : "In Watched Repositories"
             case .watching, .closed: return ""
             case .mutedHidden: return pr.hidden ? "Hidden" : "Muted"
             }
         }
         let order: [String] = switch self {
-        case .needsMe: ["To Review", "Your Pull Requests", "Mentions, Assigned & Reminders", "Issues in My Repositories"]
+        case .needsMe: ["To Review", "Your Pull Requests", "Mentions, Assigned & Reminders", "Issues in My Repositories", "Waiting for My Reply"]
         case .myPRs: ["Your Turn", "Waiting on Others", "Drafts"]
         case .reviews: ["Needs Your Review", "Team Requests", "Reviewed"]
         case .issues: ["Assigned to Me", "Opened by Me", "In My Repositories", "Mentioned"]
+        case .discussions: ["Started by Me", "Taking Part", "In Watched Repositories"]
         case .watching, .closed: [""]
         case .mutedHidden: ["Muted", "Hidden"]
         }
         let queues: Set<String> = ["To Review", "Your Pull Requests", "Mentions, Assigned & Reminders", "Your Turn", "Needs Your Review", "Team Requests",
-                                   "Assigned to Me", "Opened by Me", "Mentioned", "Issues in My Repositories", "In My Repositories"]
+                                   "Assigned to Me", "Opened by Me", "Mentioned", "Issues in My Repositories", "In My Repositories", "Waiting for My Reply",
+                                   "Started by Me", "Taking Part"]
         let grouped = Dictionary(grouping: prs, by: by)
         return order.compactMap { title in
             grouped[title].map { ListSection(title: title, prs: queues.contains(title) ? $0 : Attention.sorted($0, counting: []), collapsed: title == "Drafts") }
@@ -554,7 +564,7 @@ final class Store {
         for m in new {
             let a = m.automation
             notice(m, title: "\(a.name) reached its limit",
-                   text: "\(m.pr.repo) #\(m.pr.number): \(limitWords(m)). Raise Runs per \(a.itemNoun) in Settings → Automations.", pastLimit: true)
+                   text: "\(m.pr.ref.words): \(limitWords(m)). Raise Runs per \(a.itemNoun) in Settings → Automations.", pastLimit: true)
         }
     }
 
@@ -571,7 +581,7 @@ final class Store {
         automationFile.failureNotices = automationStore.load().failureNotices
         for m in new {
             notice(m, title: "\(m.automation.name) can't start",
-                   text: "\(m.pr.repo) #\(m.pr.number): \(AutomationMatcher.failureCap) starts failed, the last with: \(lastError(m)). It tries again after the next commit. The same error on other pull requests is only listed in Activity.",
+                   text: "\(m.pr.ref.words): \(AutomationMatcher.failureCap) starts failed, the last with: \(lastError(m)). It tries again after the next commit. The same error on other pull requests is only listed in Activity.",
                    pastLimit: false)
         }
     }
@@ -768,8 +778,11 @@ final class Store {
         automationFile = automationStore.load()
         for a in stamped {
             let kinds = EventKind.allCases.filter(a.kinds.contains).map(\.label).joined(separator: " or ")
-            let scope = switch a.scope { case .any: "pull requests"; case .mine: "your pull requests"; case .others: "others' pull requests" }
-            let place = a.pr.map { "\($0.repo) #\($0.number)" } ?? scope + (a.repos.isEmpty ? "" : " in \(a.repos.joined(separator: ", "))")
+            // "pull requests" for the default targets, as before there was a choice.
+            let items = a.appliesTo == Automation.defaultTargets ? "pull requests"
+                : AutomationTarget.allCases.filter(a.appliesTo.contains).map(\.words).joined(separator: " and ")
+            let scope = switch a.scope { case .any: items; case .mine: "your \(items)"; case .others: "others' \(items)" }
+            let place = a.pr?.words ?? scope + (a.repos.isEmpty ? "" : " in \(a.repos.joined(separator: ", "))")
             let by = a.by.isEmpty ? "" : " (by \(a.by.count > 12 ? a.by.prefix(12) + "…" : a.by))"
             let does = a.backgroundAction.map { "drafts a \($0 == .review ? "review" : $0 == .triage ? "triage reply" : "summary") in the background (it posts nothing)" }
                 ?? (a.usesLinkedSession ? "resumes the pull request's linked session" : "starts \(AutomationCLI.agentWord(a)) in \(a.launcher.title)")
@@ -840,7 +853,7 @@ final class Store {
         let reminded = events.contains { $0.kind == .reviewReminder }
             ? waits.filter { w in w.wait.reason != .stack && !offers.contains { $0.automation.id == w.rule.id } } : []
         let again = reminded.map { AutomationMatcher.Match(automation: $0.rule, pr: pr, event: $0.wait.event) }
-        let handled = handler.handlerEvent(in: events).map { handlerActions(pr, event: $0, scenario: Scenario.derive(events: events, pr: pr)) } ?? []
+        let handled = handler.handlerEvent(in: events, on: pr).map { handlerActions(pr, event: $0, scenario: Scenario.derive(events: events, pr: pr)) } ?? []
         let quiet = offerActions(pr: pr, offers: again).map { var a = $0; a.keepsOpen = false; return a }
         return (offerActions(pr: pr, offers: offers) + quiet + handled,
                 waits.first.map { "Waiting to run \($0.rule.name): \($0.wait.reason.words)" }
@@ -855,7 +868,7 @@ final class Store {
             let canHide = a.backgroundAction == nil && OpenFocus.supported(automationFile.target(for: a).target.launcher)
             let show: @MainActor () -> Void = { [weak self] in self?.run(a, prID: match.pr.id, event: match.event) }
             let hide: @MainActor () -> Void = { [weak self] in self?.run(a, prID: match.pr.id, event: match.event, focus: .keep) }
-            let title = a.backgroundAction?.title ?? "Run \(a.name)"
+            let title = a.backgroundAction?.title(discussion: pr.isDiscussion) ?? "Run \(a.name)"
             return PanelAction(id: a.id, title: title, run: show, quiet: canHide ? hide : nil)
         }
     }
@@ -877,7 +890,7 @@ final class Store {
         for event in events {
             guard let pr = tracked.prs[event.prID], enabledIDs.contains(pr.accountID), settings.pushesToPhone(event, pr: pr, now: now) else { continue }
             let message = Ntfy.Message(
-                title: "\(event.kind.label): \(pr.repo) #\(pr.number)",
+                title: "\(event.kind.label): \(pr.ref.words)",
                 body: pr.title + "\n" + (event.summary.isEmpty ? event.line : "\(event.actor): \(event.summary)")
                     + (login(for: pr).map { "\nAccount: \($0)" } ?? ""),
                 priority: Notify.reason(event, pr: pr).map(settings.needStyle) == .alert ? 4 : 3,
@@ -931,17 +944,17 @@ final class Store {
         { all in DispatchQueue.main.async { MainActor.assumeIsolated { self.activity = all.filter { $0.kind != .action } } } }
     }
 
-    private func tick() {
+    func tick() {
         let pruneAt = Date()
         if pruneAt.timeIntervalSince(activityCompactedAt) > 86_400 { compactActivity() }
         if persist, settings.sessionCleanup, pruneAt.timeIntervalSince(sessionCleanupAt) > 86_400 { cleanUpSessions() }
         var byRef: [String: TrackedPR] = [:]
-        for pr in tracked.prs.values { byRef["\(pr.repo.lowercased())#\(pr.number)"] = pr }
+        for pr in tracked.prs.values { byRef[SessionCleanup.key(pr.ref)] = pr }
         automationStore.mutate { file in
             AutomationStore.prune(&file, now: pruneAt, open: Set(tracked.prs.values.filter { $0.state == .open }.map(\.id)))
             // An hour after merge or close (a "resume right after merge" click still works), or a day after leaving tracking.
             file.sessions.removeAll { link in
-                let key = "\(link.pr.repo.lowercased())#\(link.pr.number)"
+                let key = SessionCleanup.key(link.pr)
                 guard let pr = byRef[key] else { return trackedLinks.contains(key) && pruneAt.timeIntervalSince(link.setAt) > 86_400 }
                 trackedLinks.insert(key)
                 return pr.state != .open && pruneAt.timeIntervalSince(pr.closedAt ?? pruneAt) > 3600
@@ -1220,8 +1233,9 @@ final class Store {
         AutomationMatcher.applicable(automationFile.automations, pr: pr, sessions: automationFile.sessions)
     }
 
-    /// Why a manual run can't start now (no linked session, or its runs on this pull request are used up), or nil.
+    /// Why a manual run can't start now (not for this kind of item, no linked session, or its runs on this pull request are used up), or nil.
     func runBlocked(_ automation: Automation, _ pr: TrackedPR) -> String? {
+        if let reason = automation.refusal(on: pr) { return reason }
         if automation.usesLinkedSession && !automation.startsNewWithoutLink && link(for: pr) == nil { return "No linked session" }
         return AutomationMatcher.blocked(automation, prID: pr.id, eventID: "manual:", runs: automationFile.runs, now: now, manual: true)
     }
@@ -1229,8 +1243,10 @@ final class Store {
     var handler: Automation { automationFile.handler }
     /// The handler's buttons and menu items show only with Run Automations on.
     var handlerShown: Bool { automationFile.enabled && automationFile.handler.enabled }
+    /// And only on the kinds of item it applies to.
+    func handlerShown(for pr: TrackedPR) -> Bool { handlerShown && handler.covers(pr) }
     var links: [SessionLink] { automationFile.sessions.sorted { $0.setAt > $1.setAt } }
-    func link(for pr: TrackedPR) -> SessionLink? { automationFile.link(for: pr.repo, number: pr.number) }
+    func link(for pr: TrackedPR) -> SessionLink? { automationFile.link(for: pr.ref) }
 
     /// The editor's Save. `expecting` (the value the editor opened with) must still be the stored one, else nothing is written
     /// and false comes back: changed from the command line meanwhile. nil = no check (a new rule, Save Anyway).
@@ -1316,7 +1332,7 @@ final class Store {
         let previous = search, env = ProcessInfo.processInfo.environment
         search = Task.detached(priority: .utility) {
             await previous?.value
-            let result = SessionFinder.find(url: pr.url, repo: pr.repo, number: pr.number, headRef: pr.isIssue ? nil : pr.headRef, env: env,
+            let result = SessionFinder.find(url: pr.url, repo: pr.repo, number: pr.number, headRef: pr.isPullRequest ? pr.headRef : nil, env: env,
                                             exclude: nil, now: Date())
             await self.foundSession(prID, result.candidates.first, scanned: result.scanned, event: event, done: done)
         }
@@ -1336,7 +1352,7 @@ final class Store {
     func findEarlierSession(prID: String) {
         findSession(prID: prID, force: true) { [weak self] candidate, scanned in
             guard let self, let pr = self.tracked.prs[prID] else { return }
-            let title = "Earlier session · \(pr.repo) #\(pr.number)"
+            let title = "Earlier session · \(pr.ref.words)"
             guard let c = candidate else {
                 NotificationPanels.shared.show(note: "No earlier session found (searched \(scanned) transcripts).", title: title, id: Automation.handlerID, actions: [])
                 return
@@ -1354,8 +1370,8 @@ final class Store {
     /// Resume Earlier Session: links the candidate (source "found"), then Resume Session. Nothing is linked without this click.
     func resumeFound(_ c: SessionCandidate, prID: String, event: PREvent?, target: String? = nil, scenario: Scenario? = nil, focus: OpenFocus = .show) {
         guard let pr = tracked.prs[prID] else { return }
-        guard let link = c.link(pr: PRRef(repo: pr.repo, number: pr.number), now: Date(), by: "") else {
-            NotificationPanels.shared.show(note: "Not resumed: its folders are gone.", title: "Earlier session · \(pr.repo) #\(pr.number)",
+        guard let link = c.link(pr: pr.ref, now: Date(), by: "") else {
+            NotificationPanels.shared.show(note: "Not resumed: its folders are gone.", title: "Earlier session · \(pr.ref.words)",
                                            id: Automation.handlerID, actions: [])
             return
         }
@@ -1365,7 +1381,7 @@ final class Store {
     }
 
     func removeLink(_ link: SessionLink) {
-        automationStore.mutate { $0.sessions.removeAll { $0.pr.matches(link.pr.repo, link.pr.number) } }
+        automationStore.mutate { $0.sessions.removeAll { $0.pr.matches(link.pr) } }
         reload()
     }
 
@@ -1373,7 +1389,7 @@ final class Store {
     /// all on the default target; then a chevron with every choice (`HandlerMenu`) when there is more than the buttons hold.
     /// `scenario`: from the panel's events (nil: the handler's event and the pull request).
     func handlerActions(_ pr: TrackedPR, event: PREvent?, scenario: Scenario?) -> [PanelAction] {
-        guard handlerShown else { return [] }
+        guard handlerShown(for: pr) else { return [] }
         let id = pr.id
         let linked = link(for: pr) != nil
         let more = linked || automationFile.targets.count > 1 || backgroundOn
@@ -1402,14 +1418,18 @@ final class Store {
     /// Handle with Agent's choices for a pull request, by target (`HandlerMenuModel`).
     /// Then In Background, with Background Runs on.
     func handlerSections(_ pr: TrackedPR) -> [HandlerMenuSection] {
-        (handlerShown ? HandlerMenuModel.sections(targets: automationFile.targets, linked: link(for: pr)?.sessionID,
+        (handlerShown(for: pr) ? HandlerMenuModel.sections(targets: automationFile.targets, linked: link(for: pr)?.sessionID,
                                                   earlier: foundSession(for: pr).map { "\($0.sessionID.prefix(4))…, \(relativeAge($0.modifiedAt, now: now))" }) : [])
             + (backgroundOn ? HandlerMenuModel.background(actions: BackgroundAction.allCases.filter { BackgroundQueue.eligible($0, pr: pr) == nil },
-                                                          running: backgroundRun(for: pr).flatMap { $0.status?.isActive == true ? $0.background : nil }) : [])
+                                                          running: backgroundRun(for: pr).flatMap { $0.status?.isActive == true ? $0.background : nil },
+                                                          discussion: pr.isDiscussion) : [])
     }
 
-    /// The Handle with Agent menus show: the handler on, or Background Runs (their In Background section).
-    var agentMenuShown: Bool { handlerShown || backgroundOn }
+    /// The Handle with Agent menus show: the handler on (and for this kind of item), or Background Runs (their In Background
+    /// section; on a discussion only when an action allows it).
+    func agentMenuShown(for pr: TrackedPR) -> Bool {
+        handlerShown(for: pr) || (backgroundOn && (!pr.isDiscussion || BackgroundAction.allCases.contains { BackgroundQueue.eligible($0, pr: pr) == nil }))
+    }
 
     /// A menu choice (`HandlerChoice`) on a pull request.
     func perform(_ choice: HandlerChoice, prID: String, event: PREvent?, scenario: Scenario? = nil, focus: OpenFocus = .show) {
@@ -1442,7 +1462,8 @@ final class Store {
             return
         }
         var handler = edited ?? file.handler
-        let resume = mode == .resume || (mode == .handle && file.link(for: pr.repo, number: pr.number) != nil)
+        if let reason = handler.refusal(on: pr) { return runFailed("Handle with Agent didn't run", reason, id: Automation.handlerID, prID: prID) }
+        let resume = mode == .resume || (mode == .handle && file.link(for: pr.ref) != nil)
         handler.sessionID = resume ? Automation.linkedSession : nil
         launch(handler, pr: pr, login: account.login, event: event, eventID: "manual:\(t.ISO8601Format())", key: "handler|\(prID)", file: file, at: t,
                target: target, prompt: prompt || !resume, scenario: scenario, focus: focus)
@@ -1479,6 +1500,7 @@ final class Store {
             }
             automation = current
         }
+        if let reason = automation.refusal(on: pr) { return runFailed("\(automation.name) didn't run", reason, id: automation.id, prID: prID) }
         let eventID = event?.id ?? "manual:\(t.ISO8601Format())"
         let key = "\(automation.id)|\(prID)|\(eventID)"
         if launching.contains(key) { return }
@@ -1502,9 +1524,9 @@ final class Store {
                         focus: OpenFocus? = .show, takeOver: TakeOver? = nil, replaces: String? = nil,
                         also: [AutomationMatcher.Match] = []) {
         if launching.contains(key) { return }
-        if automation.usesLinkedSession && !automation.startsNewWithoutLink && file.link(for: pr.repo, number: pr.number) == nil {
+        if automation.usesLinkedSession && !automation.startsNewWithoutLink && file.link(for: pr.ref) == nil {
             AgentLauncher.log.info("run skipped: \(LaunchError.noLinkedSession.localizedDescription, privacy: .public)")
-            runFailed("\(automation.name) didn't run", "\(pr.repo) #\(pr.number): \(LaunchError.noLinkedSession.localizedDescription)", id: automation.id, prID: pr.id,
+            runFailed("\(automation.name) didn't run", "\(pr.ref.words): \(LaunchError.noLinkedSession.localizedDescription)", id: automation.id, prID: pr.id,
                       reason: LaunchError.noLinkedSession.localizedDescription)
             return
         }
@@ -1516,11 +1538,11 @@ final class Store {
             let name = AutomationCLI.runName(a, scenario: scenario, prompt: prompt)
             self.automationStore.mutate {
                 $0.runs.append(RunRecord(automationID: a.id, prID: pr.id, eventID: eventID, at: t, ok: error == nil, detail: error ?? a.launcher.title + note,
-                                         label: "\(name) · \(pr.repo) #\(pr.number)", head: pr.headOID))
+                                         label: "\(name) · \(pr.ref.words)", head: pr.headOID))
                 // A stack's run counts against every pull request it covers, and links each to its session.
                 for m in also {
                     $0.runs.append(RunRecord(automationID: m.automation.id, prID: m.pr.id, eventID: m.event.id, at: t, ok: error == nil,
-                                             detail: error ?? "one run for the stack with #\(pr.number)", label: "\(name) · \(m.pr.repo) #\(m.pr.number)",
+                                             detail: error ?? "one run for the stack with #\(pr.number)", label: "\(name) · \(m.pr.ref.words)",
                                              head: m.pr.headOID))
                 }
                 // The session that was to take over did not start: the event is the old one's again.
@@ -1530,13 +1552,13 @@ final class Store {
                     $0.setLink(link)
                     for m in also {
                         var other = link
-                        other.pr = PRRef(repo: m.pr.repo, number: m.pr.number)
+                        other.pr = m.pr.ref
                         $0.setLink(other)
                     }
                 }
             }
             self.record([ActivityEntry(run: a, pr: pr, account: login, event: event?.kind, error: error, at: t, scenario: scenario, prompt: prompt)])
-            if let error { self.runFailed("Couldn't start \(name)", "\(pr.repo) #\(pr.number): \(error)", id: a.id, prID: pr.id, reason: error) } else if delivery == nil {
+            if let error { self.runFailed("Couldn't start \(name)", "\(pr.ref.words): \(error)", id: a.id, prID: pr.id, reason: error) } else if delivery == nil {
                 NotificationPanels.shared.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"))
             }
             self.launching.remove(key)
@@ -1545,19 +1567,19 @@ final class Store {
         }
         do {
             let index = index(file.repoFolders)
-            let (a, relinked, note, opens) = try file.resolved(automation, target: target, repo: pr.repo, number: pr.number, headRef: pr.headRef,
+            let (a, relinked, note, opens) = try file.resolved(automation, target: target, item: pr.ref, headRef: pr.headRef,
                                                                env: ProcessInfo.processInfo.environment, index: index)
             if let relinked { automationStore.mutate { $0.setLink(relinked) } }
             let newID = LaunchPlanner.newSessionID(for: a)
             // Where the pull request's code is: its linked session's folder, else a found session's (`RepoLocator` hints).
             let candidate = found[pr.id]?.candidate
-            let hints = [file.link(for: pr.repo, number: pr.number)?.cwd, candidate?.workDir, candidate?.launchDir].compactMap { $0 }
+            let hints = [file.link(for: pr.ref)?.cwd, candidate?.workDir, candidate?.launchDir].compactMap { $0 }
             var plan = try LaunchPlanner.plan(a, pr: pr, event: event, account: login, runID: UUID().uuidString,
                                               runsDir: AgentLauncher.runsDir, home: NSHomeDirectory(), newSessionID: newID,
                                               folders: file.repoFolders, index: index, hints: hints, installed: installed, target: opens,
                                               prompt: prompt, scenario: scenario, task: file.task(scenario), resumeNote: file.resumeNote,
                                               sessionLife: file.sessionLifeNote, takeOver: takeOver,
-                                              focus: focus ?? file.focus(for: a, repo: pr.repo, number: pr.number))
+                                              focus: focus ?? file.focus(for: a, item: pr.ref))
             if !also.isEmpty {
                 let pulls = ([pr] + also.map(\.pr)).map { (url: $0.url.absoluteString, head: $0.headOID) }
                 plan.promptText = Stacks.promptText(pulls) + "\n\n" + plan.promptText
@@ -1565,14 +1587,14 @@ final class Store {
             // A stack's resumed session is linked to all it covers.
             // One that takes over links itself, once the old one is out of reach for good.
             let linkID = takeOver != nil ? nil : newID ?? (also.isEmpty ? nil : a.sessionID)
-            let link = linkID.map { SessionLink(pr: PRRef(repo: pr.repo, number: pr.number), agent: a.agent, sessionID: $0, cwd: plan.cwd, setAt: t, source: "app", by: "") }
+            let link = linkID.map { SessionLink(pr: pr.ref, agent: a.agent, sessionID: $0, cwd: plan.cwd, setAt: t, source: "app", by: "") }
             NotificationPanels.shared.setRun(prID: pr.id, RunLine(phase: .starting, text: "Starting \(AutomationCLI.runName(a, scenario: scenario, prompt: prompt))…"))
             if let session = a.sessionID, !session.isEmpty {
                 if prompt {
                     let delivery = PendingDelivery(ruleID: a.id, ruleName: a.name, prID: pr.id, url: pr.url.absoluteString, repo: pr.repo, number: pr.number,
                                                    eventID: eventID, label: event?.kind.label ?? "Manual run", actor: event?.actor ?? login, head: pr.headOID,
                                                    conversation: session, agent: a.agent, cwd: plan.cwd, prompt: plan.promptText, createdAt: t,
-                                                   name: file.link(for: pr.repo, number: pr.number).flatMap { $0.sessionID == session ? $0.name : nil },
+                                                   name: file.link(for: pr.ref).flatMap { $0.sessionID == session ? $0.name : nil },
                                                    agentCommand: a.agentCommand.isEmpty ? nil : a.agentCommand, target: opens.id, focus: plan.focus, event: event)
                     return record(a, nil, link, note, delivery)
                 }
@@ -1628,7 +1650,7 @@ final class Store {
     /// (`BackgroundQueue`), queues the run, starts it when a slot is free. A refusal is logged; a click also gets a note.
     func startBackground(_ action: BackgroundAction, prID: String, event: PREvent?, rule: Automation? = nil, auto: Bool = false) {
         guard let pr = tracked.prs[prID], let account = account(pr.accountID) else { return }
-        let t = Date(), runID = UUID().uuidString.lowercased(), title = rule?.name ?? action.title
+        let t = Date(), runID = UUID().uuidString.lowercased(), title = rule?.name ?? action.title(discussion: pr.isDiscussion)
         let refusal = automationStore.mutate { file -> String? in
             guard file.enabled else { return "Run Automations is off" }
             if let reason = BackgroundPlanner.unsupported((rule ?? file.handler).agent) ?? BackgroundQueue.eligible(action, pr: pr)
@@ -1640,7 +1662,7 @@ final class Store {
         if let refusal {
             BackgroundRunner.log.info("background run not started: \(refusal, privacy: .public)")
             record([ActivityEntry(background: title, stage: .refused, pr: pr, account: account.login, runID: nil, error: refusal, at: t)])
-            if !auto { runFailed("\(title) didn't start", "\(pr.repo) #\(pr.number): \(refusal)", id: Automation.backgroundID, prID: prID, reason: refusal) }
+            if !auto { runFailed("\(title) didn't start", "\(pr.ref.words): \(refusal)", id: Automation.backgroundID, prID: prID, reason: refusal) }
             return
         }
         pumpBackground()
@@ -1671,7 +1693,7 @@ final class Store {
             (file.runs[i].status, file.runs[i].detail) = (.running, "Running")
         }
         reload()
-        record([ActivityEntry(background: rule?.name ?? action.title, stage: .started, pr: pr, account: account.login, runID: runID, at: Date())])
+        record([ActivityEntry(background: rule?.name ?? action.title(discussion: pr.isDiscussion), stage: .started, pr: pr, account: account.login, runID: runID, at: Date())])
         let input = BackgroundRunner.Input(runID: runID, action: action, pr: pr, login: account.login, token: Keychain.get(account.tokenService),
                                            file: file, rule: rule, index: index(file.repoFolders), runsDir: AgentLauncher.runsDir)
         Task {
@@ -1688,7 +1710,7 @@ final class Store {
             let status = file.runs[i].status == .cancelled ? .cancelled : outcome.status
             file.runs[i].status = status
             file.runs[i].ok = status == .done
-            file.runs[i].detail = status == .done ? "\(outcome.draft?.action.result.capitalized ?? "Draft") ready" : outcome.error ?? status.word.capitalized
+            file.runs[i].detail = status == .done ? "\(outcome.draft?.result.capitalized ?? "Draft") ready" : outcome.error ?? status.word.capitalized
             file.runs[i].sessionID = outcome.sessionID
             file.runs[i].head = outcome.head ?? file.runs[i].head
             file.runs[i].draft = outcome.draft.flatMap { BackgroundDraft.url(runID: $0.runID, runsDir: AgentLauncher.runsDir)?.path }
@@ -1709,7 +1731,7 @@ final class Store {
     private func showBackground(_ run: RunRecord, draft: BackgroundDraft?, pr: TrackedPR, title: String) {
         guard let runID = run.runID else { return }
         let id = UUID(uuidString: runID) ?? Automation.backgroundID
-        let place = "\(pr.repo) #\(pr.number) · \(PromptTemplate.clean(pr.title, max: 120))"
+        let place = "\(pr.ref.words) · \(PromptTemplate.clean(pr.title, max: 120))"
         let open = run.sessionID == nil ? [] : [PanelAction(id: id, title: "Open Session", run: { [weak self] in self?.openBackgroundSession(runID: runID) }, symbol: "terminal")]
         guard let draft else {
             return NotificationPanels.shared.show(note: "\(place)\n\(run.detail)", title: "\(title) failed", id: id, actions: open)
@@ -1724,7 +1746,7 @@ final class Store {
         let triage = draft.action == .triage
         NotificationPanels.shared.show(
             note: triage ? "\(place)\n\(draft.summary)" : "\(place)\nSuggests: \(draft.verdict.phrase). \(draft.summary)",
-            title: triage ? "Triage draft ready" : "Review draft ready", id: id,
+            title: triage ? draft.isDiscussion ? "Reply draft ready" : "Triage draft ready" : "Review draft ready", id: id,
             actions: [PanelAction(id: id, title: "Review Draft…", run: { [weak self] in self.map { DraftWindows.shared.show(store: $0, runID: runID) } }, symbol: "doc.text.magnifyingglass")]
                 + open + [PanelAction(id: id, title: "Discard", run: { [weak self] in self?.discardDraft(runID) }, symbol: "trash")])
     }
@@ -1739,7 +1761,7 @@ final class Store {
         }
         reload()
         if let cancelled, let pr = tracked.prs[cancelled.prID] {
-            record([ActivityEntry(background: cancelled.background?.title ?? "", stage: .failed, pr: pr, account: account(pr.accountID)?.login ?? "",
+            record([ActivityEntry(background: cancelled.background?.title(discussion: pr.isDiscussion) ?? "", stage: .failed, pr: pr, account: account(pr.accountID)?.login ?? "",
                                   runID: runID, error: "Cancelled", at: Date())])
         }
     }
@@ -1764,7 +1786,7 @@ final class Store {
         if let url = BackgroundDraft.url(runID: runID, runsDir: AgentLauncher.runsDir) { try? FileManager.default.removeItem(at: url) }
         reload()
         if let gone {
-            record([ActivityEntry(background: gone.action.title, stage: .discarded, pr: tracked.prs[gone.prID] ?? gone.pr, account: gone.login, runID: runID, at: Date())])
+            record([ActivityEntry(background: gone.action.title(discussion: gone.isDiscussion), stage: .discarded, pr: tracked.prs[gone.prID] ?? gone.pr, account: gone.login, runID: runID, at: Date())])
         }
         UUID(uuidString: runID).map { NotificationPanels.shared.dismiss(prID: "note:\($0)") }
         DraftWindows.shared.close(runID)
@@ -1803,7 +1825,7 @@ final class Store {
 
     /// The draft window's Post, the only path that writes to GitHub: one review with the account that tracks the pull request,
     /// the edited body and the chosen event, pinned to the draft's commit (`DraftPost.refusal`, checked again against a fresh
-    /// head right before); a triage draft posts one comment on its issue, nothing else. nil = posted (the draft is used up);
+    /// head right before); a triage draft posts one comment on its issue or in its discussion, nothing else. nil = posted (the draft is used up);
     /// else why not, and the draft stays. `askedNow`: the user just
     /// answered the one-time "Post as @login?" question; it is remembered only once the post went through.
     func postDraft(_ draft: BackgroundDraft, body: String, event: DraftPost.Event, askedNow: Bool = false) async -> String? {
@@ -1820,7 +1842,7 @@ final class Store {
         let client = GitHubClient(transport: URLSessionTransport(), token: Keychain.get(account.tokenService))
         do {
             if triage {
-                _ = try await client.postIssueComment(issueID: draft.prID, body: body)
+                _ = try await client.postReply(draft, body: body)
             } else {
                 let now = try await client.pullRequestHead(prID: draft.prID)
                 if let reason = DraftPost.refusal(event, body: body, draftHead: draft.head, head: now.head, open: now.open) { return reason }
@@ -1836,7 +1858,7 @@ final class Store {
         }
         if let file = BackgroundDraft.url(runID: draft.runID, runsDir: AgentLauncher.runsDir) { try? FileManager.default.removeItem(at: file) }
         reload()
-        record([ActivityEntry(background: "\(triage ? "Triage" : "Review"): \(event.title) as @\(account.login)", stage: .posted, pr: pr ?? draft.pr, account: account.login,
+        record([ActivityEntry(background: "\(triage ? draft.isDiscussion ? "Reply" : "Triage" : "Review"): \(event.title) as @\(account.login)", stage: .posted, pr: pr ?? draft.pr, account: account.login,
                               runID: draft.runID, at: Date())])
         BackgroundRunner.log.info("posted a \(triage ? "comment" : "review") (\(event.rawValue, privacy: .public)) on \(draft.repo, privacy: .public) #\(draft.number)")
         UUID(uuidString: draft.runID).map { NotificationPanels.shared.dismiss(prID: "note:\($0)") }
@@ -1874,6 +1896,7 @@ final class Store {
             state.baselinedAccounts.remove(id)
             state.lastPollAt[id] = nil
             state.watchedSince?[id] = nil  // its patterns no longer mark other accounts' issues watched
+            state.discussionsSince?[id] = nil
         }
     }
 

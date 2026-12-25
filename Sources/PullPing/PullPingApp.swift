@@ -136,7 +136,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("u", modifiers: [.command, .shift, .option])
             Divider()
             Menu("Handle with Agent") { if let pr { HandlerMenu(store: store, pr: pr) } }
-                .disabled(pr == nil || !store.agentMenuShown)
+                .disabled(!(pr.map(store.agentMenuShown) ?? false))
             // The row menu's and the toolbar's Run Automation ▸ here too (MNU-2); dimmed without a selection.
             if let pr { RunAutomationMenu(store: store, pr: pr) } else { Menu("Run Automation") {}.disabled(true) }
             Divider()

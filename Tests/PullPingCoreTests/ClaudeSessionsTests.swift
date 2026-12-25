@@ -69,14 +69,14 @@ final class ClaudeSessionsTests: XCTestCase {
     func testResolvedTakesTheLink() throws {
         let widgets = dir.appendingPathComponent("Code/widgets").path
         let plain = Automation(name: "Rule", kinds: [.comment], workingDirectory: "/tmp", createdAt: t0)
-        XCTAssertEqual(try AutomationFile().resolved(plain, repo: "octo-org/widgets", number: 12, env: env).automation, plain)  // not linked: as is
-        XCTAssertThrowsError(try AutomationFile().resolved(linked(), repo: "octo-org/widgets", number: 12, env: env)) {
+        XCTAssertEqual(try AutomationFile().resolved(plain, item: PRRef(repo: "octo-org/widgets", number: 12), env: env).automation, plain)  // not linked: as is
+        XCTAssertThrowsError(try AutomationFile().resolved(linked(), item: PRRef(repo: "octo-org/widgets", number: 12), env: env)) {
             XCTAssertEqual($0 as? LaunchError, .noLinkedSession)
         }
-        let same = try file(.claude, cwd: widgets).resolved(linked(command: "cc"), repo: "Octo-Org/Widgets", number: 12, env: env)
+        let same = try file(.claude, cwd: widgets).resolved(linked(command: "cc"), item: PRRef(repo: "Octo-Org/Widgets", number: 12), env: env)
         XCTAssertEqual([same.automation.sessionID, same.automation.workingDirectory, same.automation.agentCommand], [id, widgets, "cc"])
         XCTAssertNil(same.relinked)
-        let other = try file(.codex, cwd: widgets, session: "thread.2").resolved(linked(command: "cc"), repo: "octo-org/widgets", number: 12, env: env)
+        let other = try file(.codex, cwd: widgets, session: "thread.2").resolved(linked(command: "cc"), item: PRRef(repo: "octo-org/widgets", number: 12), env: env)
         XCTAssertEqual(other.automation.agent, .codex)
         XCTAssertEqual(other.automation.agentCommand, "")  // a claude wrapper never launches Codex
         XCTAssertEqual(other.automation.sessionID, "thread.2")
@@ -86,23 +86,23 @@ final class ClaudeSessionsTests: XCTestCase {
         let gone = dir.appendingPathComponent("Code/gone").path, gadgets = dir.appendingPathComponent("Code/gadgets").path
         let widgets = dir.appendingPathComponent("Code/widgets").path
         // No transcript to ask: the pull request's folders, {worktree_dir} first (here ~/Code/widgets, by name).
-        let chained = try file(.claude, cwd: gone).resolved(linked(), repo: "octo-org/widgets", number: 12, env: env)
+        let chained = try file(.claude, cwd: gone).resolved(linked(), item: PRRef(repo: "octo-org/widgets", number: 12), env: env)
         XCTAssertEqual([chained.automation.workingDirectory, chained.relinked?.cwd], [widgets, widgets])
         XCTAssertEqual(chained.note, " (folder gone, resumed in \(widgets))")
         try transcript([cwdLine(gadgets)])  // the transcript's launch folder comes first
-        let found = try file(.claude, cwd: gone).resolved(linked(), repo: "octo-org/widgets", number: 12, env: env)
+        let found = try file(.claude, cwd: gone).resolved(linked(), item: PRRef(repo: "octo-org/widgets", number: 12), env: env)
         XCTAssertEqual(found.automation.workingDirectory, gadgets)
         XCTAssertEqual(found.relinked?.cwd, gadgets)
         XCTAssertEqual(found.relinked?.sessionID, id)
-        let codex = try file(.codex, cwd: gone).resolved(linked(.codex), repo: "octo-org/widgets", number: 12, env: env)
+        let codex = try file(.codex, cwd: gone).resolved(linked(.codex), item: PRRef(repo: "octo-org/widgets", number: 12), env: env)
         XCTAssertEqual([codex.automation.workingDirectory, codex.relinked?.cwd], [widgets, widgets])  // Codex resumes by id from anywhere
         var nowhere = file(.codex, cwd: gone)
         nowhere.repoFolders.roots = []
         nowhere.repoFolders.fallback = "~/missing"
-        XCTAssertThrowsError(try nowhere.resolved(linked(.codex), repo: "octo-org/widgets", number: 12, env: env)) {
+        XCTAssertThrowsError(try nowhere.resolved(linked(.codex), item: PRRef(repo: "octo-org/widgets", number: 12), env: env)) {
             XCTAssertEqual($0 as? LaunchError, .sessionFolderGone(gone))
         }
-        let here = try file(.claude, cwd: widgets).resolved(linked(), repo: "octo-org/widgets", number: 12, env: env)
+        let here = try file(.claude, cwd: widgets).resolved(linked(), item: PRRef(repo: "octo-org/widgets", number: 12), env: env)
         XCTAssertEqual([here.automation.workingDirectory, here.note], [widgets, ""])
         XCTAssertNil(here.relinked)
     }
@@ -110,11 +110,11 @@ final class ClaudeSessionsTests: XCTestCase {
     func testResolvedRefusesAGoneTranscript() throws {
         let widgets = dir.appendingPathComponent("Code/widgets").path
         try transcript([cwdLine(widgets)], id: "someone-else")  // Claude keeps transcripts here, not this one's
-        XCTAssertThrowsError(try file(.claude, cwd: widgets).resolved(linked(), repo: "octo-org/widgets", number: 12, env: env)) {
+        XCTAssertThrowsError(try file(.claude, cwd: widgets).resolved(linked(), item: PRRef(repo: "octo-org/widgets", number: 12), env: env)) {
             XCTAssertEqual($0 as? LaunchError, .sessionGone(id))
             XCTAssertEqual($0.localizedDescription, "The session's transcript is gone: \(id)")
         }
-        XCTAssertNoThrow(try file(.codex, cwd: widgets).resolved(linked(.codex), repo: "octo-org/widgets", number: 12, env: env))
+        XCTAssertNoThrow(try file(.codex, cwd: widgets).resolved(linked(.codex), item: PRRef(repo: "octo-org/widgets", number: 12), env: env))
         XCTAssertEqual(ClaudeSessions.transcriptPath(sessionID: "someone-else", env: env),
                        dir.appendingPathComponent(".claude/projects/-Users-alice-Code/someone-else.jsonl").path)
         XCTAssertNil(ClaudeSessions.transcriptPath(sessionID: "../someone-else", env: env))

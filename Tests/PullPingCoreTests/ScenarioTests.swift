@@ -21,7 +21,8 @@ final class ScenarioTests: XCTestCase {
         let expected: [NeedReason?: Scenario] = [
             .toReview: .review, .teamToReview: .review, .reReview: .reReview, .changesRequested: .changesRequested,
             .newComments: .comments, .mentioned: .comments, .ciFailed: .ciFailed, .conflicts: .conflicts,
-            .readyToMerge: .readyToMerge, .assigned: .assigned, .toTriage: .issueTriage, .reminder: .general, nil: .general,
+            .readyToMerge: .readyToMerge, .assigned: .assigned, .toTriage: .issueTriage, .reminder: .general,
+            .waitingReply: .general, .update: .general, nil: .general,
         ]
         XCTAssertEqual(Set(expected.keys.compactMap { $0 }), Set(NeedReason.allCases))
         for (reason, scenario) in expected { XCTAssertEqual(Scenario(reason), scenario, "\(String(describing: reason))") }

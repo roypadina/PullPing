@@ -50,7 +50,7 @@ public enum AutomationCLI {
         Commands:
           setup guide|prompt|status|install|uninstall  Let your agent set all of this up with you: setup guide.
           rule add|edit|show|list|enable|disable|rm   Rules: act on events across your pull requests.
-          hook add|edit|show|list|enable|disable|rm   Hooks: follow up on one pull request or issue.
+          hook add|edit|show|list|enable|disable|rm   Hooks: follow up on one pull request, issue or discussion.
           session set|show|list|rm|find|resume|prune  The agent session linked to a pull request (Resume Session).
           live status|show|test|listen                The live connection to an agent session that is open.
           handler show|set|on|off|run                 The Handle with Agent button on notifications.
@@ -66,7 +66,7 @@ public enum AutomationCLI {
           kinds                                       The event kinds --on accepts.
           settings list|get|set|reset|path            Every app setting (Settings window), e.g. settings set ignoreBots true.
           accounts list|enable|disable                The GitHub accounts PullPing polls (never their tokens).
-          pr mute|unmute|snooze|hide|unhide|read      A tracked pull request or issue, as its menu does.
+          pr mute|unmute|snooze|hide|unhide|read      A tracked pull request, issue or discussion, as its menu does.
           repos mute|unmute|exclude|include           Mute a repository; leave one out of watched issues.
           launchers                                   The terminal apps --launcher accepts.
           --version                                   PullPing's version.
@@ -93,6 +93,10 @@ public enum AutomationCLI {
                                               hooks: default the folder the --session Claude session started in, else
                                               the current directory; without --session {repo_dir}
           --scope any|mine|others             rules only; default any
+          --applies-to <involved,issues,discussions>
+                                              rules only: the kinds of item it runs on. involved: pull requests that
+                                              involve you; default involved,issues. A rule never touches discussions
+                                              until you add them here
           --repos <owner/name,owner/*,…>      rules only; default every repository. !owner/name or !owner/* leaves those
                                               out: '!octo-org/*' = every repository but octo-org's
           --actors <login,…>                  only events by these logins; default anyone
@@ -110,7 +114,8 @@ public enum AutomationCLI {
                                               line; placeholders {script} {cwd} {title} {prompt_file} {agent_command})
           --custom-command <line>
           --repeat <n>                        successful runs per pull request, 1 to 50; rules default 3, hooks 1
-          --pr <url | owner/repo#n>           hooks only; required on add
+          --pr <url | owner/repo#n>           hooks only; required on add. A discussion only by its URL: owner/repo#n is
+                                              the pull request or issue of that number
           --session <id> | linked             hooks: resume this session (Claude Code: $CLAUDE_CODE_SESSION_ID; Codex: the
                                               thread id) and link it to the pull request. linked (rules too): the pull
                                               request's linked session (pullping session), skipped where there is none
@@ -130,7 +135,8 @@ public enum AutomationCLI {
           --json                              print the saved automation as JSON
 
         Prompt placeholders: {pr_url} {pr_number} {repo} {repo_owner} {repo_name} {repo_dir} {repo_root} {main_dir}
-        {worktree_dir} {is_issue} {head_sha} {event} {event_label} {account} {session_id} {cwd} {automation}. Text
+        {worktree_dir} {is_issue} {item} (pull request, issue or discussion) {head_sha} {event} {event_label} {account}
+        {session_id} {cwd} {automation}. Text
         written by others on GitHub (cleaned, shortened; never in --cwd): {title} {author} {actor} {summary} {branch}.
         Prompt only: {task} the scenario's task text (pullping prompts; a prompt without it is used exactly as
         written), {scenario} {scenario_label}, {resume_note} (a sentence on a resume, else empty; pullping prompts set resume),
@@ -152,8 +158,9 @@ public enum AutomationCLI {
     public static let ruleHelp = """
         Usage: pullping rule <command> [options]
 
-        A rule starts an agent when one of its events arrives on a pull request it covers: Any, Mine or Others,
-        optionally only some repositories and logins. The same rules as Settings → Automations → Rules.
+        A rule starts an agent when one of its events arrives on a pull request, issue or (--applies-to) discussion it
+        covers: Any, Mine or Others, optionally only some repositories and logins. The same rules as Settings →
+        Automations → Rules.
 
         Commands:
           add      --name <text> --on <kind,…> [options]
@@ -168,13 +175,14 @@ public enum AutomationCLI {
         Examples:
           pullping rule add --name "Fix failing CI" --on ciFailed --scope mine --repos 'octo-org/*'
           pullping rule add --name "Triage new issues" --on issueOpened --repos 'octo-org/*'
+          pullping rule add --name "New discussions" --on discussionOpened --applies-to discussions
         (issueOpened fires only on issues opened by others, so --scope mine never matches it.)
         """
 
     public static let hookHelp = """
         Usage: pullping hook <command> [options]
 
-        Attach a follow-up to one pull request or issue: when one of the chosen events arrives, PullPing opens a
+        Attach a follow-up to one pull request, issue or discussion: when one of the chosen events arrives, PullPing opens a
         terminal running your agent (Claude Code or Codex) with the prompt. By default it asks first (a Run button
         on the notification and in the pull request's menu); --auto starts it at once. One run, then the hook is
         removed (--repeat for more); an unused hook expires after 14 days.
@@ -226,8 +234,8 @@ public enum AutomationCLI {
     public static let activityHelp = """
         Usage: pullping activity [--limit <n>] [--since <time>] [--pr <url | owner/repo#n>] [--json]
 
-        The activity log, newest first (the last 20, or --limit): every event PullPing saw on a tracked pull request or
-        issue and what it did with it (banner, alert, phone, or not shown and why: your own, notifications off,
+        The activity log, newest first (the last 20, or --limit): every event PullPing saw on a tracked pull request,
+        issue or discussion and what it did with it (banner, alert, phone, or not shown and why: your own, notifications off,
         paused, muted, snoozed, off in Settings, a bot), review reminders, and every run it started. A newly tracked pull
         request's earlier history is not logged. --since: an ISO date (2026-11-01 or 2026-11-01T09:00:00Z) or a
         number with m, h or d (30m, 2d). --json prints the entries as stored.
@@ -266,7 +274,7 @@ public enum AutomationCLI {
     public static let sessionHelp = """
         Usage: pullping session set|show|list|rm|find|resume|prune [options]
 
-        A linked session is the agent session that last touched a pull request or issue: Handle with Agent then offers
+        A linked session is the agent session that last touched a pull request, issue or discussion: Handle with Agent then offers
         Resume Session, and a rule or hook with --session linked resumes it. One per pull request; the last writer
         wins. PullPing also links every new Claude Code session it starts on a pull request.
 
@@ -296,10 +304,11 @@ public enum AutomationCLI {
         A Ghostex coordinator session (GHOSTEX_COORDINATOR_ROLE=coordinator) can't link itself (exit 1): it would
         hold the link while its threads do the work. It can still link a thread's session id.
 
+        <ref>: a URL, or owner/repo#n for a pull request or an issue; a discussion only by its URL.
         Works while PullPing is not running and before it tracks the pull request. A link is dropped 30 days after
         it was set, and an hour after a tracked pull request is merged or closed.
 
-        prune: drops the links of pull requests and issues merged or closed at least --older-than days ago (default:
+        prune: drops the links of pull requests, issues and discussions merged or closed at least --older-than days ago (default:
         settings sessionCleanupDays, 14), looking up on GitHub, with your PullPing accounts, the ones PullPing no longer
         tracks. One no account can look up stays and is listed, as is one whose session is open now.
         --dry-run only lists. The app does the same once a day (settings sessionCleanup, on by default).
@@ -316,8 +325,9 @@ public enum AutomationCLI {
         a session that is open and connected gets it at once, one that is not running is resumed after a second look
         (10 seconds), and one that is open without a live connection is never started twice: "unreachable", exit 1.
         Needs Run Automations and Handle with Agent on, a linked session whose transcript still exists, and PullPing
-        tracking the pull request. Refuses the calling session itself and a second hand-off on the pull request
-        within a minute. --force does nothing any more. --prompt replaces the handler's prompt for this run;
+        tracking the pull request. On an item Handle with Agent does not apply to (pullping handler set --applies-to) it
+        works only for a session you or an agent linked, not for one PullPing started. Refuses the calling session itself
+        and a second hand-off on the pull request within a minute. --force does nothing any more. --prompt replaces the handler's prompt for this run;
         --no-prompt resumes it with no prompt at all (Resume Without Prompt); --target opens it with another Open
         With target than the default (pullping targets); --scenario picks the task text (pullping prompts; default:
         what the pull request needs from you now); --focus show brings the session to the front, keep opens it without
@@ -348,7 +358,10 @@ public enum AutomationCLI {
         Options for set (only the given ones change; "" clears --command and --custom-command):
           --on <kind,…|all>                   the notifications that show the buttons (pullping kinds; reviewRequested
                                               covers its reminders); default all but ciPassed, newCommits,
-                                              convertedToDraft, merged, closed, retitled, labeled
+                                              convertedToDraft, merged, closed, retitled, labeled, answered
+          --applies-to <involved,issues,discussions>
+                                              the kinds of item that get the buttons and the menu item; default
+                                              involved,issues (discussions only once you add them)
           --agent claude|codex
           --command <exe>                     runs instead of claude/codex (a wrapper or shell function)
           --launcher <id>                     older form of pullping targets default: makes the target with that id or
@@ -430,19 +443,21 @@ public enum AutomationCLI {
         Usage: pullping background status | on | off [--json]
                pullping background set --daily-cap <n>
                pullping background run review|summarize|triage --pr <url | owner/repo#n> [--dry-run] [--json]
+                 (a discussion: its url)
                pullping background list [--json]
                pullping background cancel <run id>
 
         Background runs (Settings → Automations → Background Runs; off by default): PullPing starts your agent without a
-        terminal on one pull request or issue, and the run ends in a draft. The agent can only read: PullPing fetches the diff and
-        the discussion into the run's folder first, and the agent gets read-only file tools on that folder and the
-        repository's folder: no shell, no network, no MCP servers, no write tools. Background runs need Claude Code
+        terminal on one pull request, issue or discussion, and the run ends in a draft. The agent can only read: PullPing
+        fetches the diff and the discussion into the run's folder first, and the agent gets read-only file tools on that
+        folder and the repository's folder: no shell, no network, no MCP servers, no write tools. Background runs need Claude Code
         (2.1.248 or later) for now: with Codex as the agent, a run is refused. Nothing is posted to GitHub until you click
         Post in PullPing's draft window: no command posts, and an approval or a change request is never automatic.
 
         review: others' open pull requests that are not drafts, with the Review requested task (Re-review when you
-        reviewed an older commit; pullping prompts). summarize: any pull request. triage: an open issue; ends in a draft
-        reply (the New issue task, pullping prompts show issueTriage). At most 2 runs at once and 10 waiting,
+        reviewed an older commit; pullping prompts). summarize: any pull request. triage: an open issue or
+        discussion; ends in a draft reply (the New issue task, on a discussion the Discussion activity one: pullping
+        prompts show issueTriage, discussion). At most 2 runs at once and 10 waiting,
         at most --daily-cap runs (default 20) in 24 hours, automatic and manual together; a run stops after 10 minutes.
         Runs use Handle with Agent's agent and command (pullping handler set); a rule with --background uses its own.
 
@@ -458,10 +473,10 @@ public enum AutomationCLI {
                pullping drafts show <run id> [--json]
                pullping drafts discard <run id>
 
-        What background runs drafted, kept 7 days: a review (summary, suggested verdict, body), a summary or a triage
-        reply. Read them here; post a review or a reply only in PullPing's draft window (the notification's Review
-        Draft…, or the pull request's Agent Draft section), where you choose Comment, Request changes or Approve (a
-        triage reply posts as a comment). No command posts. discard deletes one.
+        What background runs drafted, kept 7 days: a review (summary, suggested verdict, body), a summary or a reply
+        (triage, on an issue or a discussion). Read them here; post a review or a reply only in PullPing's draft
+        window (the notification's Review Draft…, or the item's Agent Draft section), where you choose Comment,
+        Request changes or Approve (a reply posts as a comment). No command posts. discard deletes one.
         <run id>: a unique prefix of at least 4 characters (pullping drafts list).
         """
 
@@ -483,7 +498,7 @@ public enum AutomationCLI {
     }
 
     private static let writeOptions: Set<String> = ["name", "on", "prompt", "prompt-file", "cwd", "scope", "repos", "actors", "my-review", "agent", "command",
-                                                    "launcher", "custom-command", "repeat", "pr", "session", "expires", "by", "target", "background",
+                                                    "launcher", "custom-command", "repeat", "pr", "session", "expires", "by", "target", "background", "applies-to",
                                                     "focus"]
     private static let writeFlags: Set<String> = ["ask", "auto", "enable", "disable", "json"]
 
@@ -572,26 +587,28 @@ public enum AutomationCLI {
         if let extra = positional.first { throw Usage(message: "unexpected argument \(extra)") }
     }
 
-    /// `https://github.com/o/r/pull/12`, `…/issues/12`, or `o/r#12`.
+    /// `https://github.com/o/r/pull/12`, `…/issues/12`, `…/discussions/12`, or `o/r#12` (a pull request or an issue). Not an
+    /// organization's `/orgs/o/discussions/12`: it doesn't say which repository.
     static func parseRef(_ text: String) -> PRRef? {
         let text = text.trimmingCharacters(in: .whitespaces)
-        var repo = "", number: Int?
+        var repo = "", number: Int?, discussion = false
         if let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
             let parts = url.path.split(separator: "/").map(String.init)
-            guard parts.count >= 4, ["pull", "issues"].contains(parts[2]) else { return nil }
+            guard parts.count >= 4, ["pull", "issues", "discussions"].contains(parts[2]), !(parts[0] == "orgs" && parts[2] == "discussions") else { return nil }
             repo = "\(parts[0])/\(parts[1])"
             number = Int(parts[3])
+            discussion = parts[2] == "discussions"
         } else if let hash = text.lastIndex(of: "#") {
             repo = String(text[..<hash])
             number = Int(text[text.index(after: hash)...])
         }
         guard let number, number > 0, LaunchPlanner.isValidRepo(repo) else { return nil }
-        return PRRef(repo: repo, number: number)
+        return PRRef(repo: repo, number: number, discussion: discussion)
     }
 
     static func ref(_ value: String?) throws -> PRRef? {
         guard let value else { return nil }
-        guard let ref = parseRef(value) else { throw Usage(message: "--pr: expected a pull request URL or owner/repo#number, got \(value)") }
+        guard let ref = parseRef(value) else { throw Usage(message: "--pr: expected a pull request, issue or discussion URL or owner/repo#number, got \(value)") }
         return ref
     }
 
@@ -650,7 +667,10 @@ public enum AutomationCLI {
             // The rule editor's warning.
             let note = saved.mode == .auto && saved.actors.isEmpty
                 ? "note: \(saved.usesLinkedSession ? "resumes the pull request's linked session" : "runs") for events by anyone who can comment on the repository; add --actors to limit it" : ""
-            return (output, note, 0)
+            let alone = kinds.filter { [.discussionOpened, .answered].contains($0) && saved.kinds.contains($0) }.map(\.rawValue)
+            let never = saved.isHook || saved.appliesTo.contains(.discussions) || alone.isEmpty ? ""
+                : "note: \(alone.joined(separator: " and ")) only \(alone.count == 1 ? "arrives" : "arrive") on discussions, which this rule does not apply to (--applies-to discussions)"
+            return (output, [note, never].filter { !$0.isEmpty }.joined(separator: "\n"), 0)
         case "show":
             let (_, flags, positional) = try parse(args, options: [], flags: ["json"])
             guard positional.count == 1 else { throw Usage(message: "show takes one id prefix") }
@@ -662,7 +682,7 @@ public enum AutomationCLI {
             let filter = try ref(values["pr"])
             let items = store.load().automations.filter { a in
                 guard a.isHook == hook else { return false }
-                return filter.map { f in a.pr.map { f.repo.lowercased() == $0.repo.lowercased() && f.number == $0.number } ?? false } ?? true
+                return filter.map { f in a.pr?.matches(f) ?? false } ?? true
             }
             if flags.contains("json") { return (try encode(items), "", 0) }
             guard !items.isEmpty else { return ("No \(noun)s.", "", 0) }
@@ -741,7 +761,7 @@ public enum AutomationCLI {
         if values["session"] == "" {
             throw Usage(message: "--session is empty ($CLAUDE_CODE_SESSION_ID is set only inside Claude Code); leave it out for a new session")
         }
-        a.name = "\(pr.repo) #\(pr.number) hook"
+        a.name = "\(pr.words) hook"
         a.maxRunsPerPR = 1
         a.expiresAt = now.addingTimeInterval(14 * 86_400)
         // Resuming needs the session's folder (`apply` looks it up; else here); a new session runs in the repository's folder.
@@ -756,7 +776,7 @@ public enum AutomationCLI {
     static func apply(_ values: [String: String], _ flags: Set<String>, to a: inout Automation, hook: Bool, env: [String: String], now: Date,
                       installed: (Launcher) -> Bool = { _ in true }) throws {
         let wasAutomatic = a.mode == .auto && a.enabled
-        if let other = (hook ? ["scope", "repos", "my-review"] : ["pr", "expires"]).first(where: { values[$0] != nil }) {
+        if let other = (hook ? ["scope", "applies-to", "repos", "my-review"] : ["pr", "expires"]).first(where: { values[$0] != nil }) {
             throw Usage(message: hook ? "--\(other) is for rules only: a hook matches its one pull request"
                                       : other == "expires" ? "--expires is for hooks only: rules don't expire" : "--\(other) is for hooks only")
         }
@@ -772,6 +792,14 @@ public enum AutomationCLI {
         if let prompt = values["prompt"] { a.prompt = prompt }
         if let cwd = values["cwd"] { a.workingDirectory = try directory(cwd, hook: hook, env: env) }
         if let scope = values["scope"] { a.scope = try choice(scope, "--scope") }
+        if let targets = values["applies-to"] {
+            let names = list(targets)
+            guard !names.isEmpty else { throw Usage(message: "--applies-to needs at least one of involved, issues or discussions") }
+            a.appliesTo = Set(try names.map { raw in
+                guard let target = AutomationTarget(rawValue: raw) else { throw Usage(message: "--applies-to must be involved, issues or discussions (comma separated), got \(raw)") }
+                return target
+            })
+        }
         if let review = values["my-review"] {
             guard review == "any" || MyReviewCondition(rawValue: review) != nil else {
                 throw Usage(message: "--my-review must be none, changes-requested, approved, commented, not-approved or any")
@@ -886,10 +914,10 @@ public enum AutomationCLI {
             guard flags.contains("all"), positional.isEmpty else { throw Usage(message: "rm --pr needs --all, and no id") }
             let count = store.mutate { file -> Int in
                 let before = file.automations.count
-                file.automations.removeAll { $0.pr.map { $0.repo.lowercased() == pr.repo.lowercased() && $0.number == pr.number } ?? false }
+                file.automations.removeAll { $0.pr?.matches(pr) ?? false }
                 return before - file.automations.count
             }
-            return "Removed \(count) \(count == 1 ? "hook" : "hooks") on \(pr.repo) #\(pr.number)."
+            return "Removed \(count) \(count == 1 ? "hook" : "hooks") on \(pr.words)."
         }
         guard positional.count == 1, !flags.contains("all") else { throw Usage(message: hook ? "rm takes one id prefix, or --pr <ref> --all" : "rm takes one id prefix") }
         let removed = try store.mutate { file in
@@ -900,7 +928,7 @@ public enum AutomationCLI {
             }
         }.get()
         guard let pr = removed.pr else { return "Removed rule \(shortID(removed)) (\(removed.name))." }
-        return "Removed hook \(shortID(removed)) on \(pr.repo) #\(pr.number)."
+        return "Removed hook \(shortID(removed)) on \(pr.words)."
     }
 
     // MARK: Output
@@ -913,14 +941,17 @@ public enum AutomationCLI {
 
     private static func kindNames(_ a: Automation) -> [String] { kinds.filter(a.kinds.contains).map(\.rawValue) }
 
+    /// "involved,issues": a rule's or the handler's targets in fixed order.
+    private static func targetNames(_ a: Automation) -> String { AutomationTarget.allCases.filter(a.appliesTo.contains).map(\.rawValue).joined(separator: ",") }
+
     /// One line per automation, two-space separated.
     private static func row(_ a: Automation) -> String {
         let tail = [a.enabled ? "on" : "off", a.source.isEmpty ? "-" : a.source]
         if let pr = a.pr {
-            return ([shortID(a), "\(pr.repo) #\(pr.number)", kindNames(a).joined(separator: ","), agentWord(a), sessionWord(a), a.mode.rawValue,
+            return ([shortID(a), pr.words, kindNames(a).joined(separator: ","), agentWord(a), sessionWord(a), a.mode.rawValue,
                      a.expiresAt.map { "expires \($0.formatted(.iso8601.year().month().day()))" } ?? ""] + tail).joined(separator: "  ")
         }
-        return ([shortID(a), a.name, kindNames(a).joined(separator: ","), a.scope.rawValue, a.repos.isEmpty ? "all" : a.repos.joined(separator: ","),
+        return ([shortID(a), a.name, kindNames(a).joined(separator: ","), a.scope.rawValue + (a.appliesTo == Automation.defaultTargets ? "" : " " + targetNames(a)), a.repos.isEmpty ? "all" : a.repos.joined(separator: ","),
                  a.mode.rawValue, agentWord(a), sessionWord(a), a.background.map { "background \($0.rawValue)" } ?? a.launcher.title, "\(a.maxRunsPerPR)/pr"] + tail).joined(separator: "  ")
     }
 
@@ -929,10 +960,10 @@ public enum AutomationCLI {
         let focus: String = a.focus.map(focusWord) ?? "default"
         let fields: [(String, String)] = [
             ("id", a.id.uuidString.lowercased()), ("name", a.name), ("enabled", a.enabled ? "on" : "off"), ("kinds", a.kinds.isEmpty && a.id == Automation.handlerID ? "all" : kindNames(a).joined(separator: ",")),
-            ("scope", a.scope.rawValue), ("repos", a.repos.joined(separator: ",")), ("actors", a.actors.joined(separator: ",")),
+            ("scope", a.scope.rawValue), ("applies to", a.isHook ? "" : targetNames(a)), ("repos", a.repos.joined(separator: ",")), ("actors", a.actors.joined(separator: ",")),
             ("my review", a.myReview?.rawValue ?? "any"), ("mode", a.mode.rawValue), ("agent", a.agent.rawValue), ("command", a.agentCommand), ("target", a.target ?? "default"),
             ("launcher", a.launcher.rawValue), ("custom command", a.customCommand), ("cwd", a.workingDirectory), ("runs per PR", "\(a.maxRunsPerPR)"),
-            ("pr", a.pr.map { "\($0.repo)#\($0.number)" } ?? ""), ("session", a.sessionID ?? ""), ("expires", a.expiresAt?.ISO8601Format() ?? ""),
+            ("pr", a.pr?.text ?? ""), ("session", a.sessionID ?? ""), ("expires", a.expiresAt?.ISO8601Format() ?? ""),
             ("focus", focus), ("source", a.source), ("by", a.by), ("created", a.createdAt.ISO8601Format()),
         ]
         let rows = fields + (a.background.map { [("background", $0.rawValue)] } ?? []) + extra
@@ -950,13 +981,14 @@ public enum AutomationCLI {
         let names = on.map { list($0).filter { seen.insert($0).inserted } } ?? kindNames(a)
         let end = a.enabled ? "." : ", off."
         if let pr = a.pr {
-            return "\(verb) hook \(shortID(a)): \(names.joined(separator: ", ")) on \(pr.repo) #\(pr.number) → "
+            return "\(verb) hook \(shortID(a)): \(names.joined(separator: ", ")) on \(pr.words) → "
                 + "\(agentWord(a)) (\(sessionWord(a))) in \(a.launcher.title), \(a.mode.rawValue)" + end
         }
         let repos = a.repos.isEmpty ? "" : " (\(a.repos.joined(separator: ", ")))"
+        let items = a.appliesTo == Automation.defaultTargets ? "" : ", only \(targetNames(a))"
         let runs = a.background.map { "\(agentWord(a)) \($0 == .review ? "reviews" : $0 == .triage ? "triages" : "summarizes") in the background (a draft)" }
             ?? "\(agentWord(a))\(a.usesLinkedSession ? " (linked session)" : "") in \(a.launcher.title)"
-        return "\(verb) rule \(shortID(a)): \(a.name) — \(names.joined(separator: ", ")) on \(a.scope.rawValue)\(repos) → \(runs), \(a.mode.rawValue), \(a.maxRunsPerPR) \(a.maxRunsPerPR == 1 ? "run" : "runs") per \(a.itemNoun)" + end
+        return "\(verb) rule \(shortID(a)): \(a.name) — \(names.joined(separator: ", ")) on \(a.scope.rawValue)\(repos)\(items) → \(runs), \(a.mode.rawValue), \(a.maxRunsPerPR) \(a.maxRunsPerPR == 1 ? "run" : "runs") per \(a.itemNoun)" + end
     }
 
     private static func kindList(_ args: [String]) throws -> String {
@@ -992,23 +1024,24 @@ public enum AutomationCLI {
         let a = try resolve(positional[0], in: file.automations, hook: nil)
         guard let target = try ref(values["pr"]) ?? a.pr else { throw Usage(message: "--pr is required to run a rule") }
         guard let pr = tracked(target, in: state) else {
-            throw Failure(message: "PullPing is not tracking \(target.repo) #\(target.number) yet")
+            throw Failure(message: "PullPing is not tracking \(target.words) yet")
         }
         guard file.enabled else { throw Failure(message: "Automations are off (pullping automations on)") }
         guard AutomationMatcher.current(a.id, in: file.automations, now: now) != nil else {
             throw Failure(message: a.enabled ? "\(a.name) has expired" : "\(a.name) is off (pullping \(a.isHook ? "hook" : "rule") enable \(shortID(a)))")
         }
+        if let reason = a.refusal(on: pr) { throw Failure(message: reason + (a.isHook ? "" : " (pullping rule edit \(shortID(a)) --applies-to)")) }
         let eventID = "manual:\(now.ISO8601Format())"
         if let reason = AutomationMatcher.blocked(a, prID: pr.id, eventID: eventID, runs: file.runs, now: now, manual: true) {
             throw Failure(message: reason)
         }
-        let resolved = try file.resolved(a, repo: pr.repo, number: pr.number, headRef: pr.headRef, env: env)
+        let resolved = try file.resolved(a, item: pr.ref, headRef: pr.headRef, env: env)
         let scenario = picked ?? Scenario.derive(events: [], pr: pr)
         return RunRequest(automation: resolved.automation, pr: pr, eventID: eventID, dryRun: flags.contains("dry-run"), json: flags.contains("json"),
                           newSessionID: LaunchPlanner.newSessionID(for: resolved.automation), folders: file.repoFolders,
-                          hints: file.link(for: pr.repo, number: pr.number).map { [$0.cwd] } ?? [], note: resolved.note,
+                          hints: file.link(for: pr.ref).map { [$0.cwd] } ?? [], note: resolved.note,
                           target: resolved.target, scenario: scenario, task: file.task(scenario), resumeNote: file.resumeNote,
-                          focus: focus ?? file.focus(for: resolved.automation, repo: pr.repo, number: pr.number))
+                          focus: focus ?? file.focus(for: resolved.automation, item: pr.ref))
     }
 
     /// `--scenario <id>`: a `Scenario` raw value.
@@ -1040,14 +1073,17 @@ public enum AutomationCLI {
         try checkTarget(values["target"], in: file)
         guard file.enabled else { throw Failure(message: "Automations are off (pullping automations on)") }
         guard file.handler.enabled else { throw Failure(message: "Handle with Agent is off (pullping handler on)") }
-        guard let link = file.link(for: target.repo, number: target.number) else {
-            throw Failure(message: "No session linked to \(target.repo) #\(target.number) (pullping session find --pr <url> --link)")
+        guard let link = file.link(for: target) else {
+            throw Failure(message: "No session linked to \(target.words) (pullping session find --pr <url> --link)")
         }
         // Never a hand-off to the caller itself: that would be a second terminal on this very session.
         if link.sessionID == env["CLAUDE_CODE_SESSION_ID"] { throw Failure(message: "Session \(link.sessionID.prefix(8))… is this session; continue here") }
         guard let pr = tracked(target, in: state) else {
-            throw Failure(message: "PullPing is not tracking \(target.repo) #\(target.number) yet")
+            throw Failure(message: "PullPing is not tracking \(target.words) yet")
         }
+        // A session somebody linked there by hand (or found and linked) may be resumed where the handler doesn't apply: the link is the
+        // choice. One PullPing started itself is no such choice.
+        if link.source == "app", let reason = file.handler.refusal(on: pr) { throw Failure(message: reason + " (pullping handler set --applies-to)") }
         let transcript = SessionFinder.transcript(agent: link.agent, sessionID: link.sessionID, env: env)
         if transcript == nil, link.agent == .claude, !ClaudeSessions.projectDirectories(env: env).isEmpty { throw LaunchError.sessionGone(link.sessionID) }
         // shortcut: a hand-off is a handler run labelled "(resume …)" (Store and finishRun both write it); a field on RunRecord if that label ever changes.
@@ -1059,7 +1095,7 @@ public enum AutomationCLI {
         var handler = file.handler
         handler.sessionID = Automation.linkedSession
         if let prompt = values["prompt"] { handler.prompt = prompt }
-        let resolved = try file.resolved(handler, target: values["target"], repo: pr.repo, number: pr.number, headRef: pr.headRef, env: env)
+        let resolved = try file.resolved(handler, target: values["target"], item: pr.ref, headRef: pr.headRef, env: env)
         let by = PromptTemplate.clean(values["by"] ?? env["CLAUDE_CODE_SESSION_ID"] ?? "", max: 64)
         let scenario = picked ?? Scenario.derive(events: [], pr: pr)
         return RunRequest(automation: resolved.automation, pr: pr, eventID: "manual:\(now.ISO8601Format())", dryRun: false, json: flags.contains("json"),
@@ -1083,15 +1119,16 @@ public enum AutomationCLI {
         let file = store.load()
         if let failure = store.failure { throw Failure(message: failure) }
         try checkTarget(values["target"], in: file)
-        guard let pr = tracked(ref, in: state) else { throw Failure(message: "PullPing is not tracking \(ref.repo) #\(ref.number) yet") }
+        guard let pr = tracked(ref, in: state) else { throw Failure(message: "PullPing is not tracking \(ref.words) yet") }
         guard file.enabled else { throw Failure(message: "Automations are off (pullping automations on)") }
         guard file.handler.enabled else { throw Failure(message: "Handle with Agent is off (pullping handler on)") }
-        let link = file.link(for: pr.repo, number: pr.number)
+        if let reason = file.handler.refusal(on: pr) { throw Failure(message: reason + " (pullping handler set --applies-to)") }
+        let link = file.link(for: pr.ref)
         let resume = flags.contains("resume") || (!flags.contains("new") && link != nil)
-        if flags.contains("no-prompt") && !resume { throw Failure(message: "No session linked to \(pr.repo) #\(pr.number): --no-prompt resumes one") }
+        if flags.contains("no-prompt") && !resume { throw Failure(message: "No session linked to \(pr.ref.words): --no-prompt resumes one") }
         var handler = file.handler
         handler.sessionID = resume ? Automation.linkedSession : nil
-        let resolved = try file.resolved(handler, target: values["target"], repo: pr.repo, number: pr.number, headRef: pr.headRef, env: env)
+        let resolved = try file.resolved(handler, target: values["target"], item: pr.ref, headRef: pr.headRef, env: env)
         let scenario = picked ?? Scenario.derive(events: [], pr: pr)
         return RunRequest(automation: resolved.automation, pr: pr, eventID: "manual:\(now.ISO8601Format())", dryRun: true, json: flags.contains("json"),
                           newSessionID: LaunchPlanner.newSessionID(for: resolved.automation), folders: file.repoFolders,
@@ -1108,18 +1145,18 @@ public enum AutomationCLI {
         let name = runName(a, scenario: request.scenario, prompt: request.prompt)  // as the app records it
         store.mutate {
             $0.runs.append(RunRecord(automationID: a.id, prID: pr.id, eventID: request.eventID, at: now, ok: error == nil, detail: detail,
-                                     label: "\(name) · \(pr.repo) #\(pr.number)", head: pr.headOID))
+                                     label: "\(name) · \(pr.ref.words)", head: pr.headOID))
             if error == nil, let id = request.newSessionID, let cwd {
-                $0.setLink(SessionLink(pr: PRRef(repo: pr.repo, number: pr.number), agent: .claude, sessionID: id, cwd: cwd, setAt: now, source: "cli", by: ""))
+                $0.setLink(SessionLink(pr: pr.ref, agent: .claude, sessionID: id, cwd: cwd, setAt: now, source: "cli", by: ""))
             }
         }
-        var object: [String: Any] = ["ok": error == nil, "runID": runID, "automation": a.id.uuidString, "pr": "\(pr.repo)#\(pr.number)", "detail": detail]
+        var object: [String: Any] = ["ok": error == nil, "runID": runID, "automation": a.id.uuidString, "pr": pr.ref.text, "detail": detail]
         if request.handoff { object["session"] = a.sessionID ?? "" }
         let started = request.delivered
-            ? "Sent to \(agentWord(a)) \((a.sessionID ?? "").prefix(8))…, which is open, for \(pr.repo) #\(pr.number)."
+            ? "Sent to \(agentWord(a)) \((a.sessionID ?? "").prefix(8))…, which is open, for \(pr.ref.words)."
             : request.handoff
-            ? "Resumed \(agentWord(a)) \((a.sessionID ?? "").prefix(8))… on \(pr.repo) #\(pr.number) in \(a.launcher.title) (\(tilde(cwd ?? a.workingDirectory, home: NSHomeDirectory())))."
-            : "Started \(a.name) on \(pr.repo) #\(pr.number) in \(a.launcher.title)."
+            ? "Resumed \(agentWord(a)) \((a.sessionID ?? "").prefix(8))… on \(pr.ref.words) in \(a.launcher.title) (\(tilde(cwd ?? a.workingDirectory, home: NSHomeDirectory())))."
+            : "Started \(a.name) on \(pr.ref.words) in \(a.launcher.title)."
         let output = request.json ? json(object) : error == nil ? started : ""
         let failure = error ?? store.failure  // started but not recorded is a failure too
         return (output, failure.map { "pullping: \($0)" } ?? "", failure == nil ? 0 : 1)
@@ -1177,10 +1214,10 @@ public enum AutomationCLI {
         }
         let pr = try ref(values["pr"])
         let entries = Array(ActivityLog.read(ActivityLog.defaultURL(env)).reversed()
-            .filter { e in e.kind != .action && (since.map { e.at >= $0 } ?? true) && (pr.map { $0.matches(e.repo, e.number) } ?? true) }.prefix(limit))
+            .filter { e in e.kind != .action && (since.map { e.at >= $0 } ?? true) && (pr.map { $0.matches(e.ref) } ?? true) }.prefix(limit))
         if flags.contains("json") { return try encode(entries) }
         guard !entries.isEmpty else { return "No activity." }
-        return entries.map { e in [stamp(e.at), e.prID == nil ? "-" : "\(e.repo) #\(e.number)", e.what, "→ \(e.outcome)", e.title].joined(separator: "  ") }.joined(separator: "\n")
+        return entries.map { e in [stamp(e.at), e.prID == nil ? "-" : e.ref.words, e.what, "→ \(e.outcome)", e.title].joined(separator: "  ") }.joined(separator: "\n")
     }
 
     private static func analytics(_ args: [String], env: [String: String], now: Date) throws -> String {
@@ -1370,10 +1407,10 @@ public enum AutomationCLI {
                 return file.sessions[file.sessions.count - 1]
             }
             if flags.contains("quiet") { return ("", "", 0) }
-            return (flags.contains("json") ? try encode(link) : "Linked \(pr.repo) #\(pr.number) → \(agent.rawValue) \(id.prefix(8))… in \(cwd).", "", 0)
+            return (flags.contains("json") ? try encode(link) : "Linked \(pr.words) → \(agent.rawValue) \(id.prefix(8))… in \(cwd).", "", 0)
         case "show":
             let pr = try required()
-            guard let link = store.load().link(for: pr.repo, number: pr.number) else { throw Failure(message: "No session linked to \(pr.repo) #\(pr.number)") }
+            guard let link = store.load().link(for: pr) else { throw Failure(message: "No session linked to \(pr.words)") }
             if flags.contains("json") { return (try encode(link), "", 0) }
             return (table([("repo", link.pr.repo), ("number", "\(link.pr.number)"), ("agent", link.agent.rawValue), ("session", link.sessionID),
                            ("cwd", link.cwd), ("set", link.setAt.ISO8601Format()), ("source", link.source), ("by", link.by),
@@ -1385,7 +1422,7 @@ public enum AutomationCLI {
             guard !links.isEmpty else { return ("No linked sessions.", "", 0) }
             let home = env["HOME"] ?? NSHomeDirectory(), states = DeliveryDesk.states(links, env: env, now: now)
             return (links.map { link in
-                (["\(link.pr.repo) #\(link.pr.number)", link.agent.rawValue, "\(link.sessionID.prefix(8))…", tilde(link.cwd, home: home), stamp(link.setAt), link.source,
+                ([link.pr.words, link.agent.rawValue, "\(link.sessionID.prefix(8))…", tilde(link.cwd, home: home), stamp(link.setAt), link.source,
                   states[link.sessionID] ?? ""]
                     + (link.name.map { ["\u{201C}\($0)\u{201D}"] } ?? []) + (link.focus.map { ["focus \($0.rawValue)"] } ?? [])).joined(separator: "  ")
             }.joined(separator: "\n"), "", 0)
@@ -1393,11 +1430,11 @@ public enum AutomationCLI {
             let pr = try required()
             let removed = store.mutate { file -> Bool in
                 let before = file.sessions.count
-                file.sessions.removeAll { $0.pr.matches(pr.repo, pr.number) }
+                file.sessions.removeAll { $0.pr.matches(pr) }
                 return file.sessions.count < before
             }
-            guard removed else { throw Failure(message: "No session linked to \(pr.repo) #\(pr.number)") }
-            return ("Unlinked \(pr.repo) #\(pr.number).", "", 0)
+            guard removed else { throw Failure(message: "No session linked to \(pr.words)") }
+            return ("Unlinked \(pr.words).", "", 0)
         case "find":
             return try find(required(), raw: values["pr"] ?? "", values: values, link: flags.contains("link"), json: flags.contains("json"),
                             store: store, env: env, now: now, state: state())
@@ -1414,11 +1451,11 @@ public enum AutomationCLI {
             return n
         } ?? 60
         let tracked = Self.tracked(target, in: state)
-        let pr = PRRef(repo: tracked?.repo ?? target.repo, number: target.number)
-        let url = tracked?.url ?? pageURL(raw) ?? URL(string: "https://github.com/\(pr.repo)/pull/\(pr.number)")!
+        let pr = tracked?.ref ?? target
+        let url = tracked?.url ?? pageURL(raw) ?? URL(string: "https://github.com/\(pr.repo)/\(pr.discussion == true ? "discussions" : "pull")/\(pr.number)")!
         let exclude = (values["exclude"] ?? env["CLAUDE_CODE_SESSION_ID"]).flatMap { $0.isEmpty ? nil : $0 }
         let started = Date()
-        let found = SessionFinder.find(url: url, repo: pr.repo, number: pr.number, headRef: tracked?.isIssue == false ? tracked?.headRef : nil, env: env,
+        let found = SessionFinder.find(url: url, repo: pr.repo, number: pr.number, headRef: tracked?.isPullRequest == true ? tracked?.headRef : nil, env: env,
                                        exclude: exclude, days: days, now: now)
         let seconds = Date().timeIntervalSince(started)
         // A plain mention may be a session that only listed the pull request: shown, never linked by itself.
@@ -1431,7 +1468,7 @@ public enum AutomationCLI {
             return (try encode(Result(candidates: found.candidates, scanned: found.scanned, truncated: found.truncated, linked: linked)), "", status)
         }
         guard !found.candidates.isEmpty else {
-            return ("No earlier session found for \(pr.repo) #\(pr.number) (scanned \(found.scanned) transcripts\(found.truncated ? ", stopped at the limit" : "")).", "", 1)
+            return ("No earlier session found for \(pr.words) (scanned \(found.scanned) transcripts\(found.truncated ? ", stopped at the limit" : "")).", "", 1)
         }
         let home = env["HOME"] ?? NSHomeDirectory()
         var lines = found.candidates.flatMap { c -> [String] in
@@ -1452,7 +1489,7 @@ public enum AutomationCLI {
     }
 
     /// The tracked pull request `ref` names (any case of the repository); nil when PullPing doesn't track it.
-    static func tracked(_ ref: PRRef, in state: TrackedState) -> TrackedPR? { state.prs.values.first { ref.matches($0.repo, $0.number) } }
+    static func tracked(_ ref: PRRef, in state: TrackedState) -> TrackedPR? { state.prs.values.first { ref.matches($0) } }
 
     /// `https://host/owner/repo/pull/12/files` → `https://host/owner/repo/pull/12`; nil when `text` is not such a URL.
     private static func pageURL(_ text: String) -> URL? {
@@ -1683,7 +1720,7 @@ public enum AutomationCLI {
     /// `set` takes the handler editor's options only (a usage error for the others) and checks them like a rule's.
     private static func handler(_ command: String, _ args: [String], store: AutomationStore, env: [String: String], now: Date,
                                 installed: (Launcher) -> Bool) throws -> String {
-        let options: Set<String> = command == "set" ? ["on", "agent", "command", "launcher", "custom-command", "cwd", "prompt", "prompt-file", "find-sessions", "by"]
+        let options: Set<String> = command == "set" ? ["on", "applies-to", "agent", "command", "launcher", "custom-command", "cwd", "prompt", "prompt-file", "find-sessions", "by"]
             : ["on", "off"].contains(command) ? ["by"] : []
         let parsed = try parse(args, options: options, flags: ["json"])
         var values = parsed.values
@@ -1774,7 +1811,7 @@ extension AutomationCLI {
             guard let ref = try ref(values["pr"]) else { throw Usage(message: "--pr is required") }
             let file = store.load()
             if let failure = store.failure { throw Failure(message: failure) }
-            guard let pr = tracked(ref, in: state()) else { throw Failure(message: "PullPing is not tracking \(ref.repo) #\(ref.number) yet") }
+            guard let pr = tracked(ref, in: state()) else { throw Failure(message: "PullPing is not tracking \(ref.words) yet") }
             guard file.enabled else { throw Failure(message: "Automations are off (pullping automations on)") }
             if let reason = BackgroundPlanner.unsupported(file.handler.agent) ?? BackgroundQueue.eligible(action, pr: pr) { throw Failure(message: reason) }
             let runID = UUID().uuidString.lowercased()
@@ -1787,7 +1824,7 @@ extension AutomationCLI {
                     return json(["cwd": plan.cwd, "notCloned": plan.notCloned, "runDir": plan.runDir, "command": command, "prompt": plan.prompt,
                                  "agent": file.handler.agent.rawValue, "sessionID": plan.sessionID ?? ""])
                 }
-                return (["cwd          \(plan.cwd)" + (plan.notCloned ? " (not cloned here: the diff and discussion only)" : ""),
+                return (["cwd          \(plan.cwd)" + (plan.notCloned ? " (not cloned here: the \(pr.isDiscussion ? "" : "diff and ")discussion only)" : ""),
                          "run folder   \(plan.runDir) (not created)", "agent        \(agentWord(file.handler))", "command      \(command)", "prompt:"]
                         + plan.prompt.split(separator: "\n", omittingEmptySubsequences: false).map { "  " + $0 }).joined(separator: "\n")
             }
@@ -1801,7 +1838,7 @@ extension AutomationCLI {
                     return record
                 }
             }.get()
-            if flags.contains("json") { return json(["runID": runID, "status": "queued", "action": action.rawValue, "pr": "\(pr.repo)#\(pr.number)"]) }
+            if flags.contains("json") { return json(["runID": runID, "status": "queued", "action": action.rawValue, "pr": pr.ref.text]) }
             return "Queued \(record.label) (run \(runID.prefix(8))). PullPing starts it within 30 seconds; pullping background list shows it, pullping drafts shows the result."
         case "list":
             try noArguments(positional)
@@ -1855,7 +1892,7 @@ extension AutomationCLI {
             if flags.contains("json") { return try encode(drafts) }
             guard !drafts.isEmpty else { return "No drafts." }
             return drafts.map { d in
-                [stamp(d.createdAt), String(d.runID.prefix(8)), "\(d.repo) #\(d.number)", d.action.result,
+                [stamp(d.createdAt), String(d.runID.prefix(8)), d.pr.ref.words, d.result,
                  d.action == .review ? "suggests \(d.verdict.phrase)" : "", d.summary.count > 60 ? d.summary.prefix(59) + "…" : d.summary]
                     .filter { !$0.isEmpty }.joined(separator: "  ")
             }.joined(separator: "\n")
@@ -1864,7 +1901,7 @@ extension AutomationCLI {
             let file = store.load()
             guard let d = draft(file.runs[try runIndex(positional[0], in: file.runs) { $0.draft != nil }]) else { throw Failure(message: "the draft is gone") }
             if flags.contains("json") { return try encode(d) }
-            let rows = [("run", d.runID), ("pull request", "\(d.repo) #\(d.number) — \(d.title)"), ("action", d.action.rawValue),
+            let rows = [("run", d.runID), (d.pr.noun, "\(d.pr.ref.words) — \(d.title)"), ("action", d.action.rawValue),
                         ("verdict", d.verdict.phrase), ("commit", d.head), ("account", "@\(d.login)"),
                         ("agent", "\(d.agent.rawValue) · session \(d.sessionID) · \(d.cwd)" + (d.notCloned ? " (not cloned)" : "")),
                         ("drafted", d.createdAt.ISO8601Format()), ("summary", d.summary)]
@@ -1882,10 +1919,10 @@ extension AutomationCLI {
             if let dir = runsDir, let id = record.runID, let url = BackgroundDraft.url(runID: id, runsDir: dir) { try? FileManager.default.removeItem(at: url) }
             // The app's log; a memory store (tests) has none.
             if store.url != nil, let gone {
-                ActivityLog.write([ActivityEntry(background: gone.action.title, stage: .discarded, pr: gone.pr, account: gone.login, runID: gone.runID, at: now)],
+                ActivityLog.write([ActivityEntry(background: gone.action.title(discussion: gone.isDiscussion), stage: .discarded, pr: gone.pr, account: gone.login, runID: gone.runID, at: now)],
                                   appendingTo: ActivityLog.defaultURL(env))
             }
-            return "Discarded the \(record.background?.result ?? "draft") of \(record.label)."
+            return "Discarded the \(gone?.result ?? record.background?.result ?? "draft") of \(record.label)."
         case "--help", "help": throw HelpRequested()
         default: throw Usage(message: "unknown drafts command \(command)")
         }

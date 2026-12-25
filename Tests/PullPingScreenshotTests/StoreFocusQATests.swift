@@ -58,7 +58,7 @@ class StoreQACase: QACase {
 
     func link(_ store: Store, session: String = "thread-1", focus: OpenFocus? = nil) -> SessionLink {
         let p = pr(store)
-        var l = SessionLink(pr: PRRef(repo: p.repo, number: p.number), agent: .codex, sessionID: session, cwd: work.path, setAt: Date(), source: "qa", by: "")
+        var l = SessionLink(pr: p.ref, agent: .codex, sessionID: session, cwd: work.path, setAt: Date(), source: "qa", by: "")
         l.focus = focus
         return l
     }
@@ -147,8 +147,8 @@ final class StoreFocusQATests: StoreQACase {
         let file = store.automationStore.load()
         XCTAssertTrue(file.stackRuns.isEmpty)
         XCTAssertEqual(Set(file.runs.map(\.prID)), [lower.id, upper.id])
-        let session = try XCTUnwrap(file.link(for: lower.repo, number: lower.number)?.sessionID)
-        XCTAssertEqual(file.link(for: upper.repo, number: upper.number)?.sessionID, session)
+        let session = try XCTUnwrap(file.link(for: lower.ref)?.sessionID)
+        XCTAssertEqual(file.link(for: upper.ref)?.sessionID, session)
         assertNoFailures()
     }
 
@@ -172,7 +172,7 @@ final class StoreFocusQATests: StoreQACase {
         XCTAssertEqual(try JSONDecoder().decode(TrackedPR.self, from: JSONEncoder().encode(upper)).baseRef, "part-1")
         store.mutate { $0.prs[lower.id] = lower; $0.prs[upper.id] = upper }
         var links = [link(store), link(store)]
-        links[1].pr = PRRef(repo: upper.repo, number: upper.number)
+        links[1].pr = upper.ref
         links = links.map { var l = $0; l.agent = .claude; return l }
         store.mutateAutomationFile { file in file.automations = [r]; for l in links { file.setLink(l) } }
         let pushed = Date().addingTimeInterval(-600)
@@ -184,7 +184,7 @@ final class StoreFocusQATests: StoreQACase {
         let plans = await capture(store, runs: 2) { store.releaseStacks() }
         XCTAssertEqual(plans.count, 1)
         let plan = try XCTUnwrap(plans.first)
-        XCTAssertEqual([lower, upper].map { store.automationStore.load().link(for: $0.repo, number: $0.number)?.sessionID }, ["thread-1", "thread-1"])
+        XCTAssertEqual([lower, upper].map { store.automationStore.load().link(for: $0.ref)?.sessionID }, ["thread-1", "thread-1"])
         XCTAssertTrue(plan.promptText.hasPrefix("PullPing (stack):"))
         XCTAssertTrue(plan.script.contains("--resume"))
         // A push seconds later waits out the cooldown: a second run does not start on the session.
@@ -207,7 +207,7 @@ final class StoreFocusQATests: StoreQACase {
         let match = AutomationMatcher.Match(automation: store.automationFile.automations[0], pr: pr(store), event: event)
         let plans = await capture(store) { store.startAutomatic([match]) }
         XCTAssertEqual(plans.count, 1)
-        let linked = store.automationStore.load().link(for: pr(store).repo, number: pr(store).number)
+        let linked = store.automationStore.load().link(for: pr(store).ref)
         XCTAssertNotNil(linked)
         XCTAssertEqual(linked?.cwd, plans.first?.cwd)
         assertNoFailures()

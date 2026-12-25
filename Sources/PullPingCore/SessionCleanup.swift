@@ -46,11 +46,11 @@ public enum SessionCleanup {
         }
     }
 
-    public static func key(_ pr: PRRef) -> String { "\(pr.repo.lowercased())#\(pr.number)" }
+    public static func key(_ pr: PRRef) -> String { pr.text.lowercased() }
 
     /// The tracked items by `key` (any account's copy).
     public static func tracked(_ state: TrackedState) -> [String: Item] {
-        Dictionary(state.prs.values.map { (key(PRRef(repo: $0.repo, number: $0.number)), Item(state: $0.state, closedAt: $0.closedAt)) }) { a, _ in a }
+        Dictionary(state.prs.values.map { (key($0.ref), Item(state: $0.state, closedAt: $0.closedAt)) }) { a, _ in a }
     }
 
     /// The links to drop: merged or closed at least `days` days before `now`. Open, unknown (not in `known`) or without a
@@ -113,8 +113,9 @@ public enum SessionCleanup {
 
 /// `GraphQL.items`: `[alias: repository?]`, each with its item (nil: not found, not visible).
 private struct ItemRepo: Decodable {
-    struct Node: Decodable { var state: String?; var issueState: String?; var closedAt: Date?; var mergedAt: Date? }
+    struct Node: Decodable { var state: String?; var issueState: String?; var closedAt: Date?; var mergedAt: Date?; var closed: Bool? }
     var issueOrPullRequest: Node?
+    var discussion: Node?
 }
 
 extension GitHubClient {
@@ -125,11 +126,12 @@ extension GitHubClient {
             let parts = ref.repo.split(separator: "/")
             (variables["o\(i)"], variables["n\(i)"], variables["k\(i)"]) = (String(parts[0]), String(parts[1]), ref.number)
         }
-        let data: [String: ItemRepo?] = try await run(GraphQL.items(refs.count), variables)
+        let data: [String: ItemRepo?] = try await run(GraphQL.items(refs), variables)
         var result: [PRRef: SessionCleanup.Item] = [:]
         for (i, ref) in refs.enumerated() {
-            guard let node = data["i\(i)"]??.issueOrPullRequest else { continue }
-            switch node.state ?? node.issueState {
+            let repo = data["i\(i)"] ?? nil
+            guard let node = repo?.issueOrPullRequest ?? repo?.discussion else { continue }
+            switch node.state ?? node.issueState ?? node.closed.map({ $0 ? "CLOSED" : "OPEN" }) {
             case "OPEN": result[ref] = .init(state: .open, closedAt: nil)
             case "MERGED": result[ref] = .init(state: .merged, closedAt: node.mergedAt ?? node.closedAt)
             case "CLOSED": result[ref] = .init(state: .closed, closedAt: node.closedAt)
@@ -167,9 +169,9 @@ extension AutomationCLI {
                                               transport: transport, running: running)
         if let failure = store.failure { return ("", "pullping: \(failure)", 1) }
         if !options.dryRun, let log { ActivityLog.write(SessionCleanup.entries(result, at: now), appendingTo: log) }
-        func ref(_ link: SessionLink) -> String { "\(link.pr.repo) #\(link.pr.number)" }
+        func ref(_ link: SessionLink) -> String { link.pr.words }
         if options.json {
-            func row(_ link: SessionLink) -> [String: Any] { ["repo": link.pr.repo, "number": link.pr.number, "session": link.sessionID] }
+            func row(_ link: SessionLink) -> [String: Any] { ["repo": link.pr.repo, "number": link.pr.number, "discussion": link.pr.discussion == true, "session": link.sessionID] }
             return (json(["dryRun": options.dryRun, "days": days,
                           "removed": result.removed.map { row($0.link).merging(["state": $0.item.state.rawValue, "closedAt": $0.item.closedAt?.ISO8601Format() ?? ""]) { a, _ in a } },
                           "unknown": result.unknown.map(row), "running": result.running.map(row)]), "", 0)

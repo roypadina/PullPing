@@ -19,12 +19,17 @@ public enum SmokeRunner {
         if viewer.status != .ok { print("status: \(viewer.status)") }
 
         let store = StateStore(url: statePath.map { URL(fileURLWithPath: $0) })
-        let poller = Poller(transport: transport, tokenProvider: { _ in token }, state: store, settings: { AppSettings() })
+        let poller = Poller(transport: transport, tokenProvider: { _ in token }, state: store, settings: {
+            var settings = AppSettings()
+            settings.trackDiscussions = true
+            return settings
+        })
         guard let result = await poller.poll(account: Account(id: accountID, login: viewer.login)) else { return 1 }
         let s = result.stats
         print("discover: involved=\(s.involved) requested=\(s.requested) reviewed=\(s.reviewed) issues=\(s.issues) watched=\(s.watched)  pages=\(s.pages)  cost=\(s.discoverCost)")
         print("stamps: tracked=\(s.tracked) changed=\(s.changed) new=\(s.new) dropped=\(s.dropped)")
         print("refresh: batches=\(s.batches) prs=\(s.refreshed) cost=\(s.refreshCost) remaining=\(s.rateLimit.map { "\($0.remaining)" } ?? "?") resetAt=\(s.rateLimit?.resetAt.ISO8601Format() ?? "?")")
+        print("discussions: found=\(s.discussions) refreshed=\(s.discussionsRefreshed)  last words: read=\(s.lastWords)  cost=\(s.extraCost)")
         switch result.status {
         case .ok: break
         case .ssoRequired, .missingScope, .missingPermission: print("status: \(result.status) (partial data)")

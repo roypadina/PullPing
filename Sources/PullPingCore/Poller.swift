@@ -10,6 +10,8 @@ public struct PollStats: Sendable, Equatable {
     public var involved = 0, requested = 0, reviewed = 0, issues = 0, watched = 0, pages = 0, discoverCost = 0
     public var tracked = 0, changed = 0, new = 0, dropped = 0
     public var batches = 0, refreshed = 0, refreshCost = 0
+    /// Discussions found, discussions refreshed, last words read, and what these cost.
+    public var discussions = 0, discussionsRefreshed = 0, lastWords = 0, extraCost = 0
     public var rateLimit: RateLimit?
     /// First sync of the account: state filled, no events emitted.
     public var baseline = false
@@ -48,6 +50,8 @@ public actor Poller {
     private var busy: Set<UUID> = []
     private var failures: [UUID: Int] = [:]
     private var notBefore: [UUID: Date] = [:]
+    /// Failed discussion parts in a row, and when to try again: apart from the account's own backoff.
+    private var discussionFailures: [UUID: (count: Int, retryAt: Date)] = [:]
     private var lastManual: Date?
     /// Every account's login, lowercased (`pollAll`): an issue opened from another of my accounts is not a New issue.
     private var ownLogins: Set<String> = []
@@ -133,7 +137,7 @@ public actor Poller {
         defer { busy.remove(account.id) }
         let result = await pollOnce(account)
         updateBackoff(account.id, result.status)
-        Self.log.info("poll: status=\(String(describing: result.status), privacy: .public) changed=\(result.stats.changed) refreshed=\(result.stats.refreshed) events=\(result.events.count) cost=\(result.stats.discoverCost + result.stats.refreshCost) remaining=\(result.stats.rateLimit?.remaining ?? -1)")
+        Self.log.info("poll: status=\(String(describing: result.status), privacy: .public) changed=\(result.stats.changed) refreshed=\(result.stats.refreshed) events=\(result.events.count) cost=\(result.stats.discoverCost + result.stats.refreshCost + result.stats.extraCost) remaining=\(result.stats.rateLimit?.remaining ?? -1)")
         return result
     }
 
@@ -209,7 +213,7 @@ public actor Poller {
             var stamps = found.stamps.filter { !before.ignoredIDs.contains($0.key) }
 
             // 2. Stamps for tracked PRs the searches missed (closed ones in retention, search lag).
-            let tracked = before.prs.values.filter { $0.accountID == account.id && (trackIssues || !$0.isIssue) }
+            let tracked = before.prs.values.filter { $0.accountID == account.id && !$0.isDiscussion && (trackIssues || !$0.isIssue) }
             stats.tracked = tracked.count
             let (extra, dropped) = try await client.stamps(tracked.map(\.id).filter { stamps[$0] == nil })
             for stamp in extra { stamps[stamp.id] = stamp }
@@ -302,10 +306,45 @@ public actor Poller {
                 for id in state.prs.keys where state.prs[id]?.accountID == account.id { state.prs[id]?.lastReadAt = t }
                 return true
             }
-            return AccountResult(status: client.warning ?? .ok, events: stats.baseline ? [] : events, stats: stats)
+            return await extras(AccountResult(status: client.warning ?? .ok, events: stats.baseline ? [] : events, stats: stats), account, token: token)
         } catch {
             stats.rateLimit = client.rateLimit
             return AccountResult(status: GitHubClient.status(for: error), events: [], stats: stats)
         }
+    }
+
+    /// Discussions, then who spoke last on issues in my own repositories. The pull requests and issues are stored by now: a
+    /// failure here costs none of their events and no backoff, only a refused permission shows.
+    private func extras(_ main: AccountResult, _ account: Account, token: String) async -> AccountResult {
+        var result = main
+        let client = GitHubClient(transport: transport, token: token), s = settings(), t = now()
+        let logins = ownLogins.union([main.stats.login.lowercased()])
+        if !s.trackDiscussions {
+            DiscussionPoll.forget(account.id, store)
+            discussionFailures[account.id] = nil
+        } else if (discussionFailures[account.id]?.retryAt ?? .distantPast) <= t {
+            let part = await DiscussionPoll(account: account, login: main.stats.login, logins: logins, client: client, store: store, settings: s, now: t).run()
+            result.events += part.events
+            (result.stats.discussions, result.stats.discussionsRefreshed) = (part.found, part.refreshed)
+            var failed = false
+            switch part.error ?? client.warning {
+            case .missingPermission: if main.status == .ok { result.status = .missingPermission("Discussions") }
+            case .ssoRequired: if main.status == .ok { result.status = .ssoRequired }
+            case let error?:
+                failed = part.error != nil
+                Self.log.error("discussions: \(String(describing: error), privacy: .public)")
+            case nil: break
+            }
+            // The first failure is tried again on the next poll, then less and less often. Not a refusal: it costs one search a
+            // poll, and shows until it is fixed.
+            let count = !failed ? 0 : (discussionFailures[account.id]?.count ?? 0) + 1
+            discussionFailures[account.id] = count == 0 ? nil
+                : (count, t.addingTimeInterval(count == 1 ? 0 : Self.backoff(failures: count - 1, interval: Double(s.pollIntervalMinutes * 60))))
+        }
+        // A failure is only a missed update: the next poll asks again.
+        result.stats.lastWords = (try? await client.readLastWords(account.id, logins: logins, store: store)) ?? 0
+        result.stats.extraCost = client.cost
+        result.stats.rateLimit = client.rateLimit ?? main.stats.rateLimit
+        return result
     }
 }

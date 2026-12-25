@@ -46,7 +46,7 @@ struct MainView: View {
                 ContentUnavailableView {
                     Label("Not Tracked", systemImage: "archivebox")
                 } description: {
-                    Text(verbatim: "PullPing no longer tracks \(entry.repo) #\(entry.number).")
+                    Text(verbatim: "PullPing no longer tracks \(entry.ref.words).")
                 } actions: {
                     if let url = entry.url { Button("Open in Browser") { NSWorkspace.shared.open(url) } }
                 }
@@ -130,6 +130,7 @@ struct SidebarView: View {
     private func shown(_ filter: Filter, _ scope: Scope) -> Bool {
         switch filter {
         case .issues: store.settings.trackIssues
+        case .discussions: store.settings.trackDiscussions
         case .mutedHidden: !store.prs(scope, .mutedHidden).isEmpty
         default: true
         }
@@ -339,6 +340,7 @@ struct EmptyState: View {
         } else {
             ContentUnavailableView("Nothing Here", systemImage: filter.symbol,
                                    description: Text(filter == .issues ? "Open issues you are part of, and issues in repositories you track, appear here."
+                                                     : filter == .discussions ? "Open discussions in your watched repositories appear here."
                                                      : "Nothing in \(filter.title) right now."))
         }
     }
@@ -466,7 +468,7 @@ struct PRMenuItems: View {
                 }
             }
             if ids.count == 1, let pr = ids.first.flatMap({ store.tracked.prs[$0] }) {
-                if store.agentMenuShown { Menu("Handle with Agent") { HandlerMenu(store: store, pr: pr) } }
+                if store.agentMenuShown(for: pr) { Menu("Handle with Agent") { HandlerMenu(store: store, pr: pr) } }
                 RunAutomationMenu(store: store, pr: pr)
             }
             Divider()
@@ -627,7 +629,7 @@ struct RunAutomationMenu: View {
 
     var body: some View {
         let automations = store.automations(for: pr)
-        let handler = compact && store.agentMenuShown
+        let handler = compact && store.agentMenuShown(for: pr)
         Menu {
             if handler {
                 Menu("Handle with Agent") { HandlerMenu(store: store, pr: pr) }
@@ -708,7 +710,7 @@ struct PRDetailView: View {
     var body: some View {
         List {
             header
-            if !pr.isIssue {  // reviewers and checks are pull request only
+            if pr.isPullRequest {  // reviewers and checks are pull request only
                 Section("Reviewers") {
                     if pr.reviewers.isEmpty && pr.requestedTeams.isEmpty {
                         Text("No reviewers").foregroundStyle(.secondary)
@@ -757,7 +759,7 @@ struct PRDetailView: View {
                         Button("Remove") { store.removeLink(link) }
                     }
                 }
-            } else if store.handlerShown, store.automationFile.findSessions, let found = store.foundSession(for: pr) {
+            } else if store.handlerShown(for: pr), store.automationFile.findSessions, let found = store.foundSession(for: pr) {
                 Section("Agent Session") {
                     HStack {
                         Text(verbatim: "Earlier session: \(found.agent.rawValue) \(found.sessionID.prefix(8))…, \(relativeAge(found.modifiedAt, now: store.now))")
@@ -788,7 +790,7 @@ struct PRDetailView: View {
                 RunAutomationMenu(store: store, pr: pr, compact: true)
             }
         }
-        .task(id: pr.id) { if store.handlerShown { store.findSession(prID: pr.id) } }  // no link + Look for earlier sessions: the toolbar menu may offer it
+        .task(id: pr.id) { if store.handlerShown(for: pr) { store.findSession(prID: pr.id) } }  // no link + Look for earlier sessions: the toolbar menu may offer it
     }
 
     /// A found session's tooltip: its title, where it started, whether it may be open.
@@ -805,6 +807,9 @@ struct PRDetailView: View {
             }
             Text(pr.title).font(.title2.bold()).textSelection(.enabled)
             Text(verbatim: "by @\(pr.authorLogin)").foregroundStyle(.secondary)
+            if pr.state == .open, let word = pr.lastWord {
+                Text(verbatim: "@\(word.login) wrote last, \(relativeAge(word.at, now: store.now))").foregroundStyle(.secondary)
+            }
             if let reason = Attention.needReason(pr, counting: store.settings.badgeReasons) {
                 Label("Your turn: \(reason.panelTitle)", systemImage: "hand.point.right").foregroundStyle(Theme.needsYou)
             }

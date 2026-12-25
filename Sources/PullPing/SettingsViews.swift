@@ -136,7 +136,7 @@ struct AddAccountSheet: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("**Classic token:** scopes `repo` (private repositories) and `read:org` (team review requests). Public repositories only: `public_repo`. Organizations with SAML SSO: click \"Configure SSO\" on the token and authorize each organization.")
-                Text("**Fine-grained token:** Resource owner = your user or the organization (one token per organization); Repository access = All repositories (or select); Permissions: Contents: Read (commits on private repositories), Pull requests: Read, Issues: Read, Commit statuses: Read, Checks: Read (Metadata: Read is implied). Organizations may require admin approval; until approved the token sees only public data. CI status may be incomplete with fine-grained tokens (GitHub lists the Checks API as a gap); use a classic token when CI matters.")
+                Text("**Fine-grained token:** Resource owner = your user or the organization (one token per organization); Repository access = All repositories (or select); Permissions: Contents: Read (commits on private repositories), Pull requests: Read, Issues: Read, Discussions: Read (discussions), Commit statuses: Read, Checks: Read (Metadata: Read is implied). Organizations may require admin approval; until approved the token sees only public data. CI status may be incomplete with fine-grained tokens (GitHub lists the Checks API as a gap); use a classic token when CI matters.")
             }
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -346,7 +346,7 @@ extension AlertStyle {
 
 struct NotificationsTab: View {
     @Bindable var store: Store
-    static let height: CGFloat = 860  // the whole tab, no scrolling
+    static let height: CGFloat = 860  // as tall as fits a laptop screen; the rest scrolls
 
     var body: some View {
         Form {
@@ -377,9 +377,11 @@ struct NotificationsTab: View {
             } header: {
                 Text("Notify Me When")
             } footer: {
-                Text("A notification means something needs you. Everything else (merges, CI passed, new commits, labels…) is listed in Activity without a notification. A banner hides after a few seconds; an alert stays until you act on it.").formFooter()
+                Text("A notification means something needs you, or is an Update: nobody waits for you, but you should know, such as someone else merging or closing your pull request or issue. Everything else is listed in Activity without a notification. A banner hides after a few seconds; an alert stays until you act on it.").formFooter()
             }
             .disabled(!store.settings.notificationsEnabled)
+            updates
+            DiscussionSettings(store: store)
             Section {
                 Picker("Remind me every", selection: $store.settings.reminderMinutes) {
                     ForEach(AppSettings.reminderOptions, id: \.self) { Text($0 == 0 ? "Off" : "\($0) minutes").tag($0) }
@@ -392,6 +394,28 @@ struct NotificationsTab: View {
             .disabled(!store.settings.notificationsEnabled)
         }
         .formStyle(.grouped)
+    }
+
+    /// Which events alert as Updates (`AppSettings.updateKinds`).
+    private var updates: some View {
+        let off = !store.settings.notificationsEnabled || store.settings.needStyle(.update) == .off
+        return Section {
+            ForEach(UpdateGroup.shown, id: \.self) { group in
+                // Checkboxes: a group with only some of its kinds ticked shows the mixed mark, which a switch can't.
+                Toggle(group.title, sources: group.kinds.map(ticked), isOn: \.self).toggleStyle(.checkbox)
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Text((off ? "Off: turn notifications on and set Updates under Notify Me When to Banner or Alert to choose. " : "")
+                 + "These events alert as Updates on your own pull requests, issues and discussions; New discussions is about watched repositories. For a list of its own in one repository, use the command pullping settings.").formFooter()
+        }
+        .disabled(off)
+    }
+
+    private func ticked(_ kind: EventKind) -> Binding<Bool> {
+        Binding(get: { store.settings.updateKinds.contains(kind) },
+                set: { if $0 { store.settings.updateKinds.insert(kind) } else { store.settings.updateKinds.remove(kind) } })
     }
 }
 
@@ -451,7 +475,7 @@ struct PhoneTab: View {
             } footer: {
                 Text(!store.settings.notificationsEnabled ? "Notifications are off in Settings > Notifications, so nothing is sent."
                      : store.settings.ntfyTopic.isEmpty ? "Add a topic to choose what goes to your phone."
-                     : "Mine: pull requests and issues you opened. Others: ones you review, are assigned to, are mentioned in or comment on. Sent whatever the desktop style, except for your own actions and muted, snoozed or paused ones. Review reminders follow Review requested.").formFooter()
+                     : "Mine: pull requests, issues and discussions you opened. Others: ones you review, are assigned to, are mentioned in or comment on. Sent whatever the desktop style, except for your own actions and muted, snoozed or paused ones. Review reminders follow Review requested.").formFooter()
             }
             .disabled(!store.settings.notificationsEnabled || store.settings.ntfyTopic.isEmpty)
         }
@@ -508,7 +532,7 @@ struct MenuBarTab: View {
             }
             if store.settings.badgeMode == .needsMe {
                 Section {
-                    ForEach(NeedReason.notifyOrder, id: \.self) { reason in  // the order of Settings > Notifications
+                    ForEach(NeedReason.countOrder, id: \.self) { reason in  // the order of Settings > Notifications
                         Toggle(reason.settingsLabel, isOn: Binding(
                             get: { store.settings.badgeReasons.contains(reason) },
                             set: { on in
@@ -766,7 +790,9 @@ struct GeneralTab: View {
 extension NeedReason {
     /// Settings > Notifications, in this order (0.7.0 design §4.2).
     static let notifyOrder: [NeedReason] = [.toReview, .reReview, .teamToReview, .changesRequested, .ciFailed, .conflicts, .mentioned, .assigned,
-                                            .toTriage, .newComments, .readyToMerge]
+                                            .toTriage, .newComments, .readyToMerge, .update]
+    /// Settings > Menu Bar: the same order, for the reasons that count.
+    static let countOrder: [NeedReason] = notifyOrder.filter { $0 != .update } + [.waitingReply]
 
     /// Settings > Notifications.
     var notifyLabel: String {
@@ -783,6 +809,8 @@ extension NeedReason {
         case .newComments: "New comments on your pull requests and issues"
         case .readyToMerge: "Your pull request is ready to merge"
         case .reminder: "Reminders you set"
+        case .waitingReply: "Issues and discussions in my repositories waiting for my reply"
+        case .update: "Updates: nobody waits for you"
         }
     }
 
@@ -801,6 +829,8 @@ extension NeedReason {
         case .newComments: "New comments or reviews on my pull requests and issues"
         case .readyToMerge: "My pull requests ready to merge"
         case .reminder: "Reminders you set"
+        case .waitingReply: "Issues and discussions in my repositories waiting for my reply"
+        case .update: "Updates"
         }
     }
 }
@@ -1009,7 +1039,7 @@ struct AutomationsTab: View {
                         Spacer(minLength: 8)
                         FocusPicker(title: "When an automatic run resumes it", focus: Binding(get: { link.focus }, set: { f in
                             store.mutateAutomationFile { file in
-                                if let i = file.sessions.firstIndex(where: { $0.pr.matches(link.pr.repo, link.pr.number) }) { file.sessions[i].focus = f }
+                                if let i = file.sessions.firstIndex(where: { $0.pr.matches(link.pr) }) { file.sessions[i].focus = f }
                             }
                         }), fallback: nil, compact: true)
                         Button("Remove", role: .destructive) { store.removeLink(link) }
@@ -1163,14 +1193,14 @@ struct AutomationsTab: View {
 
     /// "octo-org/widgets #12 · claude · 1a2b3c4d… · ~/Code/widgets · 2 hr. ago · cli"; `pr` false: without the pull request.
     static func line(_ link: SessionLink, now: Date, pr: Bool) -> String {
-        ((pr ? ["\(link.pr.repo) #\(link.pr.number)"] : []) + [link.agent.rawValue, "\(link.sessionID.prefix(8))…",
+        ((pr ? [link.pr.words] : []) + [link.agent.rawValue, "\(link.sessionID.prefix(8))…",
             (link.cwd as NSString).abbreviatingWithTildeInPath, relativeAge(link.setAt, now: now), link.source]).joined(separator: " · ")
     }
 
     /// "octo-org/widgets #12 · reviewApproved, comment · claude · resume 0f3c…"
     static func line(_ hook: Automation) -> String {
         let kinds = EventKind.allCases.filter(hook.kinds.contains).map(\.rawValue).joined(separator: ", ")
-        return [hook.pr.map { "\($0.repo) #\($0.number)" } ?? "", kinds, AutomationCLI.agentWord(hook), AutomationCLI.sessionWord(hook),
+        return [hook.pr?.words ?? "", kinds, AutomationCLI.agentWord(hook), AutomationCLI.sessionWord(hook),
                 hook.mode == .auto ? "auto" : "ask"].joined(separator: " · ") + (hook.source == "cli" ? " · cli" : "")
     }
 }
@@ -1324,6 +1354,18 @@ struct RuleEditorSheet: View {
                 } footer: {
                     if handler { Text("Show the buttons on these notifications.").formFooter() }
                 }
+                Section {
+                    ForEach(AutomationTarget.allCases, id: \.self) { target in
+                        Toggle(target.title, isOn: Binding(get: { rule.appliesTo.contains(target) },
+                                                           set: { if $0 { rule.appliesTo.insert(target) } else { rule.appliesTo.remove(target) } }))
+                            .toggleStyle(.checkbox)
+                            .disabled(rule.appliesTo == [target])  // one stays ticked
+                    }
+                } header: {
+                    Text("Applies to")
+                } footer: {
+                    Text(handler ? "Which items get the buttons and the menu item." : "New discussion and Answer marked only arrive on discussions.").formFooter()
+                }
                 if !handler {  // which pull requests, mode: rules only
                     Section {
                         Picker("Pull requests", selection: $rule.scope) {
@@ -1343,7 +1385,7 @@ struct RuleEditorSheet: View {
                         TextField("Repositories", text: $repos, prompt: Text(verbatim: "owner/name, owner/*, !owner/*"))
                         TextField("Only from", text: $actors, prompt: Text("login, login"))
                     } footer: {
-                        Text("Mine: pull requests and issues you opened. Others: ones you review, are assigned to, are mentioned in or comment on. Empty repositories: all of them; !owner/name or !owner/* leaves those out. Empty Only from: anyone. My review: run only while your own review is in that state (Not reviewed includes your own pull requests).").formFooter()
+                        Text("Mine: pull requests, issues and discussions you opened. Others: ones you review, are assigned to, are mentioned in or comment on. Empty repositories: all of them; !owner/name or !owner/* leaves those out. Empty Only from: anyone. My review: run only while your own review is in that state (Not reviewed includes your own pull requests).").formFooter()
                     }
                     Section {
                         Picker("Mode", selection: $rule.mode) {
@@ -1373,7 +1415,7 @@ struct RuleEditorSheet: View {
                             Text("In a terminal").tag(BackgroundAction?.none)
                             Text("Review in the background (a draft)").tag(BackgroundAction?.some(.review))
                             Text("Summarize in the background").tag(BackgroundAction?.some(.summarize))
-                            Text("Triage a new issue in the background (a draft reply)").tag(BackgroundAction?.some(.triage))
+                            Text("Triage an issue or a discussion in the background (a draft reply)").tag(BackgroundAction?.some(.triage))
                         }
                     }
                     if !handler {  // the handler opens with the default
@@ -1420,7 +1462,7 @@ struct RuleEditorSheet: View {
                 } header: {
                     Text("Prompt")
                 } footer: {
-                    Text("`{task}` is replaced by the prompt of the scenario (Prompts section). Placeholders: {pr_url} {pr_number} {repo} {repo_owner} {repo_name} {repo_dir} {repo_root} {main_dir} {worktree_dir} {is_issue} {head_sha} {event} {event_label} {account} {cwd} {automation} {scenario} {scenario_label} {resume_note} {event_url} {reviewed_sha}. Text written by others on GitHub: {title} {author} {actor} {summary} {branch}. PullPing starts the agent exactly as you would in a terminal; permission prompts are the agent's own.").formFooter()
+                    Text("`{task}` is replaced by the prompt of the scenario (Prompts section). Placeholders: {pr_url} {pr_number} {repo} {repo_owner} {repo_name} {repo_dir} {repo_root} {main_dir} {worktree_dir} {is_issue} {item} {head_sha} {event} {event_label} {account} {cwd} {automation} {scenario} {scenario_label} {resume_note} {event_url} {reviewed_sha}. Text written by others on GitHub: {title} {author} {actor} {summary} {branch}. PullPing starts the agent exactly as you would in a terminal; permission prompts are the agent's own.").formFooter()
                 }
             }
             .formStyle(.grouped)
@@ -1434,11 +1476,12 @@ struct RuleEditorSheet: View {
                 }
                 .padding(.horizontal, 16).padding(.top, 12)
             }
-            let blocked = handler ? nil : store.prs.first.flatMap { store.runBlocked(edited, $0) }  // the handler has no caps
+            let latest = store.prs.first { edited.covers($0) }
+            let blocked = handler ? nil : latest.flatMap { store.runBlocked(edited, $0) }  // the handler has no caps
             let last = store.automationFile.runs.last(where: { $0.automationID == rule.id })
             // Above the buttons, whole: an error names the folder it tried.
             // A block names the pull request Try would use ("octo-org/widgets #12: No linked session").
-            if let status = blocked.flatMap({ b in store.prs.first.map { "\($0.repo) #\($0.number): \(b)" } }) ?? last.map({ $0.ok ? "Started" : $0.detail }) {
+            if let status = blocked.flatMap({ b in latest.map { "\($0.ref.words): \(b)" } }) ?? last.map({ $0.ok ? "Started" : $0.detail }) {
                 Text(verbatim: status).font(.callout).foregroundStyle(blocked != nil ? .secondary : last?.ok == true ? Theme.good : Theme.bad)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1446,11 +1489,11 @@ struct RuleEditorSheet: View {
             }
             HStack {
                 Button("Try with Latest Pull Request") {
-                    guard let pr = store.prs.first else { return }
+                    guard let pr = latest else { return }
                     if handler { store.runHandler(prID: pr.id, mode: .new, event: nil, edited: edited) } else { store.run(edited, prID: pr.id, event: nil) }
                 }
-                .disabled(store.prs.isEmpty || !valid || blocked != nil)
-                .help(store.prs.first.map { "Runs this \(handler ? "in a new session" : "rule") now on \($0.repo) #\($0.number)" } ?? "No pull requests yet")
+                .disabled(latest == nil || !valid || blocked != nil)
+                .help(latest.map { "Runs this \(handler ? "in a new session" : "rule") now on \($0.ref.words)" } ?? "No pull requests yet")
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") { save(expecting: original) }

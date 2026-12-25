@@ -324,7 +324,7 @@ final class NotificationPanels {
     func replaceHandlerActions(prID: String, _ actions: [PanelAction]) {
         if held({ [weak self] in self?.replaceHandlerActions(prID: prID, actions) }) { return }
         // Only on a panel whose events show the handler (its kinds), as `Store.show` decides.
-        guard let model = model(showing: prID), store?.handler.handlerEvent(in: model.events) != nil else { return }
+        guard let model = model(showing: prID), store?.handler.handlerEvent(in: model.events, on: model.pr) != nil else { return }
         model.actions = model.actions.filter { !Self.handlerIDs.contains($0.id) } + actions
     }
 
@@ -421,7 +421,7 @@ final class NotificationPanels {
             if left.isEmpty { dismiss(prID: prID); continue }
             model.pr = prs[prID]!
             model.events = left
-            if store?.handler.handlerEvent(in: left) == nil { model.actions.removeAll { Self.handlerIDs.contains($0.id) } }
+            if store?.handler.handlerEvent(in: left, on: model.pr) == nil { model.actions.removeAll { Self.handlerIDs.contains($0.id) } }
         }
     }
 
@@ -647,8 +647,8 @@ struct NotificationContent: View {
     // shortcut: set when the row is built, it doesn't tick; use a TimelineView if groups stay up for long.
     static func ago(_ date: Date, now: Date = Date()) -> String { PopupText.age(date, now: now) }
 
-    private var noun: String { model.pr.isIssue ? "issue" : "pull request" }
-    private var short: String { model.pr.isIssue ? "issue" : "PR" }
+    private var noun: String { model.pr.noun }
+    private var short: String { model.pr.isPullRequest ? "PR" : model.pr.noun }
 
     /// What a Run button does, in its tooltip.
     static func runHelp(_ title: String) -> String {
@@ -658,6 +658,7 @@ struct NotificationContent: View {
         case "New Session": "New Session: start a fresh agent session for this PR"
         case "Handle with Agent": "Handle with Agent: start an agent on this PR with your handler prompt"
         case "Triage": "Triage: draft labels and a reply in the background (nothing is posted)"
+        case _ where title.hasSuffix(" in Background"): "\(title): the agent writes a draft for you (nothing is posted)"
         default: "\(title): start the agent in a terminal"
         }
     }
@@ -742,17 +743,19 @@ struct NotificationContent: View {
         actions.append(PopupAction(title: "Snooze", symbol: "moon.zzz", display: compact ? .icon : .titleAndIcon, padding: compact ? 7 : 10,
                                    help: "Snooze: hide it now, show this pop-up again later",
                                    menu: Self.snoozeMenu(noun: short, onSnooze, mute: onMute)))
-        actions.append(PopupAction(title: pr.isIssue ? "Mute Issue" : "Mute PR", symbol: "bell.slash", display: compact ? .icon : .title,
+        actions.append(PopupAction(title: pr.isPullRequest ? "Mute PR" : "Mute \(pr.noun.capitalized)", symbol: "bell.slash", display: compact ? .icon : .title,
                                    padding: compact ? 7 : 10, help: "Mute: no more pop-ups or reminders for this \(short)", run: onMute))
 
         // The words come from the lead event, the one the title is about; the rest are "+N more".
         let event = lead?.event
         let now = Date()
+        // "Update" says nothing: such a pop-up is titled, marked and coloured by its event ("Merged"), which is calm.
+        let asked = lead?.reason == .update ? nil : lead?.reason
         let sentence = event.flatMap { PopupText.sentence($0, reason: lead?.reason, pr: pr, now: now) }
         let said = event.flatMap { $0.excerpt ?? PopupText.excerpt($0.summary) }
         let others = model.events.reversed().filter { $0.id != event?.id }.map(Self.shortLine)
         var chips = event.map { ["\(Self.ago($0.at, now: now)) ago"] } ?? []
-        if !pr.isIssue {
+        if pr.isPullRequest {
             let checks = pr.checks.filter { $0.state == .success }.count
             switch pr.ci {
             case .success, .failure: chips.append(pr.ci == .success ? "CI ✓ \(checks)/\(pr.checks.count)" : "CI ✕ \(pr.checks.count - checks)/\(pr.checks.count)")
@@ -763,17 +766,17 @@ struct NotificationContent: View {
             if approvals > 0 { chips.append("\(approvals) approval\(approvals == 1 ? "" : "s")") }
         }
         return PopupContent(
-            level: lead.map { $0.reason?.look.level ?? $0.event.kind.level } ?? .neutral,
-            symbol: lead.map { $0.reason?.look.symbol ?? $0.event.kind.symbol } ?? "bell",
-            state: lead.map { $0.reason?.panelTitle ?? PopupText.kindTitle($0.event, pr: pr) } ?? "Update",
+            level: lead.map { asked?.look.level ?? $0.event.kind.level } ?? .neutral,
+            symbol: lead.map { asked?.look.symbol ?? $0.event.kind.symbol } ?? "bell",
+            state: lead.map { asked?.panelTitle ?? PopupText.kindTitle($0.event, pr: pr) } ?? "Update",
             stateDetail: [model.events.count > 1 ? "\(model.events.count) updates" : nil,
                           model.snoozedAt.map { "⏰ Snoozed \(Self.ago($0, now: now)) ago" }].compactMap { $0 }.joined(separator: " · ").nilIfEmpty,
             title: pr.title,
             meta: "\(pr.repo) #\(pr.number)",
-            branch: pr.isIssue ? nil : pr.headRef,
-            subMeta: pr.isIssue ? "Issue · opened by \(pr.authorLogin)" : nil,
+            branch: pr.isPullRequest ? pr.headRef : nil,
+            subMeta: pr.isPullRequest ? nil : ([pr.noun.capitalized, pr.category] + ["opened by \(pr.authorLogin)"]).compactMap { $0 }.joined(separator: " · "),
             who: event.map { [$0.actor == "CI" ? nil : $0.actor, Self.ago($0.at, now: now)].compactMap { $0 }.joined(separator: " · ") },
-            context: sentence == nil && said != nil ? event.flatMap { PopupText.context($0, isIssue: pr.isIssue) } : nil,
+            context: sentence == nil && said != nil ? event.flatMap { PopupText.context($0, pr: pr) } : nil,
             detail: sentence ?? said ?? event?.line,
             next: (model.run == nil ? model.waiting : nil) ?? event.flatMap { PopupText.next($0, reason: lead?.reason, pr: pr) },
             highlight: model.me.map { "@" + $0 },

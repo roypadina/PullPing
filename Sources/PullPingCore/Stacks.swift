@@ -11,7 +11,7 @@ public enum Stacks {
     /// more). The default branch chains nothing: a release pull request from it would otherwise join everything based on it.
     public static func keys(_ prs: [String: TrackedPR]) -> [String: String] {
         func branch(_ pr: TrackedPR, _ name: String) -> String { "\(pr.repo.lowercased())\n\(pr.authorLogin.lowercased())\n\(name)" }
-        let open = prs.values.filter { $0.state == .open && !$0.isIssue }
+        let open = prs.values.filter { $0.state == .open && $0.isPullRequest }
         let heads = Dictionary(open.compactMap { pr in pr.headRef.map { (branch(pr, $0), pr.id) } }, uniquingKeysWith: min)
         var parent: [String: String] = [:]
         func root(_ id: String) -> String { parent[id].map(root) ?? id }
@@ -91,7 +91,7 @@ public enum Stacks {
             // One per pull request (its newest event), bottom of the stack first.
             let members = Dictionary(group.map { ($0.match.pr.id, $0.match) }, uniquingKeysWith: { $0.event.at >= $1.event.at ? $0 : $1 }).values
                 .sorted { (depth($0.pr, prs), $0.pr.number) < (depth($1.pr, prs), $1.pr.number) }
-            func link(_ m: AutomationMatcher.Match) -> SessionLink? { sessions.first { $0.pr.matches(m.pr.repo, m.pr.number) } }
+            func link(_ m: AutomationMatcher.Match) -> SessionLink? { sessions.first { $0.pr.matches(m.pr) } }
             let linked = Dictionary(grouping: members.compactMap(link), by: \.sessionID)
             let chosen = linked.max { a, b in
                 (a.value.count, a.value.map(\.setAt).max()!, a.key) < (b.value.count, b.value.map(\.setAt).max()!, b.key)

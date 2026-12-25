@@ -98,6 +98,10 @@ public struct TimelineNode: Codable, Sendable, Equatable {
 public struct PRSnapshot: Codable, Sendable, Equatable {
     public let id: String
     public var isIssue = false
+    public var isDiscussion = false
+    /// Discussions: the category's name, and whether an answer is marked (nil: its category takes none).
+    public var category: String?
+    public var answered: Bool?
     /// Issues: COMPLETED, NOT_PLANNED, DUPLICATE, REOPENED; nil for pull requests.
     public var stateReason: String?
     public var repo = ""
@@ -129,18 +133,27 @@ public struct PRSnapshot: Codable, Sendable, Equatable {
     public var autoMerge: Bool?
     public var updatedAt = Date.distantPast
     public var closedAt: Date?
-    /// Issues only (`issueOpened`); nil for pull requests.
+    /// Issues and discussions (`issueOpened`, `discussionOpened`); nil for pull requests.
     public var createdAt: Date?
+    /// Discussions: I may close and reopen it. GitHub does not say who did, so it could have been me.
+    public var viewerMayClose = false
+    /// Discussions: it has comments or replies older than the ones in `timeline`.
+    public var hasOlderComments = false
     public var timeline: [TimelineNode] = []
 
     public init(id: String) { self.id = id }
 }
 
-/// A tracked pull request, or an issue (`isIssue`): issues leave the pull-request-only fields empty.
+/// A tracked pull request, an issue (`isIssue`) or a discussion (`isDiscussion`): the last two leave the pull-request-only
+/// fields empty. "Not an issue" does not mean pull request: ask `isPullRequest`.
 public struct TrackedPR: Identifiable, Codable, Sendable, Equatable {
     public let id: String  // GraphQL node id
     public var accountID: UUID
     @FalseIfMissing public var isIssue = false
+    @FalseIfMissing public var isDiscussion = false
+    /// Discussions: the category's name, and whether an answer is marked (nil: its category takes none).
+    public var category: String?
+    public var answered: Bool?
     /// Issues: COMPLETED, NOT_PLANNED, DUPLICATE, REOPENED; nil for pull requests.
     public var stateReason: String?
     public var repo = ""  // owner/name
@@ -185,8 +198,11 @@ public struct TrackedPR: Identifiable, Codable, Sendable, Equatable {
     public var remindAt: Date?
     /// Mark as Unread: unread without an event by someone else. Cleared by mark-read.
     @FalseIfMissing public var markedUnread = false
-    /// An issue in a repository I watch (`IssueWatch`). Set by the Poller every poll, so `Attention.bucket` stays settings-free.
+    /// An issue or discussion in a repository I watch (`IssueWatch`). Set by the Poller every poll, so `Attention.bucket` stays
+    /// settings-free.
     @FalseIfMissing public var watched = false
+    /// Who spoke last on an open issue or discussion in a repository I own (`LastWord`); nil elsewhere and until it is read.
+    public var lastWord: LastWord?
     /// Muted by its repository's mute (`RepoMute`), not one by one: Unmute Repository clears it.
     @FalseIfMissing public var mutedByRepo = false
     /// Snoozed from its pop-up (Snooze ⌄ › In 1 Hour…): the same pop-up comes back once `snoozedUntil` passes
@@ -198,6 +214,28 @@ public struct TrackedPR: Identifiable, Codable, Sendable, Equatable {
         self.accountID = accountID
         self.firstTrackedAt = firstTrackedAt
     }
+}
+
+extension TrackedPR {
+    public var isPullRequest: Bool { !isIssue && !isDiscussion }
+    /// "pull request", "issue", "discussion".
+    public var noun: String { isIssue ? "issue" : isDiscussion ? "discussion" : "pull request" }
+    /// What a rule's `appliesTo` calls it.
+    public var target: AutomationTarget { isDiscussion ? .discussions : isIssue ? .issues : .involved }
+    /// What session links, hooks and commands know it by.
+    public var ref: PRRef { PRRef(repo: repo, number: number, discussion: isDiscussion) }
+}
+
+/// The last person (never a bot) to write on an open issue or discussion in a repository I own: its newest comment or reply,
+/// else its opening.
+public struct LastWord: Codable, Sendable, Equatable {
+    public var login: String
+    public var at: Date
+    /// Someone else has it and it waits for my reply (`NeedReason.waitingReply`). Decided when read, which knows my logins.
+    public var waits: Bool
+    /// The item's `updatedAt` it was read at; a later one reads it again.
+    public var seen: Date
+    public init(login: String, at: Date, waits: Bool, seen: Date) { self.login = login; self.at = at; self.waits = waits; self.seen = seen }
 }
 
 /// What a pop-up showed when it was snoozed, to show it again: its events (review reminders are not in `events`, so they are
@@ -227,7 +265,7 @@ extension KeyedDecodingContainer {
 public enum EventKind: String, Codable, Sendable, CaseIterable, CodingKeyRepresentable {
     case comment, mentioned, reviewApproved, reviewChangesRequested, reviewCommented, reviewRequested, assigned, newCommits,
          ciPassed, ciFailed, readyForReview, convertedToDraft, merged, closed, reopened, reviewDismissed, retitled, labeled, reviewReminder,
-         conflicts, readyToMerge, reminder, issueOpened
+         conflicts, readyToMerge, reminder, issueOpened, discussionOpened, answered
 }
 
 extension EventKind {
@@ -257,13 +295,16 @@ extension EventKind {
         case .readyToMerge: "Ready to merge"
         case .reminder: "Reminder"
         case .issueOpened: "New issue"
+        case .discussionOpened: "New discussion"
+        case .answered: "Answer marked"
         }
     }
 }
 
 public struct PREvent: Identifiable, Codable, Sendable, Equatable {
     /// GitHub node id, or "ci:<oid>:<state>", "head:<oid>", "conflict:<oid>", "ready:<oid>", "rr:<login>:<date>", "assign:<login>:<date>", "reminder:<date>",
-    /// "remind:<date>" (Remind Me), "opened:<issue id>" (`issueOpened`).
+    /// "remind:<date>" (Remind Me), "opened:<item id>" (`issueOpened`, `discussionOpened`), "reply:<node id>" (a reply to a
+    /// discussion comment), "answered:<comment id>", "closed:<date>", "reopened:<date>" (discussions).
     /// Unique per PR only: key lists that mix PRs by `prID` + `id`.
     public let id: String
     public var prID: String
@@ -301,6 +342,11 @@ public struct TrackedState: Codable, Sendable, Equatable {
     public var lastPollAt: [UUID: Date] = [:]
     /// Per account, watch pattern → when PullPing first polled it (`IssueWatch.since`); nil in files from before.
     public var watchedSince: [UUID: [String: Date]]?
+    /// The same two for discussions, which are switched on apart from issues (`AppSettings.trackDiscussions`).
+    public var baselinedDiscussionAccounts: Set<UUID>?
+    public var discussionsSince: [UUID: [String: Date]]?
+    /// The last poll that read all of an account's changed discussions: apart from `lastPollAt`, since they can fail alone.
+    public var discussionsPolledAt: [UUID: Date]?
     /// Muted repositories, `owner/name` lowercased (`RepoMute`); nil in files from before.
     public var mutedRepos: Set<String>?
     public init() {}

@@ -38,7 +38,9 @@ public enum SessionFinder {
                             days: Int = 60, now: Date, cap: Int = maxFiles) -> (candidates: [SessionCandidate], scanned: Int, truncated: Bool) {
         let started = Date()
         let link = Data(#""prUrl":"\#(url.absoluteString)""#.utf8)
-        let mentions = [Data(url.absoluteString.utf8), Data("\(repo)#\(number)".utf8)]
+        // `owner/repo#n` is the issue or pull request of that number: a discussion is only named by its address.
+        let discussion = PRRef(repo: repo, number: number, page: url.absoluteString).discussion == true
+        let mentions = [Data(url.absoluteString.utf8)] + (discussion ? [] : [Data("\(repo)#\(number)".utf8)])
         let branch = headRef.flatMap { $0.isEmpty || commonBranches.contains($0) ? nil : Data(#""gitBranch":"\#($0)""#.utf8) }
         let names = [Data(repo.utf8), Data("/\(repo.split(separator: "/").last ?? "")".utf8)]
         var best: [String: SessionCandidate] = [:], scanned = 0, bytes = 0, truncated = false

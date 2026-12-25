@@ -29,7 +29,8 @@ final class NotifyTests: XCTestCase {
         return p
     }
 
-    func reason(_ e: PREvent, _ pr: TrackedPR) -> NeedReason? { Notify.reason(e, pr: pr) }
+    /// As an untouched installation decides it.
+    func reason(_ e: PREvent, _ pr: TrackedPR) -> NeedReason? { Notify.reason(e, pr: pr, updates: AppSettings().updates) }
 
     /// A merged or closed pull request asks for no review, fix or merge; what people say on it still counts.
     func testClosedOrMergedAsksNothingButTalk() {
@@ -40,8 +41,8 @@ final class NotifyTests: XCTestCase {
             }
             XCTAssertEqual(reason(event(.comment), pr), .newComments)
             XCTAssertEqual(reason(event(.mentioned), pr), .mentioned)
-            XCTAssertNil(reason(event(.closed), pr), "a merge or close is Activity only")
-            XCTAssertNil(reason(event(.merged), pr))
+            XCTAssertEqual(reason(event(.closed), pr), .update, "someone else closed or merged mine: an update, no turn")
+            XCTAssertEqual(reason(event(.merged), pr), .update)
         }
         XCTAssertEqual(reason(event(.conflicts), mine { $0.mergeState = "DIRTY" }), .conflicts, "open: still a fix")
     }
@@ -95,8 +96,64 @@ final class NotifyTests: XCTestCase {
         XCTAssertNil(reason(event(.reviewApproved), mine { $0.ci = .pending }), "approved while CI is still running")
         XCTAssertNil(reason(event(.ciPassed), mine { $0.reviewDecision = "REVIEW_REQUIRED" }), "CI passed, not mergeable yet")
         XCTAssertNil(reason(event(.ciPassed), mine { $0.autoMerge = true }), "auto-merge on")
-        for kind in [EventKind.merged, .closed, .reopened, .labeled, .retitled, .convertedToDraft, .newCommits] {
+        for kind in [EventKind.labeled, .retitled, .convertedToDraft, .newCommits] {
             XCTAssertNil(reason(event(kind), mine()), kind.rawValue)
+        }
+    }
+
+    /// Every kind, on every item an existing user has: the update adds merged, closed and reopened by someone else on what is
+    /// mine, and nothing else. (`UpdateRules(kinds: [])` is 0.14.1.)
+    func testOnlyOutcomesOnMineAreNew() {
+        var watched = theirs([]), assigned = theirs([.assigned]), opened = theirs([.author])
+        (watched.isIssue, watched.watched, assigned.isIssue, opened.isIssue) = (true, true, true, true)
+        let items: [(String, TrackedPR, mine: Bool)] = [
+            ("my pull request", mine(), true), ("my draft", mine { $0.isDraft = true }, true), ("my issue", opened, true), ("assigned issue", assigned, true),
+            ("watched issue", watched, false), ("to review", theirs([.reviewRequested]), false), ("reviewed", theirs([.reviewer], review: "APPROVED", on: "h2"), false),
+            ("followed", theirs([.commenter]), false), ("no role", theirs([]), false),
+        ]
+        for (name, item, isMine) in items {
+            for state in [PRState.open, .closed, .merged] {
+                var item = item
+                item.state = state
+                for kind in EventKind.allCases where kind != .discussionOpened {
+                    let before = Notify.reason(event(kind), pr: item, updates: UpdateRules(kinds: []))
+                    let added = before == nil && isMine && [.merged, .closed, .reopened, .answered].contains(kind)
+                    XCTAssertEqual(reason(event(kind), item), added ? .update : before, "\(kind) on \(name), \(state)")
+                    XCTAssertNil(reason(event(kind, own: true), item))
+                }
+            }
+        }
+    }
+
+    /// The checklist: off means off, a ticked kind alerts on mine, a repository's own list replaces the default one there.
+    func testUpdateRules() {
+        let pr = mine { $0.repo = "Octo-Org/widgets"; $0.reviewDecision = "REVIEW_REQUIRED" }
+        XCTAssertNil(Notify.reason(event(.merged), pr: pr, updates: UpdateRules(kinds: [.closed])))
+        XCTAssertEqual(Notify.reason(event(.newCommits), pr: pr, updates: UpdateRules(kinds: [.newCommits])), .update)
+        XCTAssertEqual(Notify.reason(event(.comment), pr: pr, updates: UpdateRules(kinds: [])), .newComments, "my turn whatever the checklist says")
+        XCTAssertNil(Notify.reason(event(.reviewApproved), pr: pr, updates: .everything), "not mergeable yet: quiet as before")
+        let rules = UpdateRules(kinds: [.merged], byRepo: ["octo-org/*": [.closed], "octo-org/widgets": [.labeled]])
+        XCTAssertEqual(rules.kinds(for: "octo-org/Widgets"), [.labeled], "the repository over its owner")
+        XCTAssertEqual(rules.kinds(for: "octo-org/docs"), [.closed])
+        XCTAssertEqual(rules.kinds(for: "octo-org-evil/docs"), [.merged])
+        XCTAssertNil(Notify.reason(event(.merged), pr: pr, updates: rules))
+        XCTAssertEqual(Notify.reason(event(.labeled), pr: pr, updates: rules), .update)
+    }
+
+    /// A discussion: new ones by a person are an update, talk counts where I wrote, the rest of a watched one is quiet.
+    func testDiscussions() {
+        var item = theirs([])
+        (item.isDiscussion, item.watched) = (true, true)
+        XCTAssertEqual(reason(event(.discussionOpened), item), .update)
+        var bot = event(.discussionOpened)
+        bot.bot = true
+        XCTAssertNil(reason(bot, item), "a bot's is quiet, whatever Ignore Bots says")
+        for kind in [EventKind.comment, .closed, .reopened, .answered] { XCTAssertNil(reason(event(kind), item), "\(kind), only watched") }
+        XCTAssertEqual(reason(event(.mentioned), item), .mentioned)
+        for role in [Role.author, .commenter] {
+            item.roles = [role]
+            XCTAssertEqual(reason(event(.comment), item), .newComments)
+            for kind in [EventKind.closed, .reopened, .answered] { XCTAssertEqual(reason(event(kind), item), .update) }
         }
     }
 

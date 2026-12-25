@@ -35,7 +35,7 @@ public enum PopupCase: String, Codable, Sendable, CaseIterable, CodingKeyReprese
         case .mentioned, .assigned, .toTriage, .reminder: .direct
         case .readyToMerge: .ready
         case .newComments: .comments
-        case nil: .update
+        case .waitingReply, .update, nil: .update
         }
     }
 }
@@ -66,7 +66,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// Settings > Notifications, one row per reason.
     public static let defaultNeedStyles: [NeedReason: NotificationStyle] = [
         .toReview: .alert, .reReview: .alert, .teamToReview: .banner, .changesRequested: .alert, .ciFailed: .alert, .conflicts: .banner,
-        .toTriage: .alert, .mentioned: .alert, .assigned: .alert, .newComments: .banner, .readyToMerge: .banner,
+        .toTriage: .alert, .mentioned: .alert, .assigned: .alert, .newComments: .banner, .readyToMerge: .banner, .update: .banner,
         .reminder: .alert,  // not a setting: a reminder I set always stays until dismissed
     ]
 
@@ -86,7 +86,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var inboxLayout = InboxLayout.unified
     public var badgeMode = BadgeMode.needsMe
     /// What "Pull requests that need me" counts (Settings > Menu Bar); all reasons by default.
-    public var badgeReasons = Set(NeedReason.allCases)
+    public var badgeReasons = Set(NeedReason.counted)
     /// The menu-bar icon shows a dot while something is new (`Attention.isNew`); not with the All unread count.
     public var menuBarDot = true
     /// Panels, phone pushes and reminders stay quiet until then.
@@ -105,6 +105,12 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var watchedIssueRepos: [String] = []
     /// With `trackIssues`: repositories left out of the watched search (`IssueWatch.parse(_, wildcards: false)`).
     public var excludedIssueRepos: [String] = []
+    /// Discussions in the watched repositories (`DiscussionWatch`): the same list as the watched issues, whether or not those are on.
+    public var trackDiscussions = false
+    /// Settings > Notifications > Updates: the kinds that alert though nobody waits for me (`UpdateRules`).
+    public var updateKinds = UpdateRules.defaults
+    /// `owner/name` or `owner/*` → its own list instead of `updateKinds` (`UpdateRules.kinds(for:)`).
+    public var updateKindsByRepo: [String: Set<EventKind>] = [:]
     /// Days the activity log keeps (`ActivityLog`, also capped at 5000 entries).
     public var activityDays = 30
     /// Settings > General > Mark as read when selected (`markReadOptions`).
@@ -158,6 +164,11 @@ public struct AppSettings: Codable, Sendable, Equatable {
         watchOwnedIssues = try value(.watchOwnedIssues, watchOwnedIssues)
         watchedIssueRepos = try value(.watchedIssueRepos, watchedIssueRepos)
         excludedIssueRepos = try value(.excludedIssueRepos, excludedIssueRepos)
+        trackDiscussions = try value(.trackDiscussions, trackDiscussions)
+        // A kind this build doesn't know (a newer one's) is left out instead of failing every setting.
+        func kinds(_ raw: [String]) -> Set<EventKind> { Set(raw.compactMap(EventKind.init)) }
+        updateKinds = try c.decodeIfPresent([String].self, forKey: .updateKinds).map(kinds) ?? updateKinds
+        updateKindsByRepo = try c.decodeIfPresent([String: [String]].self, forKey: .updateKindsByRepo)?.mapValues(kinds) ?? [:]
         activityDays = try value(.activityDays, activityDays)
         markReadSeconds = try value(.markReadSeconds, markReadSeconds)
         singleKeyShortcuts = try value(.singleKeyShortcuts, singleKeyShortcuts)
@@ -184,6 +195,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
             needStyles = Self.needStyles(mine: styles, others: otherStyles)
             badgeReasons.formUnion([.reReview, .conflicts])
         }
+        // Saved before 0.15.0: items waiting for my reply start counted. `update` never counts.
+        if !c.contains(.updateKinds) { badgeReasons.insert(.waitingReply) }
+        badgeReasons.remove(.update)
         // Not a setting: a reminder I set always counts (also fixes files saved by 0.7.0 dev builds).
         badgeReasons.insert(.reminder)
     }
@@ -212,6 +226,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// The panel style of a reason (Settings > Notifications).
     public func needStyle(_ reason: NeedReason) -> NotificationStyle { needStyles[reason] ?? Self.defaultNeedStyles[reason] ?? .off }
 
+    public var updates: UpdateRules { UpdateRules(kinds: updateKinds, byRepo: updateKindsByRepo) }
+
     public func isPaused(_ now: Date) -> Bool { (pausedUntil ?? .distantPast) > now }
 
     /// Panels, phone pushes and reminders alike: master switch, Pause, and the pull request's mute and snooze. Hidden still notifies.
@@ -220,10 +236,12 @@ public struct AppSettings: Codable, Sendable, Equatable {
     }
 
     /// One push per opted-in event, whatever its panel style (Off included). `reviewReminder` follows `reviewRequested`.
+    /// A discussion I only watch: only what also has a reason on the Mac, or a busy one would ring for every comment.
     public func pushesToPhone(_ event: PREvent, pr: TrackedPR, now: Date) -> Bool {
         let kind = event.kind == .reviewReminder ? .reviewRequested : event.kind
         return !ntfyTopic.isEmpty && !event.isOwn && allowsNotifications(for: pr, now: now)
             && (pr.roles.contains(.author) ? phoneMine : phoneOthers).contains(kind)
+            && (!pr.isDiscussion || !pr.roles.isEmpty || Notify.reason(event, pr: pr, updates: updates) != nil)
     }
 
     /// The 0.6.x per-kind style, kept for a downgrade; `reviewReminder` follows `reviewRequested`. Panels and phone priority

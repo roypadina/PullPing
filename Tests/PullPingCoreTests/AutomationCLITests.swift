@@ -407,7 +407,7 @@ final class AutomationCLITests: XCTestCase {
         let flags: [String: (Automation) -> [String]] = [
             "name": { ["--name", $0.name] }, "kinds": { ["--on", $0.kinds.map(\.rawValue).joined(separator: ",")] },
             "prompt": { ["--prompt", $0.prompt] }, "workingDirectory": { ["--cwd", $0.workingDirectory] },
-            "scope": { ["--scope", $0.scope.rawValue] }, "repos": { ["--repos", $0.repos.joined(separator: ",")] },
+            "scope": { ["--scope", $0.scope.rawValue] }, "appliesTo": { ["--applies-to", $0.appliesTo.map(\.rawValue).joined(separator: ",")] }, "repos": { ["--repos", $0.repos.joined(separator: ",")] },
             "actors": { ["--actors", $0.actors.joined(separator: ",")] }, "mode": { [$0.mode == .auto ? "--auto" : "--ask"] },
             "myReview": { ["--my-review", $0.myReview?.rawValue ?? "any"] },
             "agent": { ["--agent", $0.agent.rawValue] }, "agentCommand": { ["--command", $0.agentCommand] },
@@ -872,7 +872,7 @@ final class AutomationCLITests: XCTestCase {
 
     /// `--on` picks the notifications with the buttons; `all` stores [] (every kind), shown as all.
     func testHandlerOn() throws {
-        XCTAssertTrue(run(["handler", "show"]).output.contains("\nkinds           comment,mentioned,reviewApproved,reviewChangesRequested,reviewCommented,reviewRequested,assigned,ciFailed,readyForReview,reopened,reviewDismissed,issueOpened\n"))
+        XCTAssertTrue(run(["handler", "show"]).output.contains("\nkinds           comment,mentioned,reviewApproved,reviewChangesRequested,reviewCommented,reviewRequested,assigned,ciFailed,readyForReview,reopened,reviewDismissed,issueOpened,discussionOpened\n"))
         XCTAssertEqual(run(["handler", "set", "--on", "ciFailed,comment", "--by", "agent-2"]).status, 0)
         XCTAssertEqual(store.load().handler.kinds, [.ciFailed, .comment])
         XCTAssertEqual([store.load().handler.source, store.load().handler.by], ["cli", "agent-2"])
@@ -934,8 +934,8 @@ final class AutomationCLITests: XCTestCase {
         let fresh = try prepare([short(last), "--pr", "octo-org/widgets#3"]).get()
         let id = try XCTUnwrap(fresh.newSessionID)
         _ = AutomationCLI.finishRun(fresh, runID: "R1", error: nil, store: store, now: t0, cwd: dir.path)
-        XCTAssertEqual(store.load().link(for: "octo-org/widgets", number: 3)?.sessionID, id)  // a new Claude session links itself
-        XCTAssertEqual(store.load().link(for: "octo-org/widgets", number: 3)?.cwd, dir.path)
+        XCTAssertEqual(store.load().link(for: PRRef(repo: "octo-org/widgets", number: 3))?.sessionID, id)  // a new Claude session links itself
+        XCTAssertEqual(store.load().link(for: PRRef(repo: "octo-org/widgets", number: 3))?.cwd, dir.path)
     }
 
     // MARK: Session discovery, hand-off, repository overrides

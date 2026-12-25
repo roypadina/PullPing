@@ -16,6 +16,7 @@ final class AutomationStoreTests: XCTestCase {
         var a = Automation(name: "Fix CI", kinds: [.ciFailed, .reviewApproved], prompt: "Fix {pr_url}", workingDirectory: "~/Code/{repo_name}", createdAt: t0)
         a.enabled = false
         a.scope = .mine
+        a.appliesTo = [.issues, .discussions]
         a.repos = ["octo-org/*"]
         a.actors = ["alice"]
         a.myReview = .changesRequested
@@ -123,7 +124,7 @@ final class AutomationStoreTests: XCTestCase {
         let file = store.load()
         XCTAssertEqual(file.target(for: file.automations[2]).target.id, "ghostex")
         XCTAssertTrue(file.target(for: file.automations[2]).missing)
-        XCTAssertEqual(try file.resolved(file.automations[2], repo: "octo-org/widgets", number: 1, env: [:]).note,
+        XCTAssertEqual(try file.resolved(file.automations[2], item: PRRef(repo: "octo-org/widgets", number: 1), env: [:]).note,
                        " (Open With target removed is gone; used Ghostex)")
         XCTAssertEqual(file.target(for: file.handler, picked: "iterm").target.id, "iterm", "a menu pick")
         XCTAssertEqual(file.target(for: file.automations[0]).target.id, "iterm")
@@ -170,7 +171,7 @@ final class AutomationStoreTests: XCTestCase {
         try Data(json.utf8).write(to: url)
         let file = AutomationStore(url: url).load()
         let a = try XCTUnwrap(file.automations.first)
-        XCTAssertEqual(file.version, 2)  // no version = 1, migrated on load
+        XCTAssertEqual(file.version, 3)  // no version = 1, migrated on load
         XCTAssertTrue(file.enabled)
         XCTAssertEqual(a.kinds, [.comment])
         XCTAssertEqual([a.enabled, a.isHook], [true, false])
@@ -233,15 +234,15 @@ final class AutomationStoreTests: XCTestCase {
     /// A new handler gets the actionable kinds; one saved before the choice keeps [] (every kind).
     func testHandlerKinds() throws {
         XCTAssertEqual(Automation.defaultHandler().kinds, [.comment, .mentioned, .reviewRequested, .reviewChangesRequested, .reviewCommented,
-                                                           .reviewApproved, .reviewDismissed, .assigned, .ciFailed, .readyForReview, .reopened, .issueOpened])
+                                                           .reviewApproved, .reviewDismissed, .assigned, .ciFailed, .readyForReview, .reopened, .issueOpened, .discussionOpened])
         XCTAssertEqual(AutomationFile().handler.kinds, Automation.defaultHandlerKinds)
         let old = #"{ "handler": { "id": "00000000-0000-4000-8000-00000000AC71", "name": "Handle with Agent", "kinds": [], "prompt": "p", "workingDirectory": "{repo_dir}", "createdAt": "\#(iso(t0))" } }"#
         try Data(old.utf8).write(to: url)
         XCTAssertEqual(AutomationStore(url: url).load().handler.kinds, [])
     }
 
-    /// Version 2 adds `issueOpened` to a handler that still has version 1's default kinds; edited kinds, and a version 2
-    /// file without it, stay as they are.
+    /// Version 2 adds `issueOpened` to a handler that still has version 1's default kinds, version 3 `discussionOpened`; edited
+    /// kinds, and a version 2 file without `issueOpened`, stay as they are.
     func testHandlerKindsMigration() throws {
         func load(version: Int, kinds: [EventKind]) throws -> AutomationFile {
             let json = #"{ "version": \#(version), "handler": { "id": "00000000-0000-4000-8000-00000000AC71", "name": "Handle with Agent", "kinds": [\#(kinds.map { "\"\($0.rawValue)\"" }.joined(separator: ","))], "prompt": "p", "workingDirectory": "{repo_dir}", "createdAt": "\#(iso(t0))" } }"#
@@ -251,14 +252,14 @@ final class AutomationStoreTests: XCTestCase {
         let legacy = Array(Automation.legacyHandlerKinds)
         let migrated = try load(version: 1, kinds: legacy)
         XCTAssertEqual(migrated.handler.kinds, Automation.defaultHandlerKinds)
-        XCTAssertEqual(migrated.version, 2)
+        XCTAssertEqual(migrated.version, 3)
         AutomationStore(url: url).mutate { $0.findSessions = true }  // saved on the next change
         let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        XCTAssertEqual(saved["version"] as? Int, 2)
+        XCTAssertEqual(saved["version"] as? Int, 3)
         XCTAssertEqual(AutomationStore(url: url).load().handler.kinds, Automation.defaultHandlerKinds)
         XCTAssertEqual(try load(version: 1, kinds: [.ciFailed, .comment]).handler.kinds, [.ciFailed, .comment], "edited kinds stay")
         XCTAssertEqual(try load(version: 2, kinds: legacy).handler.kinds, Automation.legacyHandlerKinds, "a version 2 file is not migrated again")
-        XCTAssertEqual(AutomationFile().version, 2)
+        XCTAssertEqual(AutomationFile().version, 3)
     }
 
     func testSetLinkReplacesCaseInsensitively() {
@@ -267,8 +268,8 @@ final class AutomationStoreTests: XCTestCase {
         file.setLink(Self.link("octo-org/gadgets", 12))
         file.setLink(Self.link("Octo-Org/Widgets", 12, session: "newer"))
         XCTAssertEqual(file.sessions.map(\.pr.repo), ["octo-org/gadgets", "Octo-Org/Widgets"])  // same number, other repo: kept
-        XCTAssertEqual(file.link(for: "OCTO-ORG/widgets", number: 12)?.sessionID, "newer")
-        XCTAssertNil(file.link(for: "octo-org/widgets", number: 13))
+        XCTAssertEqual(file.link(for: PRRef(repo: "OCTO-ORG/widgets", number: 12))?.sessionID, "newer")
+        XCTAssertNil(file.link(for: PRRef(repo: "octo-org/widgets", number: 13)))
     }
 
     func testEnabledRoundTrips() {

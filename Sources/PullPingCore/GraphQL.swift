@@ -82,13 +82,14 @@ enum GraphQL {
     }
     """
 
-    /// `count` items by owner, name and number (`$o0 $n0 $k0`, …), aliased `i0`, `i1`, …: a pull request or an issue, for
+    /// `refs` by owner, name and number (`$o0 $n0 $k0`, …), aliased `i0`, `i1`, …: a pull request or an issue, or a discussion, for
     /// `SessionCleanup`. A repository or number that isn't there (or not visible to the token) is null with a NOT_FOUND
     /// error beside the data. No rateLimit: the data decodes as one dictionary of aliases.
-    static func items(_ count: Int) -> String {
-        let variables = (0..<count).map { "$o\($0): String!, $n\($0): String!, $k\($0): Int!" }.joined(separator: ", ")
-        let fields = (0..<count).map {
-            "i\($0): repository(owner: $o\($0), name: $n\($0)) { issueOrPullRequest(number: $k\($0)) { ... on PullRequest { state closedAt mergedAt } ... on Issue { issueState: state closedAt } } }"
+    static func items(_ refs: [PRRef]) -> String {
+        let variables = refs.indices.map { "$o\($0): String!, $n\($0): String!, $k\($0): Int!" }.joined(separator: ", ")
+        let fields = refs.indices.map {
+            "i\($0): repository(owner: $o\($0), name: $n\($0)) { " + (refs[$0].discussion == true ? "discussion(number: $k\($0)) { closed closedAt }"
+                : "issueOrPullRequest(number: $k\($0)) { ... on PullRequest { state closedAt mergedAt } ... on Issue { issueState: state closedAt } }") + " }"
         }
         return "query Items(\(variables)) {\n" + fields.joined(separator: "\n") + "\n}"
     }

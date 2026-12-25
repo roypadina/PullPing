@@ -66,6 +66,8 @@ extension EventKind {
         case .readyToMerge: ("Ready to merge", "checkmark.circle", .good)
         case .reminder: ("reminded you", "alarm", .needsYou)
         case .issueOpened: ("opened this issue", "plus.circle", .needsYou)
+        case .discussionOpened: ("started this discussion", "quote.bubble", .neutral)
+        case .answered: ("marked an answer", "checkmark.bubble", .good)
         }
     }
 
@@ -123,6 +125,8 @@ extension TrackedPR {
     var chips: [Chip] {
         var chips: [Chip] = []
         if isIssue { chips.append(Chip(text: "Issue", symbol: "smallcircle.filled.circle")) }
+        if isDiscussion { chips.append(Chip(text: category.map { "Discussion · \($0)" } ?? "Discussion", symbol: "quote.bubble")) }
+        if answered == true { chips.append(Chip(text: "Answered", symbol: "checkmark.bubble", tint: Theme.good)) }
         let lead = Attention.lead(self)
         if let lead { chips.append(Chip(text: lead.text, symbol: lead.symbol, tint: lead.tone.color)) }
         if Attention.reminderDue(self) {
@@ -160,6 +164,8 @@ extension NeedReason {
         case .readyToMerge: "Ready to merge"
         case .teamToReview: "Team review requested"
         case .reminder: "Reminder"
+        case .waitingReply: "Waiting for your reply"
+        case .update: "Update"
         }
     }
 
@@ -178,6 +184,8 @@ extension NeedReason {
         case .newComments: ("bubble.left", .needsYou)
         case .readyToMerge: ("checkmark.circle", .good)
         case .reminder: ("alarm", .needsYou)
+        case .waitingReply: ("arrowshape.turn.up.left", .needsYou)
+        case .update: ("bell", .neutral)
         }
     }
 }

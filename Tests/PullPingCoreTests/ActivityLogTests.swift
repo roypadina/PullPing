@@ -97,7 +97,12 @@ final class ActivityLogTests: XCTestCase {
         XCTAssertEqual(reason(event(actor: me, own: true)), .own)
         XCTAssertNil(reason(event(.merged, actor: me, own: true), offered: true))  // a Run button shows it
         XCTAssertEqual(reason(event(.labeled)), .activityOnly)  // asks nothing of me
+        XCTAssertNil(reason(event(.merged)), "someone else merged mine: an update")
+        settings.updateKinds.remove(.merged)
         XCTAssertEqual(reason(event(.merged)), .activityOnly)
+        settings.updateKinds.insert(.merged)
+        settings.needStyles[.update] = .off
+        XCTAssertEqual(reason(event(.merged)), .styleOff)
         XCTAssertNil(reason(event(.labeled), offered: true))
         settings.needStyles[.newComments] = .off
         XCTAssertEqual(reason(), .styleOff)

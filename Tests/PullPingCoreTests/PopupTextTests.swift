@@ -58,14 +58,17 @@ final class PopupTextTests: XCTestCase {
     }
 
     func testContext() {
-        XCTAssertEqual(PopupText.context(event(.mentioned, "C1", actor: "claude"), isIssue: false), "claude mentioned you in a comment")
-        XCTAssertEqual(PopupText.context(event(.mentioned, "mention:R1", path: "api/limits.go"), isIssue: false),
+        let pull = TrackedPR(id: "P", accountID: UUID(), firstTrackedAt: t0)
+        var issue = pull
+        issue.isIssue = true
+        XCTAssertEqual(PopupText.context(event(.mentioned, "C1", actor: "claude"), pr: pull), "claude mentioned you in a comment")
+        XCTAssertEqual(PopupText.context(event(.mentioned, "mention:R1", path: "api/limits.go"), pr: pull),
                        "sam mentioned you in a review on api/limits.go")
-        XCTAssertEqual(PopupText.context(event(.mentioned, "body:P"), isIssue: false), "sam mentioned you in the PR description")
-        XCTAssertEqual(PopupText.context(event(.reviewChangesRequested), isIssue: false), "sam requested changes in a review")
-        XCTAssertEqual(PopupText.context(event(.comment), isIssue: true), "sam commented")
-        XCTAssertNil(PopupText.context(event(.ciFailed, actor: "CI"), isIssue: false))
-        XCTAssertNil(PopupText.context(event(.reviewRequested), isIssue: false))
+        XCTAssertEqual(PopupText.context(event(.mentioned, "body:P"), pr: pull), "sam mentioned you in the PR description")
+        XCTAssertEqual(PopupText.context(event(.reviewChangesRequested), pr: pull), "sam requested changes in a review")
+        XCTAssertEqual(PopupText.context(event(.comment), pr: issue), "sam commented")
+        XCTAssertNil(PopupText.context(event(.ciFailed, actor: "CI"), pr: pull))
+        XCTAssertNil(PopupText.context(event(.reviewRequested), pr: pull))
     }
 
     func testSentences() {
@@ -112,5 +115,19 @@ final class PopupTextTests: XCTestCase {
         pr.isIssue = true
         XCTAssertEqual(PopupText.next(event(.closed), reason: nil, pr: pr), "Nothing to do")
         XCTAssertEqual(PopupText.kindTitle(event(.closed), pr: pr), "Closed")
+    }
+
+    /// My own open question in a category that takes answers can be settled by marking one.
+    func testNextStepForMyQuestion() {
+        var pr = TrackedPR(id: "D", accountID: UUID(), firstTrackedAt: t0)
+        pr.isDiscussion = true
+        pr.roles = [.author]
+        pr.answered = false
+        XCTAssertEqual(PopupText.next(event(.comment), reason: .newComments, pr: pr), "Reply or mark an answer")
+        pr.answered = nil  // the category takes no answers
+        XCTAssertEqual(PopupText.next(event(.comment), reason: .newComments, pr: pr), "Read and reply")
+        pr.answered = false
+        pr.roles = [.commenter]
+        XCTAssertEqual(PopupText.next(event(.comment), reason: .newComments, pr: pr), "Read and reply")
     }
 }

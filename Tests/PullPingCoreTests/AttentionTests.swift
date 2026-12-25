@@ -381,6 +381,7 @@ final class AttentionTests: XCTestCase {
             (.teamReview, theirs([.teamReviewRequested], id: "9"), true), (.reviewed, theirs([.reviewer], id: "10", review: "APPROVED"), false),
             (.issueAssigned, issue([.assigned]), false), (.issueMine, issue([.author]), false), (.issueMentioned, issue([.mentioned]), false),
             (.issueWatched, watchedIssue([]), false),
+            (.discussionMine, discussion([.author]), false), (.discussionPart, discussion([.commenter]), false), (.discussionWatched, discussion([]), false),
             (.watching, theirs([.commenter], id: "14"), false), (.closed, theirs([.commenter], id: "15") { $0.state = .closed }, false),
         ]
         XCTAssertEqual(Set(fixtures.map(\.0)), Set(Bucket.allCases))
@@ -423,6 +424,12 @@ final class AttentionTests: XCTestCase {
     // MARK: Issues in my repositories
 
     /// alice's issue in a repository I watch; `kinds` by alice, one second apart from t0.
+    func discussion(_ roles: Set<Role>) -> TrackedPR {
+        var p = issue(roles)
+        (p.isIssue, p.isDiscussion, p.watched) = (false, true, true)
+        return p
+    }
+
     func watchedIssue(_ kinds: [EventKind] = [.issueOpened], roles: Set<Role> = []) -> TrackedPR {
         var p = issue(roles)
         p.watched = true

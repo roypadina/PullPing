@@ -107,6 +107,7 @@ final class FeedbackUsageTests: XCTestCase {
         XCTAssertEqual(Set(settings.keys), [
             "accounts", "pollMinutes", "notifications", "sound", "autoHide", "reminderMinutes", "inboxLayout", "badgeMode", "menuBarIcon",
             "menuBarDot", "phonePush", "phoneSelfHosted", "trackIssues", "watchOwnedIssues", "watchedRepos", "excludedRepos", "ignoreBots",
+            "trackDiscussions", "updateKinds", "updatesStyle",
             "singleKeyShortcuts", "groupAlwaysExpanded", "sessionCleanup", "activityDays", "retentionDays", "automations", "rules", "launchAtLogin",
             "styleReview", "styleFix", "styleDirect", "styleReady", "styleComments", "styleUpdate", "styleNote",
             "markRead", "sessionDays", "autoRuns", "paused", "needDefault", "needAlerts", "needOff", "badgeReasons", "phoneMine",

@@ -26,7 +26,7 @@ final class StacksTests: XCTestCase {
 
     func byID(_ prs: [TrackedPR]) -> [String: TrackedPR] { Dictionary(uniqueKeysWithValues: prs.map { ($0.id, $0) }) }
     func links(_ prs: [TrackedPR], _ session: String = "old") -> [SessionLink] {
-        prs.map { SessionLink(pr: PRRef(repo: $0.repo, number: $0.number), agent: .claude, sessionID: session, cwd: "/tmp", setAt: t0, source: "test", by: "") }
+        prs.map { SessionLink(pr: $0.ref, agent: .claude, sessionID: session, cwd: "/tmp", setAt: t0, source: "test", by: "") }
     }
     func push(_ prs: [TrackedPR], at: Date) -> [PREvent] {
         prs.map { PREvent(id: "head:\($0.id):\(at.timeIntervalSince1970)", prID: $0.id, kind: .newCommits, actor: "alice", at: at, summary: "", url: nil, isOwn: false) }

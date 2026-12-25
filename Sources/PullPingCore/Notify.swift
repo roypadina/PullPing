@@ -2,10 +2,16 @@ import Foundation
 
 /// Which events ask something of me. Pure, evaluated on the pull request as it is after the refresh.
 public enum Notify {
-    /// The reason an event pops a panel, or nil: Activity only (merges, CI passed, new commits I don't have to re-review,
-    /// labels, comments on others' pull requests without a mention…). Muting, snoozing and styles come after (`Quiet`).
-    public static func reason(_ event: PREvent, pr: TrackedPR) -> NeedReason? {
+    /// The reason an event pops a panel, or nil: Activity only (new commits I don't have to re-review, labels, comments on
+    /// others' pull requests without a mention…). My turn first, else an update the checklist lets through (`updates`: the
+    /// gate passes the settings', a panel that already shows the event leaves it out). Muting, snoozing and styles come after
+    /// (`Quiet`).
+    public static func reason(_ event: PREvent, pr: TrackedPR, updates: UpdateRules = .everything) -> NeedReason? {
         guard !event.isOwn else { return nil }
+        return turn(event, pr: pr) ?? (updates.allow(event, pr) ? .update : nil)
+    }
+
+    private static func turn(_ event: PREvent, pr: TrackedPR) -> NeedReason? {
         // Merged or closed: nothing left to review, fix or merge; what people say on it still counts.
         if pr.state != .open && ![.mentioned, .assigned, .reminder, .comment, .reviewCommented].contains(event.kind) { return nil }
         let bucket = Attention.bucket(pr)

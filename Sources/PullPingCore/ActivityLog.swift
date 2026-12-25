@@ -51,7 +51,7 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         /// whatever its reason and style, also for an own event. Hidden pull requests still notify, so hidden is no reason.
         public static func reason(_ event: PREvent, pr: TrackedPR, settings: AppSettings, offered: Bool, now: Date) -> Quiet? {
             if event.isOwn && !offered { return event.bot == true ? .bot : .own }
-            let need = Notify.reason(event, pr: pr)
+            let need = Notify.reason(event, pr: pr, updates: settings.updates)
             if need == nil && !offered { return .activityOnly }
             if !settings.notificationsEnabled { return .notificationsOff }
             if settings.isPaused(now) { return .paused }
@@ -116,6 +116,9 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         }
     }
 
+    /// The item it is about; its address says whether that is a discussion.
+    public var ref: PRRef { PRRef(repo: repo, number: number, page: url?.absoluteString ?? "") }
+
     public init(at: Date, kind: Kind, pr: TrackedPR, account: String) {
         self.at = at
         self.kind = kind
@@ -139,7 +142,7 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         self.quiet = quiet
         self.phone = phone
         own = e.isOwn && e.bot != true ? true : nil
-        need = Notify.reason(e, pr: pr)
+        need = quiet == .activityOnly ? nil : Notify.reason(e, pr: pr)
     }
 
     /// A launch PullPing started (app or `pullping run`); `error` nil = it started.
@@ -182,7 +185,8 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         repo = link.pr.repo
         number = link.pr.number
         title = "Linked Sessions"
-        automation = "Removed \(link.pr.repo) #\(link.pr.number)"
+        if link.pr.discussion == true { url = URL(string: link.pr.text) }  // `ref` reads the kind from it
+        automation = "Removed \(link.pr.words)"
         summary = "\(item.state == .merged ? "Merged" : "Closed") \(item.closedAt?.formatted(date: .abbreviated, time: .omitted) ?? "") · session \(link.sessionID.prefix(8))"
         ok = true
     }

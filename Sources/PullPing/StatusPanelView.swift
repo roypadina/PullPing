@@ -41,7 +41,7 @@ struct StatusPanelView: View {
         // Counts, dots and the breakdown never follow the Repository choice (the number is what needs you).
         let map = store.signals(scope), new = map.values.reduce(0) { $0 + $1.new }, repo = store.activeRepo(store.panelRepoFilter, scope)
         let breakdown = Attention.breakdown(store.prs(scope, .needsMe), counting: store.settings.badgeReasons)
-        let filters = Filter.allCases.filter { $0 != .issues || store.settings.trackIssues }
+        let filters = Filter.allCases.filter { ($0 != .issues || store.settings.trackIssues) && ($0 != .discussions || store.settings.trackDiscussions) }
         // Filters other than the current one with new items: the dot beside the menu hints to open it.
         let elsewhere = filters.filter { $0 != filter && $0.signal(map).new > 0 }.map(\.title).joined(separator: ", ")
         let needs = filter.signal(map).needs

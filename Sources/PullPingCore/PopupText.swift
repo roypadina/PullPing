@@ -43,30 +43,34 @@ public enum PopupText {
 
     /// Where it was said: "in a comment", "in a review on src/App.swift", "in the PR description"; nil for events that say
     /// nothing (CI, pushes, requests).
-    public static func place(_ event: PREvent, isIssue: Bool) -> String? {
+    public static func place(_ event: PREvent, pr: TrackedPR) -> String? {
         let review = "in a review" + (event.path.map { " on \($0)" } ?? "")
         switch event.kind {
         case .reviewApproved, .reviewChangesRequested, .reviewCommented: return review
-        case .comment: return "in a comment"
+        case .comment: return reply(event) ? "in a reply" : "in a comment"
         case .mentioned:
             if event.id.hasPrefix("mention:") { return review }
-            if event.id.hasPrefix("body:") { return isIssue ? "in the issue" : "in the PR description" }
-            return "in a comment"
+            if event.id.hasPrefix("body:") { return pr.isPullRequest ? "in the PR description" : "in the \(pr.noun)" }
+            return reply(event) ? "in a reply" : "in a comment"
         default: return nil
         }
     }
 
+    /// A reply to a discussion comment, not a comment of its own.
+    static func reply(_ event: PREvent) -> Bool { event.id.hasPrefix("reply:") }
+
     /// "claude mentioned you in a comment", "sam requested changes in a review on api/limits.go"; nil when there is no
     /// person or no text (CI, pushes, requests, a new issue).
-    public static func context(_ event: PREvent, isIssue: Bool) -> String? {
-        guard event.actor != "CI", let place = place(event, isIssue: isIssue) else { return nil }
+    public static func context(_ event: PREvent, pr: TrackedPR) -> String? {
+        guard event.actor != "CI", let place = place(event, pr: pr) else { return nil }
         let what: String = switch event.kind {
         case .mentioned: "mentioned you"
         case .reviewChangesRequested: "requested changes"
         case .reviewApproved: "approved"
         default: "commented"
         }
-        return place == "in a comment" && what == "commented" ? "\(event.actor) commented" : "\(event.actor) \(what) \(place)"
+        if event.kind == .comment { return "\(event.actor) \(reply(event) ? "replied" : "commented")" }
+        return "\(event.actor) \(what) \(place)"
     }
 
     /// One sentence for the types whose text is not someone's words: who asked for my review, which checks failed, what is
@@ -93,6 +97,7 @@ public enum PopupText {
         case .conflicts:
             return "Conflicts with the base branch"
         case .readyToMerge, .reviewApproved, .ciPassed:
+            if event.kind == .ciPassed && reason == .update { return "CI passed" }
             guard reason == .readyToMerge else { return nil }
             let approvers = pr.reviewers.filter { $0.state == "APPROVED" }.map(\.login)
             let passed = pr.checks.filter { $0.state == .success }.count
@@ -107,8 +112,16 @@ public enum PopupText {
             let waited = age(Reminders.requested(pr, r), now: now)
             return "Still waiting on \(r == .teamToReview ? "your team's" : "your") review — requested \(waited) ago by \(pr.authorLogin)"
         case .merged: return "\(event.actor) merged it"
-        case .closed where pr.isIssue: return "\(event.actor) closed it" + (event.summary.isEmpty ? "" : " \(event.summary)")
+        case .closed where !pr.isPullRequest: return "\(event.actor) closed it" + (event.summary.isEmpty ? "" : " \(event.summary)")
         case .closed: return "\(event.actor) closed it without merging"
+        case .reopened: return "\(event.actor) reopened it"
+        case .answered: return "\(event.actor) marked an answer"
+        case .newCommits: return "\(event.actor) \(event.summary.isEmpty ? "pushed" : event.summary)"
+        case .retitled: return "\(event.actor) renamed it" + (event.summary.isEmpty ? "" : " to “\(event.summary)”")
+        case .labeled: return "\(event.actor) \(event.summary.isEmpty ? "changed the labels" : event.summary)"
+        case .readyForReview: return "\(event.actor) marked it ready for review"
+        case .convertedToDraft: return "\(event.actor) turned it back into a draft"
+        case .reviewDismissed: return "\(event.actor) dismissed a review"
         default: return nil
         }
     }
@@ -128,14 +141,17 @@ public enum PopupText {
         case .toTriage: step = "Triage it: label, reply or close"
         case .mentioned: step = "Reply if it needs you"
         case .assigned: step = "Take it on, or hand it to someone else"
-        case .newComments: step = "Read and reply"
+        case .newComments:  // my own open question in a category that takes answers can be settled from here
+            step = pr.isDiscussion && pr.answered == false && pr.roles.contains(.author) ? "Reply or mark an answer" : "Read and reply"
         case .readyToMerge: step = "Merge it"
         case .reminder: step = "Pick it up again"
-        case nil:
+        case .waitingReply: step = "Reply, or close it"
+        case .update, nil:
             switch event.kind {
             case .merged: return "Nothing to do"
-            case .closed: return pr.isIssue ? "Nothing to do" : "Nothing to do; reopen it if the change is still needed"
-            default: return nil
+            case .closed: return pr.isPullRequest ? "Nothing to do; reopen it if the change is still needed" : "Nothing to do"
+            case .answered: return "Nothing to do"
+            default: return reason == nil ? nil : "Take a look"
             }
         }
         switch pr.state {
@@ -147,7 +163,7 @@ public enum PopupText {
 
     /// A pull request closed without merging says so; otherwise the kind's label ("Merged", "Closed" for an issue).
     public static func kindTitle(_ event: PREvent, pr: TrackedPR) -> String {
-        event.kind == .closed && !pr.isIssue ? "Closed without merging" : event.kind.label
+        event.kind == .closed && pr.isPullRequest ? "Closed without merging" : event.kind.label
     }
 
     /// "now", "4 min", "2 h", "3 d".

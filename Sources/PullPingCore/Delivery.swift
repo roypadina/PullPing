@@ -59,6 +59,8 @@ public struct PendingDelivery: Codable, Sendable, Equatable, Identifiable {
         (self.name, self.agentCommand, self.target, self.focus, self.event) = (name, agentCommand, target, focus, event)
     }
 
+    public var ref: PRRef { PRRef(repo: repo, number: number, page: url) }
+
     /// A new try of one PullPing gave up on.
     public mutating func reopen(now: Date) {
         let now = Delivery.wholeSecond(now)
@@ -335,13 +337,13 @@ extension Delivery {
 
     /// The one line the listener prints.
     public static func line(rule: String, label: String, actor: String, url: String, repo: String, number: Int, head: String, id: String) -> String {
-        bounded("PullPing (\(PromptTemplate.clean(rule, max: 80))): \(what(label, actor)) on \(url) (\(repo) #\(number))\(head.isEmpty ? "" : ", newest commit \(head.prefix(12))")",
+        bounded("PullPing (\(PromptTemplate.clean(rule, max: 80))): \(what(label, actor)) on \(PRRef.kindWord(url))\(url) (\(repo) #\(number))\(head.isEmpty ? "" : ", newest commit \(head.prefix(12))")",
                 ". Run `pullping live show \(id)` now and follow what it prints.")
     }
 
     /// For a session whose first review is not posted yet: nothing to fetch, so no record either.
     public static func headsUp(label: String, actor: String, url: String, head: String) -> String {
-        bounded("PullPing: \(what(label, actor)) on \(url)", " while your first review is not posted yet. Newest commit \(PromptTemplate.clean(head, max: 12)). "
+        bounded("PullPing: \(what(label, actor)) on \(PRRef.kindWord(url))\(url)", " while your first review is not posted yet. Newest commit \(PromptTemplate.clean(head, max: 12)). "
             + "No new instructions: take it into account and review the newest commit.")
     }
 
@@ -375,7 +377,7 @@ extension Delivery {
         case .gaveUp:
             (text, buttons) = ("Not delivered in 24 hours. PullPing stopped trying.", [.resumeSession, .copyResumeCommand, .anotherSession, .dismiss])
         }
-        return NoticeText(title: "\(r.repo) #\(r.number): \(what(r.label, r.actor))", session: session, text: text,
+        return NoticeText(title: "\(r.repo) \(PRRef.kindWord(r.url))#\(r.number): \(what(r.label, r.actor))", session: session, text: text,
                           buttons: buttons.filter { canShow || $0 != .showSession })
     }
 

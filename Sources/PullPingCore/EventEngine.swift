@@ -35,10 +35,11 @@ public enum EventEngine {
             if kind == .mentioned && !mine(actor) && !quiet { pr.roles.insert(.mentioned) }
         }
 
-        // A new issue in a repository I watch, opened by someone else after watching began (`IssueWatch.since`).
-        if isNew, s.isIssue, let since = watchedSince, !mine(s.authorLogin), !ownLogins.contains(s.authorLogin.lowercased()),
+        // A new issue or discussion in a repository I watch, opened by someone else after watching began (`IssueWatch.since`).
+        if isNew, s.isIssue || s.isDiscussion, let since = watchedSince, !mine(s.authorLogin), !ownLogins.contains(s.authorLogin.lowercased()),
            let created = s.createdAt, created >= since {
-            add("opened:\(s.id)", .issueOpened, s.authorLogin, created, firstLine(s.body), s.url, silent: false, bot: s.authorIsBot, text: s.body)
+            add("opened:\(s.id)", s.isDiscussion ? .discussionOpened : .issueOpened, s.authorLogin, created, firstLine(s.body), s.url,
+                silent: false, bot: s.authorIsBot, text: s.body)
         }
 
         // Timeline. A new PR's seeded history is silent, except recent mentions of me by others.
@@ -47,13 +48,14 @@ public enum EventEngine {
         let recent = now.addingTimeInterval(-86_400)
         var forcePushed = false
         // A batch shares the oldest watermark, so older nodes come back; `seen` is capped and can't be the only dedupe.
-        let floor = old.map { $0.lastSeenAt.addingTimeInterval(-60) } ?? .distantPast
+        // Discussions are read without a watermark: a new one starts with a day of history, as the refresh of an issue does.
+        let floor = old.map { $0.lastSeenAt.addingTimeInterval(-60) } ?? (s.isDiscussion ? recent : .distantPast)
         for node in nodes where !seen.contains(node.id) && node.at >= floor {
             let own = mine(node.actor)
             let mentionsMe = !own && mentions(node.body + "\n" + (node.commentBody ?? ""), meLower)
             let silent = own || (isNew && !(mentionsMe && node.at > recent))
             let simple: [String: EventKind] = ["ReadyForReviewEvent": .readyForReview, "ConvertToDraftEvent": .convertedToDraft, "MergedEvent": .merged,
-                                               "ReopenedEvent": .reopened, "ReviewDismissedEvent": .reviewDismissed]
+                                               "ReopenedEvent": .reopened, "ReviewDismissedEvent": .reviewDismissed, "Answered": .answered]
             switch node.type {
             case "IssueComment":
                 add(node.id, mentionsMe ? .mentioned : .comment, node.actor, node.at, firstLine(node.body), node.url, silent: silent, bot: node.actorIsBot,
@@ -78,7 +80,7 @@ public enum EventEngine {
             case "LabeledEvent", "UnlabeledEvent":
                 add(node.id, .labeled, node.actor, node.at, (node.type == "LabeledEvent" ? "added " : "removed ") + (node.detail ?? ""), s.url, silent: silent)
             default:
-                if let kind = simple[node.type] { add(node.id, kind, node.actor, node.at, "", s.url, silent: silent) }
+                if let kind = simple[node.type] { add(node.id, kind, node.actor, node.at, "", node.url ?? s.url, silent: silent, bot: node.actorIsBot) }
             }
         }
 
@@ -103,6 +105,13 @@ public enum EventEngine {
             if open && s.mergeState == "DIRTY" && (old.mergeState != "DIRTY" || headChanged || old.state != .open) {
                 add("conflict:\(s.headOID)", .conflicts, "CI", now, "conflicts with the base branch", s.url, silent: false)
             }
+            // Discussions have no timeline, and GitHub does not say who closed or reopened one: silent when it could have been me.
+            if s.isDiscussion && s.state != old.state {
+                let closed = s.state == .closed, at = (closed ? s.closedAt : nil) ?? s.updatedAt
+                let reason = closed ? s.stateReason.map { "as " + $0.lowercased().replacingOccurrences(of: "_", with: " ") } : nil
+                add("\(closed ? "closed" : "reopened"):\(at.ISO8601Format())", closed ? .closed : .reopened, "someone", at, reason ?? "", s.url,
+                    silent: s.viewerMayClose || mine(s.authorLogin))
+            }
         }
         let wasRequested = old?.reviewers.contains { $0.requested && mine($0.login) } ?? false
         let isRequested = s.reviewers.contains { $0.requested && mine($0.login) }
@@ -117,7 +126,8 @@ public enum EventEngine {
         if s.assignees.contains(where: mine) && !(old?.assignees ?? []).contains(where: mine) {
             add("assign:\(me):\(stamp)", .assigned, s.authorLogin, now, "", s.url, silent: mine(s.authorLogin))
         }
-        if isNew && !mine(s.authorLogin) && mentions(s.body, meLower) {
+        // A discussion that was there before names me in its role below, not in an alert.
+        if isNew && !mine(s.authorLogin) && mentions(s.body, meLower) && (!s.isDiscussion || (s.createdAt ?? now) > recent) {
             add("body:\(s.id)", .mentioned, s.authorLogin, now, firstLine(s.body), s.url, silent: false, bot: s.authorIsBot, text: s.body)
         }
 
@@ -128,9 +138,17 @@ public enum EventEngine {
         if s.assignees.contains(where: mine) { pr.roles.insert(.assigned) }
         if inReviewedSearch || s.reviewers.contains(where: { mine($0.login) && !$0.state.isEmpty }) { pr.roles.insert(.reviewer) }
         if s.timeline.contains(where: { $0.type == "IssueComment" && mine($0.actor) }) { pr.roles.insert(.commenter) }
+        // No search tells which discussions involve me: the whole text does, also what is too old to be an event.
+        if s.isDiscussion {
+            let texts = [(s.authorLogin, s.authorIsBot, s.body)] + s.timeline.map { ($0.actor, $0.actorIsBot, $0.body) }
+            if texts.contains(where: { !mine($0.0) && !(ignoreBots && $0.1) && mentions($0.2, meLower) }) { pr.roles.insert(.mentioned) }
+        }
 
         pr.accountID = accountID
         pr.isIssue = s.isIssue
+        pr.isDiscussion = s.isDiscussion
+        pr.category = s.category
+        pr.answered = s.answered
         pr.stateReason = s.stateReason
         pr.repo = s.repo
         pr.number = s.number

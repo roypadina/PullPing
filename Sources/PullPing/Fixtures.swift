@@ -10,6 +10,7 @@ enum Fixtures {
     static func sampleStore(now: Date = Date()) -> Store {
         var settings = AppSettings()
         settings.excludedIssueRepos = ["octo-org/legacy"]
+        settings.trackDiscussions = true
         let store = Store(state: StateStore(url: nil), accounts: [personal, work], settings: settings, persist: false)
         store.setTracked { state in
             for pr in samplePRs(now: now) { state.prs[pr.id] = pr }
@@ -77,7 +78,7 @@ enum Fixtures {
             pr.mergeState = "CLEAN"
             pr.lastReadAt = ago(600)
             edit(&pr)
-            if !pr.isIssue { pr.headRef = branch(title) }
+            if pr.isPullRequest { pr.headRef = branch(title) }
             pr.updatedAt = pr.events.last?.at ?? ago(900)
             return pr
         }
@@ -239,6 +240,7 @@ enum Fixtures {
                 $0.url = URL(string: "https://github.com/octo-org/widgets/issues/128")!
                 $0.mergeState = ""
                 $0.events = [event("E29", "I_6", .issueOpened, "dave", 2600, "Dates always use the system format.")]
+                $0.lastWord = LastWord(login: "dave", at: ago(2600), waits: true, seen: ago(2600))  // read, still unanswered
             },
             pr("I_3", work, "octo-org/docs", 20, "Add a dark mode screenshot to the README", author: "erin", roles: [.commenter]) {
                 $0.isIssue = true
@@ -248,6 +250,33 @@ enum Fixtures {
                 $0.stateReason = "NOT_PLANNED"
                 $0.closedAt = ago(900)
                 $0.events = [event("E16", "I_3", .closed, "bob", 900, "as not planned")]
+            },
+            // Discussions: my question with a new reply, a new one in a watched repository, an answered one I take part in.
+            pr("D_1", personal, "octo-org/widgets", 142, "How do I sync only one folder?", author: "dana", roles: [.author]) {
+                $0.isDiscussion = true
+                $0.category = "Q&A"
+                $0.answered = false
+                $0.url = URL(string: "https://github.com/octo-org/widgets/discussions/142")!
+                $0.mergeState = ""
+                $0.lastWord = LastWord(login: "alice", at: ago(12), waits: true, seen: ago(12))
+                $0.events = [event("reply:E30", "D_1", .comment, "alice", 12, "Add the folder under Include, then turn Sync All off.")]
+            },
+            pr("D_2", personal, "octo-org/widgets", 143, "Show the sync queue in the menu bar", author: "bob", roles: []) {
+                $0.isDiscussion = true
+                $0.category = "Ideas"
+                $0.watched = true
+                $0.url = URL(string: "https://github.com/octo-org/widgets/discussions/143")!
+                $0.mergeState = ""
+                $0.events = [event("E31", "D_2", .discussionOpened, "bob", 45, "A small list of what is still uploading would help.")]
+            },
+            pr("D_3", work, "octo-org/docs", 21, "Which Swift version builds the examples?", author: "erin", roles: [.commenter]) {
+                $0.isDiscussion = true
+                $0.category = "Q&A"
+                $0.answered = true
+                $0.watched = true
+                $0.url = URL(string: "https://github.com/octo-org/docs/discussions/21")!
+                $0.mergeState = ""
+                $0.events = [event("E32", "D_3", .answered, "erin", 1300, "")]
             },
         ]
     }

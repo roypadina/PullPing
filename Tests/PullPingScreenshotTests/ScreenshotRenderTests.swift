@@ -80,7 +80,7 @@ final class ScreenshotRenderTests: XCTestCase {
             file.handler.enabled = true
             file.targets = [LaunchTarget(id: "ghostex", name: "Ghostex", launcher: .ghostex), LaunchTarget(id: "terminal", name: "Terminal", launcher: .terminal)]
             file.automations = [rule, plain, ask, background, hook]
-            var link = SessionLink(pr: PRRef(repo: latest.repo, number: latest.number), agent: .claude, sessionID: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a",
+            var link = SessionLink(pr: latest.ref, agent: .claude, sessionID: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a",
                                    cwd: "~/Code/widgets", setAt: Date(), source: "cli", by: "claude")
             link.focus = .keep
             file.setLink(link)
@@ -154,14 +154,14 @@ final class ScreenshotRenderTests: XCTestCase {
         // so the linked-session rule can run.
         let latest = try XCTUnwrap(store.prs.first)
         store.automationStore.mutate {
-            $0.setLink(SessionLink(pr: PRRef(repo: latest.repo, number: latest.number), agent: .claude,
+            $0.setLink(SessionLink(pr: latest.ref, agent: .claude,
                                    sessionID: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a", cwd: "~/Code/widgets", setAt: Date(), source: "cli", by: "claude"))
         }
         store.setFindSessions(false)  // reloads the store's copy
         store.mutateRepoFolders { $0.roots = ["~/Code", "~/src"] }  // also reloads the store's copy
         try save("settings-automations", AutomationsTab(store: store), NSSize(width: 650, height: 1070))  // down to the rules, Open With and the Background Runs group
-        // From the top (title, events, scope) down to the agent and session rows; the bottom edge falls on the gap after Session, before Prompt.
-        try render(RuleEditorSheet(store: store, rule: review), size: NSSize(width: 560, height: 946), dark: false,
+        // From the top (title, events, applies to, scope) down to the agent and session rows; the bottom edge falls on the gap after Session, before Prompt.
+        try render(RuleEditorSheet(store: store, rule: review), size: NSSize(width: 560, height: 1180), dark: false,
                    to: URL(fileURLWithPath: dir).appendingPathComponent("rule-editor.png"))
         let pr = { store.tracked.prs[$0]! }
         // As the app builds them: each run button with its Open Without Showing twin (the eye button).
@@ -194,14 +194,59 @@ final class ScreenshotRenderTests: XCTestCase {
                    to: URL(fileURLWithPath: dir).appendingPathComponent("activity.png"))
     }
 
+    /// Dev-only: discussions, updates and waiting for a reply, light and dark.
+    /// RENDER_WATCH=<dir> swift test --filter ScreenshotRenderTests/test_renderWatchEvents
+    func test_renderWatchEvents() throws {
+        guard let dir = ProcessInfo.processInfo.environment["RENDER_WATCH"] else { throw XCTSkip("set RENDER_WATCH=<dir> to render") }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for dark in [false, true] {
+            let store = Fixtures.sampleStore()
+            func save(_ name: String, _ view: some View, _ size: NSSize) throws {
+                try render(view, size: size, dark: dark, to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(dark ? "-dark" : "").png"))
+            }
+            for (name, filter) in [("discussions", Filter.discussions), ("needs-me", .needsMe)] {
+                store.selection = SidebarItem(scope: .all, filter: filter)
+                try save("list-\(name)", PRListView(store: store, query: .constant("")), NSSize(width: 460, height: 800))
+            }
+            store.selection = SidebarItem(scope: .all, filter: .discussions)
+            store.selectedID = "D_1"
+            try save("main-discussions", MainView(store: store), NSSize(width: 1100, height: 640))
+            store.selection = nil
+            let pr = { store.tracked.prs[$0]! }
+            let card = NSSize(width: Theme.panelWidth + 40, height: Theme.panelHeight + 40)
+            for (name, id) in [("popup-discussion-reply", "D_1"), ("popup-discussion-new", "D_2")] {
+                try save(name, panel(PanelModel(pr: pr(id), events: pr(id).events, alert: false, account: "@dana")), card)
+            }
+            var merged = pr("PR_7")
+            merged.events = [PREvent(id: "M1", prID: merged.id, kind: .merged, actor: "alice", at: Date().addingTimeInterval(-180), summary: "", url: nil, isOwn: false)]
+            try save("popup-merged", panel(PanelModel(pr: merged, events: merged.events, alert: false, account: "@dana")), card)
+            try save("settings-notifications", NotificationsTab(store: store), NSSize(width: 650, height: 1300))
+            store.settings.needStyles[.update] = .off
+            store.settings.updateKinds.remove(.closed)
+            try save("settings-notifications-off-mixed", NotificationsTab(store: store), NSSize(width: 650, height: 1300))
+            store.settings.needStyles[.update] = .banner
+            try save("settings-notifications-mixed", NotificationsTab(store: store), NSSize(width: 650, height: 1300))
+        }
+    }
+
+    /// An update is titled by its event ("Merged"), not by the reason ("Update"), and asks for nothing.
+    func test_updatePopupIsTitledByItsEvent() {
+        var pr = Fixtures.sampleStore().tracked.prs["PR_7"]!
+        pr.events = [PREvent(id: "M1", prID: pr.id, kind: .merged, actor: "alice", at: Date(), summary: "", url: nil, isOwn: false)]
+        let content = NotificationContent(model: PanelModel(pr: pr, events: pr.events, alert: false, account: nil),
+                                          onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).content
+        XCTAssertEqual([content.state, content.detail, content.next], ["Merged", "alice merged it", "Nothing to do"])
+    }
+
     /// Every sidebar row's sections from the fixtures (one pull request per bucket), and the Notifications table's reasons.
     func test_sections() {
         let store = Fixtures.sampleStore()
         func sections(_ filter: Filter) -> [String] {
             filter.sections(store.prs(.all, filter)).map { "\($0.title): " + $0.prs.map(\.id).joined(separator: " ") }
         }
-        XCTAssertEqual(sections(.needsMe), ["To Review: PR_3 PR_9 PR_13", "Your Pull Requests: PR_2 PR_1", "Mentions, Assigned & Reminders: PR_15 I_1",
-                                         "Issues in My Repositories: I_5"])
+        XCTAssertEqual(sections(.needsMe), ["To Review: PR_3 PR_9 PR_13", "Your Pull Requests: PR_2 PR_1", "Mentions, Assigned & Reminders: PR_15 D_1 I_1",
+                                         "Issues in My Repositories: I_5", "Waiting for My Reply: I_6"])
+        XCTAssertEqual(sections(.discussions), ["Started by Me: D_1", "Taking Part: D_3", "In Watched Repositories: D_2"])
         XCTAssertEqual(sections(.myPRs), ["Your Turn: PR_2 PR_1", "Waiting on Others: PR_11 PR_12 PR_10", "Drafts: PR_4"])
         XCTAssertEqual(sections(.reviews), ["Needs Your Review: PR_3 PR_9", "Team Requests: PR_13", "Reviewed: PR_8 PR_14"])
         XCTAssertEqual(sections(.issues), ["Assigned to Me: I_4", "Opened by Me: I_1", "In My Repositories: I_5 I_6"])
@@ -212,9 +257,10 @@ final class ScreenshotRenderTests: XCTestCase {
         XCTAssertEqual(sections(.mutedHidden), ["Muted: PR_6", "Hidden: PR_16"])
         XCTAssertTrue(Filter.myPRs.sections(store.prs(.all, .myPRs)).last!.collapsed, "Drafts start collapsed")
         let map = store.signals(.all)
-        XCTAssertEqual(Filter.allCases.map { $0.signal(map).needs }, [8, 2, 3, 2, 0, 0, 0])
-        XCTAssertEqual(Filter.allCases.map { $0.signal(map).new }, [7, 2, 2, 2, 2, 1, 0], "PR_6 muted, PR_16 hidden: no dot")
-        XCTAssertEqual(Set(NeedReason.notifyOrder), Set(NeedReason.allCases).subtracting([.reminder]), "a reminder you set is not a setting")
+        XCTAssertEqual(Filter.allCases.map { $0.signal(map).needs }, [10, 2, 3, 3, 1, 0, 0, 0])
+        XCTAssertEqual(Filter.allCases.map { $0.signal(map).new }, [8, 2, 2, 2, 2, 2, 1, 0], "PR_6 muted, PR_16 hidden: no dot")
+        XCTAssertEqual(Set(NeedReason.notifyOrder), Set(NeedReason.allCases).subtracting([.reminder, .waitingReply]), "a reminder you set is not a setting")
+        XCTAssertEqual(Set(NeedReason.countOrder), Set(NeedReason.counted).subtracting([.reminder]))
     }
 
     /// The status panel's filter menu (`FilterMenu`, AppKit): the number = need you as a count badge, a dot on the icon for
@@ -395,6 +441,10 @@ final class ScreenshotRenderTests: XCTestCase {
                                      createdAt: store.now.addingTimeInterval(-240), summary: "A bug report; suggested labels: bug, needs-repro.",
                                      verdict: .none, body: "Thanks for the report, @dave. Which version are you on, and does it happen with an empty list only?")
         try save("draft-triage", DraftView(store: store, draft: triage) {}, NSSize(width: 620, height: 560))
+        var reply = triage  // in a discussion no longer tracked
+        (reply.prID, reply.number, reply.title, reply.notCloned) = ("D_43", 43, "How do I theme it?", true)
+        (reply.url, reply.summary, reply.body) = (URL(string: "https://github.com/octo-org/widgets/discussions/43")!, "Asks where a theme file goes.", "Put `theme.json` next to the app.")
+        try save("draft-reply", DraftView(store: store, draft: reply) {}, NSSize(width: 620, height: 420))
         var rule = Automation(name: "Draft my reviews", kinds: [.reviewRequested], workingDirectory: "{worktree_dir}")
         rule.background = .review
         rule.scope = .others
@@ -430,7 +480,7 @@ final class ScreenshotRenderTests: XCTestCase {
         let store = Fixtures.sampleStore()
         XCTAssertFalse(store.handlerSections(store.tracked.prs["PR_3"]!).contains { $0.title == "In Background" }, "off by default")
         store.mutateAutomationFile { $0.background.enabled = true; $0.handler.enabled = false }
-        XCTAssertTrue(store.agentMenuShown)
+        XCTAssertTrue(store.agentMenuShown(for: store.tracked.prs["PR_3"]!))
         XCTAssertEqual(store.handlerSections(store.tracked.prs["PR_3"]!).map(\.title), ["In Background"])
         XCTAssertEqual(store.handlerSections(store.tracked.prs["PR_3"]!).last?.items.map(\.title), ["Review in Background", "Summarize"])
         XCTAssertEqual(store.handlerSections(store.tracked.prs["PR_1"]!).last?.items.map(\.title), ["Summarize"], "my own pull request: no review")
@@ -555,7 +605,7 @@ final class ScreenshotRenderTests: XCTestCase {
             detailStore.mutateAutomationFile { $0.handler.enabled = true; $0.background.enabled = true }
             let pr3 = detailStore.tracked.prs["PR_3"]!
             detailStore.automationStore.mutate {
-                $0.setLink(SessionLink(pr: PRRef(repo: pr3.repo, number: pr3.number), agent: .claude, sessionID: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a",
+                $0.setLink(SessionLink(pr: pr3.ref, agent: .claude, sessionID: "0f3c2a1e-5b7d-4c9e-8a10-2b4d6f8e1c3a",
                                        cwd: "~/Code/gadgets", setAt: Date(), source: "cli", by: "claude"))
             }
             detailStore.setFindSessions(false)

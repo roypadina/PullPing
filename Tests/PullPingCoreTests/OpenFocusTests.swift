@@ -22,16 +22,16 @@ final class OpenFocusTests: XCTestCase {
     func testResolutionSessionThenRuleThenSetting() {
         var file = AutomationFile()
         XCTAssertEqual(file.autoFocus, .keep, "a run nobody clicked doesn't take the front by default")
-        XCTAssertEqual(file.focus(for: rule(), repo: ref.repo, number: 12), .keep)
+        XCTAssertEqual(file.focus(for: rule(), item: PRRef(repo: ref.repo, number: 12)), .keep)
         file.autoFocus = .show
-        XCTAssertEqual(file.focus(for: rule(), repo: ref.repo, number: 12), .show)
-        XCTAssertEqual(file.focus(for: rule(focus: .keep), repo: ref.repo, number: 12), .keep, "the rule over the setting")
+        XCTAssertEqual(file.focus(for: rule(), item: PRRef(repo: ref.repo, number: 12)), .show)
+        XCTAssertEqual(file.focus(for: rule(focus: .keep), item: PRRef(repo: ref.repo, number: 12)), .keep, "the rule over the setting")
         file.setLink(link(sid, focus: .show))
-        XCTAssertEqual(file.focus(for: rule(focus: .keep, session: sid), repo: "Octo-Org/Widgets", number: 12), .show, "the resumed session over the rule")
-        XCTAssertEqual(file.focus(for: rule(focus: .keep, session: "other"), repo: ref.repo, number: 12), .keep, "another session's choice doesn't apply")
-        XCTAssertEqual(file.focus(for: rule(focus: .keep), repo: ref.repo, number: 12), .keep, "a new session: not the link's")
+        XCTAssertEqual(file.focus(for: rule(focus: .keep, session: sid), item: PRRef(repo: "Octo-Org/Widgets", number: 12)), .show, "the resumed session over the rule")
+        XCTAssertEqual(file.focus(for: rule(focus: .keep, session: "other"), item: PRRef(repo: ref.repo, number: 12)), .keep, "another session's choice doesn't apply")
+        XCTAssertEqual(file.focus(for: rule(focus: .keep), item: PRRef(repo: ref.repo, number: 12)), .keep, "a new session: not the link's")
         file.setLink(link(sid))
-        XCTAssertEqual(file.focus(for: rule(focus: .keep, session: sid), repo: ref.repo, number: 12), .show, "relinking kept it")
+        XCTAssertEqual(file.focus(for: rule(focus: .keep, session: sid), item: PRRef(repo: ref.repo, number: 12)), .show, "relinking kept it")
     }
 
     func testSetLinkKeepsTheChoiceOnlyForTheSameSession() {

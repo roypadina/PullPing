@@ -52,7 +52,7 @@ public enum LiveCLI {
             let session = try session(values["session"])
             let status = Status(session: session.id, state: state(session), name: session.agent?.name, agent: session.agent?.agent, pid: session.agent?.pid,
                                 cwd: session.agent?.cwd, pluginVersion: session.agent?.pluginVersion,
-                                pullRequests: store.load().sessions.filter { $0.sessionID == session.id }.map { "\($0.pr.repo) #\($0.pr.number)" },
+                                pullRequests: store.load().sessions.filter { $0.sessionID == session.id }.map(\.pr.words),
                                 waiting: (session.agent.map { Live.inbox(of: $0.pid, in: dir) } ?? []).filter { $0.conversation == session.id }.map { .init(id: $0.id, line: $0.line) })
             if flags.contains("json") { return (String(decoding: try AutomationStore.encoder.encode(status), as: UTF8.self), "", 0) }
             return (status.text, "", 0)
@@ -104,9 +104,9 @@ public enum LiveCLI {
         let (values, _, positional) = try AutomationCLI.parse(args, options: ["pr"], flags: [])
         try AutomationCLI.noArguments(positional)
         guard let pr = try AutomationCLI.ref(values["pr"]) else { throw AutomationCLI.Usage(message: "--pr is required") }
-        let all = store.load().deliveries.filter { PRRef(repo: $0.repo, number: $0.number).matches(pr.repo, pr.number) }
+        let all = store.load().deliveries.filter { $0.ref.matches(pr) }
         if let failure = store.failure { throw AutomationCLI.Failure(message: failure) }
-        guard let one = all.first(where: { $0.tookOverAt != nil }) ?? all.first else { throw AutomationCLI.Failure(message: "no event waits for \(pr.repo) #\(pr.number)") }
+        guard let one = all.first(where: { $0.tookOverAt != nil }) ?? all.first else { throw AutomationCLI.Failure(message: "no event waits for \(pr.words)") }
         return one
     }
 
@@ -225,7 +225,7 @@ public enum LiveCLI {
                 + "Tell the user and do not continue here unless they say so."
         }
         guard let data = automations.flatMap({ try? Data(contentsOf: $0) }), let file = try? StateStore.decoder.decode(AutomationFile.self, from: data) else { return nil }
-        let linked = file.sessions.filter { $0.sessionID == agent.conversation }.map { "\($0.pr.repo) #\($0.pr.number)" }
+        let linked = file.sessions.filter { $0.sessionID == agent.conversation }.map(\.pr.words)
         guard !linked.isEmpty else { return nil }
         return """
             PullPing: this session is linked to \(linked.joined(separator: ", ")).

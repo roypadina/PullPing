@@ -161,7 +161,7 @@ Add a personal access token in **Settings → Accounts → Add Account…**. Pul
 one token each.
 
 - **Classic token:** scopes `repo` (private repositories) and `read:org` (team review requests). Public repositories only: `public_repo`. Organizations with SAML SSO: click "Configure SSO" on the token and authorize each organization.
-- **Fine-grained token:** Resource owner = your user or the organization (one token per organization); Repository access = All repositories (or select); Permissions: Contents: Read (commits on private repositories), Pull requests: Read, Issues: Read, Commit statuses: Read, Checks: Read (Metadata: Read is implied). Organizations may require admin approval; until approved the token sees only public data. CI status may be incomplete with fine-grained tokens (GitHub lists the Checks API as a gap); use a classic token when CI matters. Posting a draft review ([Background runs and drafts](#background-runs-and-drafts)) needs Pull requests: Read and write, posting a triage reply on an issue Issues: Read and write; a classic token with `repo` already covers both.
+- **Fine-grained token:** Resource owner = your user or the organization (one token per organization); Repository access = All repositories (or select); Permissions: Contents: Read (commits on private repositories), Pull requests: Read, Issues: Read, Discussions: Read (for [discussions](#discussions)), Commit statuses: Read, Checks: Read (Metadata: Read is implied). Organizations may require admin approval; until approved the token sees only public data. CI status may be incomplete with fine-grained tokens (GitHub lists the Checks API as a gap); use a classic token when CI matters. Posting a draft review ([Background runs and drafts](#background-runs-and-drafts)) needs Pull requests: Read and write, posting a triage reply on an issue Issues: Read and write, on a discussion Discussions: Read and write; a classic token with `repo` already covers both.
 
 If a classic token lacks `repo` and `public_repo`, PullPing still adds the account and shows
 "Missing repo scope" next to it. If GitHub refuses part of a refresh because a fine-grained
@@ -179,9 +179,10 @@ When something on a pull request you are tracking needs you, PullPing shows a sm
 top right of the screen your mouse is on. It never takes keyboard focus, so typing in another
 app is never interrupted. Everything else is listed in [Activity](#activity) without a panel.
 
-- **What notifies:** a review requested from you or your team, a re-review (requested again, or the author pushed after you requested changes), and on your own pull requests changes requested, CI failed, conflicts with the base branch, new comments, and ready to merge (approved, checks green, mergeable); a new issue someone opens in your repositories, and new comments on your issues and on issues in your repositories; plus mentions and assignments anywhere. Merges, closes, CI passed (unless it makes your pull request ready to merge), new commits, labels, title changes and comments on other people's pull requests are **Activity only**. A merged or closed pull request raises no conflict, CI, review or ready-to-merge notification.
+- **What notifies:** a review requested from you or your team, a re-review (requested again, or the author pushed after you requested changes), and on your own pull requests changes requested, CI failed, conflicts with the base branch, new comments, and ready to merge (approved, checks green, mergeable); a new issue someone opens in your repositories, and new comments on your issues and on issues in your repositories; plus mentions and assignments anywhere. Then **Updates**, which ask nothing of you: someone else merged, closed or reopened your pull request or issue, a new [discussion](#discussions), an answer marked where you take part. New commits, CI passed (unless it makes your pull request ready to merge), labels, title and draft changes on your own items are **Activity only** until you tick them under **Updates**; comments, merges and closes on other people's pull requests always are. A merged or closed pull request raises no conflict, CI, review or ready-to-merge notification.
 - **Styles, per reason:** Off, Banner (hides after 5, 8, 12 or 20 seconds; hovering pauses it) or Alert (stays until you act), in **Settings → Notifications**.
-- **Defaults:** Alert for review requested, re-review, changes requested, CI failed, mentioned, assigned and new issue; Banner for team review, conflicts, new comments and ready to merge.
+- **Defaults:** Alert for review requested, re-review, changes requested, CI failed, mentioned, assigned and new issue; Banner for team review, conflicts, new comments, ready to merge and updates.
+- **Updates:** the checklist in **Settings → Notifications** is one list for every repository. A repository can have its own: `pullping settings set updateKindsByRepo '{"octo-org/widgets":["merged","closed"]}' --merge` (`owner/*` works too; the repository's own list wins). An update never puts an item in Needs Me.
 - **The panel's title says what is asked of you:** "Review requested", "Re-review needed", "Changes requested", "CI failed", "Ready to merge"…
 - **One panel per pull request.** Several events on the same pull request merge into one panel.
 - **Pop-up styles:** **Island** (a dark card, the default for every kind of notification), **Hairline** (a glass card) or **Capsule** (a one-line pill that opens when you point at it), chosen per kind of notification in **Settings → Pop-ups**, with Preview and Restore Defaults. Each pop-up says who did what and where: the repository, branch, who said it and what (your @login highlighted), then a **Next:** line with what it needs from you (or "Nothing to do"), with a detail card when you point at it and a **Snooze ⌄** menu that brings it back later. State is always a symbol and a word, never colour alone.
@@ -191,7 +192,7 @@ app is never interrupted. Everything else is listed in [Activity](#activity) wit
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-popups-dark.png"><img src="docs/screenshots/settings-popups.png" width="560" alt="Settings, Pop-ups tab: a style and a Preview button for each kind of notification, the Updates in a group choice (Click to expand), and Restore Defaults"></picture></p>
 
-- **On each panel:** **Open** (opens the pull request and marks it read), **Snooze ⌄** (hides it now and shows the same pop-up again in 15 minutes, 1 hour, 3 hours or tomorrow at 9:00, marked "Snoozed … ago"; **When it changes** waits for the next update; **Mute this PR…**), **Mute PR** (**Mute Issue** on an issue), and a close button. Every button has a tooltip.
+- **On each panel:** **Open** (opens the pull request and marks it read), **Snooze ⌄** (hides it now and shows the same pop-up again in 15 minutes, 1 hour, 3 hours or tomorrow at 9:00, marked "Snoozed … ago"; **When it changes** waits for the next update; **Mute this PR…**), **Mute PR** (**Mute Issue**, **Mute Discussion**), and a close button. Every button has a tooltip.
 - **Review reminders:** while a review or re-review waits on you (a team request too, while its notification is on), the panel shows again every 15, 30, 60 (default), 120 or 240 minutes, or never. It stops when you review, the request is removed, the pull request is merged or closed, or you mute or snooze it. Once a review rule of yours has started an agent at the current head commit, reminders for that pull request come at most once a day (PullPing sees the session start, not finish); new commits, a new review request or a new comment bring back the usual interval. There is none while it is the author's turn, that is when your last review or comment is newer than the latest commit, review request and author's comment or reply (a question you asked, say): the pull request stays in Needs Me, and reminders come back with the author's next commit, request, comment or reply. A reminder comes right after PullPing checks GitHub, and a review panel left on screen closes by itself once you have reviewed.
 - **Remind Me** (row menu, Pull Request menu, ⌃⌘R or R): at the time you pick, the pull request is new and in Needs Me again, with an Alert panel titled **Reminder** (and your phone, if you tick Reminder in Settings → Phone). Reading it ends the reminder.
 - **Mute** keeps a pull request listed but silences its panels and reminders and leaves it out of the menu-bar count.
@@ -200,6 +201,26 @@ app is never interrupted. Everything else is listed in [Activity](#activity) wit
 - **Pause:** right-click the menu-bar icon → **Pause Notifications** for 1 hour, 3 hours or until tomorrow 9:00. Panels, phone notifications and reminders stay quiet until then.
 - **Phone (ntfy):** in **Settings → Phone**, enter a server (default `https://ntfy.sh`) and a topic, subscribe to the same topic in the ntfy phone app, then tick the kinds of event to send, for your own pull requests and for others. Nothing is sent until you tick one. Sends follow the same rules as panels (never your own actions, never muted, snoozed or paused pull requests) but are chosen per kind of event, not per reason, so a merge can still go to your phone. An optional access token (for a protected server) and a fallback topic URL (used when the server fails) are kept in your login keychain. **Send Test Notification** checks the setup.
 - Your own actions never notify you. **Ignore bots** (`pullping settings set ignoreBots true`) keeps events by bots and CI results just as quiet. An optional sound plays once when panels appear. Every action on a panel also exists in the menu-bar panel and the menus, for keyboard and VoiceOver use.
+
+### Discussions
+
+**Settings → Notifications → Track discussions** (off by default) follows the open discussions in your watched
+repositories, the same list as the watched issues (**Settings → Repositories**). They get a list of their own: Started by
+Me, Taking Part and In Watched Repositories. A new discussion by a person is a banner; comments and replies notify where
+you started it or wrote in it, mentions always; the rest of a discussion you only watch shows as a dot and in Activity.
+What was open before you turned it on is listed quietly.
+
+- A fine-grained token needs **Discussions: Read** (Read and write to post a drafted reply). Without it the account shows
+  "Missing Discussions permission" and everything else keeps working.
+- PullPing reads the last 20 comments of a discussion and the last 10 replies of each. A reply under an older comment is
+  not an event of its own; the discussion still shows as updated.
+- GitHub doesn't say who closed or reopened a discussion, so where that could have been you, it stays quiet.
+
+### Waiting for My Reply
+
+A section of Needs Me with the open issues and discussions in repositories you own where someone else wrote last. Reading
+one doesn't take it off; your reply, closing it, or Mute does. Bots don't count. It never notifies, and
+**Settings → Menu Bar** leaves it out of the count.
 
 ### Activity
 
@@ -465,8 +486,12 @@ whenever yours is requested; it then drafts one review per head commit.
 repository's labels (no diff), and the run ends in **Triage draft ready**. Review Draft… opens the reply; edit it and
 **Post Comment** posts it as one comment on the issue (the same one-time question per account). The kind of issue and
 the suggested labels show above the reply in the draft window; labels, assignment and closing stay suggestions. A rule
-can triage every new issue (`--on issueOpened --background triage`, **Triage a new issue in the background** in the
-rule editor); it triages each issue once.
+can triage every new issue (`--on issueOpened --background triage`, **Triage an issue or a discussion in the background**
+in the rule editor); it triages each issue once.
+
+**Draft a Reply in Background** is in the same menu on open discussions: the agent reads the discussion, its comments and
+replies, and **Post Comment** posts your edited reply as one new comment there. A rule does it only when its
+**Applies to** has Discussions.
 
 Limits: at most 2 runs at once and 10 waiting, 20 runs a day (Settings; automatic and manual together), 10 minutes
 per run (then it stops: "timed out"). Cancel Background Review in the same menu stops one; quitting PullPing
@@ -540,6 +565,7 @@ The [Live connection](#live-connection) plugin also brings [a skill](plugin/pull
 | `{main_dir}` | The clone's main worktree |
 | `{worktree_dir}` | The worktree with the pull request's branch checked out, else `{main_dir}` |
 | `{is_issue}` | `true` or `false` |
+| `{item}` | `pull request`, `issue` or `discussion` |
 | `{head_sha}` | The head commit |
 | `{event}`, `{event_label}` | `reviewApproved`, `Review approved`; `manual`, `Manual run` from the menu |
 | `{account}` | Your login on that account |
@@ -584,6 +610,9 @@ An automation lets an event on GitHub start a process on your Mac, so PullPing k
   the last error), at most its number of
   successful runs per pull request, and at most 3 automatic starts per check (setting `autoRunsPerPoll`); the rest
   queue and start on the next checks.
+- **New kinds of item stay out until you say so.** A rule and Handle with Agent act on pull requests and issues. Discussions
+  are off for each of them until you tick them under **Applies to** (`--applies-to involved,issues,discussions`); a hook
+  follows the one item it was made for.
 - **Agents' automations show.** Automations written by agents are marked CLI in Settings, and the first time one is
   set to run automatically PullPing tells you.
 - **The usual switches apply.** Pause, mute (a muted repository too), snooze, hide and turning an account off stop automations too. An automatic
@@ -634,7 +663,7 @@ only through the toggle you turn on yourself.
 - **Fine-grained tokens and CI.** CI status may be incomplete with fine-grained tokens; use a classic token when CI matters.
 - **Sign in with GitHub** tokens can be blocked by organizations that restrict OAuth apps until an owner approves PullPing. Personal access tokens always work.
 - **GitHub.com only.** GitHub Enterprise Server is not supported yet.
-- **Issues in your repositories.** At most 20 Other Repositories and 20 Excluded Repositories. When the watched repositories hold more than 500 open issues, PullPing starts with the 500 newest and then follows every newer one; older ones are not listed.
+- **Issues in your repositories.** At most 20 Other Repositories and 20 Excluded Repositories. When the watched repositories hold more than 500 open issues, PullPing starts with the 500 newest and then follows every newer one; older ones are not listed. For discussions it is the 500 last updated.
 - **Rate limit.** GitHub gives each token a budget of 5,000 API points per hour; PullPing uses a small fraction. When a token runs low it pauses refreshing until the limit resets and shows "Rate limited" on the account.
 - **Not notarized.** See [First launch](#first-launch).
 

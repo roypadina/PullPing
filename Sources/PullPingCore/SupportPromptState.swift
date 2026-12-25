@@ -69,7 +69,7 @@ public struct SupportPromptState: Codable, Equatable, Sendable {
     /// Your pull request merged (by anyone, you too) or approved = success; changes requested, CI failed or conflicts on
     /// yours = stress. Seeded history is neither.
     public static func moment(_ event: PREvent, pr: TrackedPR) -> Moment? {
-        guard event.seeded != true, !pr.isIssue, pr.roles.contains(.author) else { return nil }
+        guard event.seeded != true, pr.isPullRequest, pr.roles.contains(.author) else { return nil }
         if event.kind == .merged || (event.kind == .reviewApproved && !event.isOwn) { return .success }
         return Notify.reason(event, pr: pr).map(trouble.contains) == true ? .stress : nil
     }
@@ -77,7 +77,7 @@ public struct SupportPromptState: Codable, Equatable, Sendable {
     /// The receipt's "Kept quiet": others' updates, and bot or CI events `ignoreBots` silenced, that asked nothing of you and
     /// had no panel. Seeded history is neither.
     public static func keptQuiet(_ events: [PREvent], pr: TrackedPR, pinged: [PREvent]) -> Int {
-        events.filter { e in (!e.isOwn || e.bot == true) && e.seeded != true && Notify.reason(e, pr: pr) == nil && !pinged.contains { $0.id == e.id } }.count
+        events.filter { e in (!e.isOwn || e.bot == true) && e.seeded != true && Notify.reason(e, pr: pr, updates: UpdateRules(kinds: [])) == nil && !pinged.contains { $0.id == e.id } }.count
     }
 
     /// The receipt's "Agent runs started": rule and agent runs that started, one per run (a background run's first step;

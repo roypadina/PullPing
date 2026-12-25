@@ -471,7 +471,7 @@ final class AutomationMatcherTests: XCTestCase {
         a.sessionID = Automation.linkedSession
         var tracked = pr(mine: false)
         tracked.headOID = "b"
-        let link = SessionLink(pr: PRRef(repo: tracked.repo, number: tracked.number), agent: .claude, sessionID: "sess-1", cwd: "/tmp", setAt: t0, source: "t", by: "")
+        let link = SessionLink(pr: tracked.ref, agent: .claude, sessionID: "sess-1", cwd: "/tmp", setAt: t0, source: "t", by: "")
         let ran = RunRecord(automationID: a.id, prID: "PR_1", eventID: "old", at: t0, ok: true, detail: "", head: "a")
         func plan(_ working: Set<String>, _ event: PREvent) -> (auto: Int, queued: Int, skipped: Int) {
             let p = AutomationMatcher.plan(events: [event], prs: ["PR_1": tracked], automations: [a], runs: [ran], settingsEnabled: true, paused: false,
@@ -649,15 +649,15 @@ final class AutomationMatcherTests: XCTestCase {
     /// Handle with Agent's buttons: a panel with one event of the handler's kinds; [] = every kind (files from before the choice).
     func testHandlerEvent() {
         var handler = Automation.defaultHandler()
-        XCTAssertEqual(handler.handlerEvent(in: [event("a", .comment)])?.kind, .comment)
-        XCTAssertNil(handler.handlerEvent(in: [event("a", .ciPassed)]))
-        XCTAssertNil(handler.handlerEvent(in: []))
-        XCTAssertEqual(handler.handlerEvent(in: [event("a", .comment), event("b", .ciPassed), event("c", .merged)])?.id, "a")  // the matching one
-        XCTAssertEqual(handler.handlerEvent(in: [event("a", .comment), event("b", .ciFailed)])?.id, "b")  // the last matching one
-        XCTAssertEqual(handler.handlerEvent(in: [event("a", .reviewReminder)])?.kind, .reviewReminder)  // follows reviewRequested
+        XCTAssertEqual(handler.handlerEvent(in: [event("a", .comment)], on: pr())?.kind, .comment)
+        XCTAssertNil(handler.handlerEvent(in: [event("a", .ciPassed)], on: pr()))
+        XCTAssertNil(handler.handlerEvent(in: [], on: pr()))
+        XCTAssertEqual(handler.handlerEvent(in: [event("a", .comment), event("b", .ciPassed), event("c", .merged)], on: pr())?.id, "a")  // the matching one
+        XCTAssertEqual(handler.handlerEvent(in: [event("a", .comment), event("b", .ciFailed)], on: pr())?.id, "b")  // the last matching one
+        XCTAssertEqual(handler.handlerEvent(in: [event("a", .reviewReminder)], on: pr())?.kind, .reviewReminder)  // follows reviewRequested
         handler.kinds = [.ciFailed]
-        XCTAssertNil(handler.handlerEvent(in: [event("a", .comment), event("b", .reviewReminder)]))
+        XCTAssertNil(handler.handlerEvent(in: [event("a", .comment), event("b", .reviewReminder)], on: pr()))
         handler.kinds = []
-        XCTAssertEqual(handler.handlerEvent(in: [event("a", .ciPassed), event("b", .merged)])?.id, "b")
+        XCTAssertEqual(handler.handlerEvent(in: [event("a", .ciPassed), event("b", .merged)], on: pr())?.id, "b")
     }
 }

@@ -34,8 +34,8 @@ extension AutomationCLI {
     static let prHelp = """
         Usage: pullping pr mute|unmute|hide|unhide|read <ref> | pr snooze <ref> 15m|1h|3h|tomorrow
 
-        What the pull request (or issue) menu does, for a tracked item: <ref> is a URL or owner/repo#number. The change is
-        queued for the app: applied within 30 seconds, or at the next launch when PullPing is not running.
+        What the menu of a pull request, issue or discussion does, for a tracked item: <ref> is a URL or owner/repo#number (a
+        discussion only by its URL). The change is queued for the app: applied within 30 seconds, or at the next launch when PullPing is not running.
         """
 
     static let reposHelp = """
@@ -170,12 +170,12 @@ extension AutomationCLI {
         } else {
             let actions: [String: StateRequest.Action] = ["mute": .mute, "unmute": .unmute, "snooze": .snooze, "hide": .hide, "unhide": .unhide, "read": .read]
             guard let action = actions[command] else { throw Usage(message: "unknown pr command '\(command)'") }
-            guard let ref = parseRef(target) else { throw Usage(message: "expected a pull request URL or owner/repo#number, got \(target)") }
+            guard let ref = parseRef(target) else { throw Usage(message: "expected a pull request, issue or discussion URL or owner/repo#number, got \(target)") }
             let snooze = action == .snooze ? positional.dropFirst().first : nil
             guard positional.count == (action == .snooze ? 2 : 1), snooze.map(StateRequest.snoozeWords.contains) ?? true else {
                 throw Usage(message: action == .snooze ? "snooze needs <ref> 15m|1h|3h|tomorrow" : "\(command) takes one pull request")
             }
-            request = StateRequest(action: action, target: "\(ref.repo)#\(ref.number)", snooze: snooze, at: now)
+            request = StateRequest(action: action, target: ref.text, snooze: snooze, at: now)
             guard !request.ids(in: state()).isEmpty else { throw Failure(message: "\(request.target) is not tracked") }
         }
         request.by = values["by"] ?? env["CLAUDE_CODE_SESSION_ID"] ?? ""

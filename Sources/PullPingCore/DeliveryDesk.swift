@@ -63,7 +63,7 @@ public struct DeliveryDesk: Sendable {
         }
         // A hook that names its own session does not follow the pull request's link.
         if r.ruleID == Automation.handlerID || file.automations.first(where: { $0.id == r.ruleID })?.usesLinkedSession == true {
-            f.link = file.link(for: r.repo, number: r.number)
+            f.link = file.link(for: r.ref)
         }
         f.launchError = launchError
         f.exit = r.runID.flatMap { exit($0) }
@@ -168,7 +168,7 @@ extension PendingDelivery {
     /// The pull request as far as a resume needs it (it may have left tracking since).
     public var pull: TrackedPR {
         var pr = TrackedPR(id: prID, accountID: ruleID, firstTrackedAt: createdAt)
-        (pr.repo, pr.number, pr.headOID) = (repo, number, head)
+        (pr.repo, pr.number, pr.headOID, pr.isDiscussion) = (repo, number, head, ref.discussion == true)
         if let url = URL(string: url) { pr.url = url }
         return pr
     }

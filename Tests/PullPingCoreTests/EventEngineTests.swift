@@ -333,7 +333,7 @@ final class EventEngineTests: XCTestCase {
         var events: [PREvent]
         (pr, events) = diff(pr, mine(.success, "UNKNOWN"))
         XCTAssertEqual(events.map(\.kind), [.ciPassed])
-        XCTAssertNil(Notify.reason(events[0], pr: pr), "not mergeable yet: Activity only")
+        XCTAssertNil(Notify.reason(events[0], pr: pr, updates: UpdateRules()), "not mergeable yet: Activity only")
         (pr, events) = diff(pr, mine(.success, "CLEAN"))
         XCTAssertEqual(events.map(\.id), ["ready:aaa1111"])
         XCTAssertEqual(events.first.map { [$0.kind.label, $0.actor] }, ["Ready to merge", "CI"])
