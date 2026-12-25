@@ -219,8 +219,9 @@ What was open before you turned it on is listed quietly.
 ### Waiting for My Reply
 
 A section of Needs Me with the open issues and discussions in repositories you own where someone else wrote last. Reading
-one doesn't take it off; your reply, closing it, or Mute does. Bots don't count. It never notifies, and
-**Settings → Menu Bar** leaves it out of the count.
+one doesn't take it off; your reply, closing it, or Mute does. Bots don't count, unless you turn on **Settings →
+Notifications → Count issues opened by bots**: then an issue a bot opened and nobody answered is listed too, such as a bug
+report an app filed. It never notifies, and **Settings → Menu Bar** leaves it out of the count.
 
 ### Activity
 
@@ -512,6 +513,17 @@ A rule, the same as one written in Settings:
 pullping rule add --name "Fix failing CI" --on ciFailed --scope mine --repos octo-org/\*
 ```
 
+**Wait before starting** (`--delay 30m`, `2h` or `1d`, at most 7 days; off by default) holds a rule's automatic runs.
+Nothing starts, opens or reaches a session until the time is over. It counts from the first event; more events on the same
+pull request in that time are the same run, with the newest commit. When the time comes PullPing checks again: if you
+reviewed it meanwhile, the request was withdrawn, it was closed or the rule is off, nothing starts and Activity says why.
+The pop-up and the pull request's details say "Starts at 14:30", with **Run Now** and **Cancel** (`pullping runs --waiting`,
+`pullping run now|cancel <id>`). The wait survives a restart and sleep, and a run you start by hand ignores it:
+
+```bash
+pullping rule add --name "Review for me" --on reviewRequested --auto --delay 30m
+```
+
 A rule on new issues in your repositories (`issueOpened` fires only on issues opened by someone else, so `--scope mine`
 never matches it):
 
@@ -543,16 +555,32 @@ Runs), `pullping automations on|off|status`, `pullping automations focus show|ke
 on|off|status|set|run|list|cancel` and `pullping drafts list|show|discard` ([background runs](#background-runs-and-drafts);
 `background run review|summarize|triage --pr <ref> --dry-run` prints the agent's command line and prompt; no command posts a draft) and
 `pullping activity` (the [Activity](#activity) list), `pullping analytics` (what you do with pop-ups and how automations
-run; local only, no titles or text). Every app setting and switch has one too: `pullping settings list|get|set|reset|path`
-(e.g. `settings set ignoreBots true`; a value PullPing would not keep is refused), `pullping accounts list|enable|disable`,
+run; local only, no titles or text). Every setting is there too (next section), and `pullping accounts list|enable|disable`,
 `pullping pr mute|unmute|snooze|hide|unhide|read <ref>` and `pullping repos mute|unmute|exclude|include <owner/name>`;
 tokens and sign-in stay in Settings → Accounts. Every reader takes `--json` and
 prints what `automations.json` stores, so an agent can read an automation and write it back with flags.
 `pullping --help`, `pullping rule --help` and `pullping hook --help` list every option (Codex: `--agent codex --session
-<thread id>`; `--auto` starts without asking). It works while PullPing is not running: the app picks changes up within
-30 seconds. Automations written from the command line are marked **CLI** in Settings, and the first time one is set to
+<thread id>`; `--auto` starts without asking). It works while PullPing is not running: a running app picks changes up at once. Automations written from the command line are marked **CLI** in Settings, and the first time one is set to
 run automatically PullPing tells you.
 The [Live connection](#live-connection) plugin also brings [a skill](plugin/pullping/skills/pullping/SKILL.md) with these recipes.
+
+### Every setting from the command line
+
+Everything in the Settings window, the automations' own settings included, is a key of `pullping settings`:
+
+```bash
+pullping settings list                                      # value (* = changed), default, allowed values, what it does
+pullping settings set updateKinds --add newCommits          # one entry of a list; a,b,c replaces it
+pullping settings set updateKindsByRepo '{"octo-org/widgets":["merged","closed"]}' --merge
+pullping settings export pullping.json                      # settings, rules, which accounts are on
+pullping settings import pullping.json --dry-run            # prints each change as key: old → new
+```
+
+`describe [<key>] --json` gives an agent key, value, default, allowed values and help; `reset <key>` goes back to the
+default. A value the setting doesn't allow is refused with the allowed ones, and nothing changes. An import checks the
+whole file first, then applies all of it or nothing. An export never holds a token, a linked session or a hook, and leaves
+the ntfy topic out. A change reaches the running app at once, and the app never writes over it: it saves only what you
+changed in the window. Tokens and sign-in stay in Settings → Accounts.
 
 ### Prompt placeholders
 
@@ -681,7 +709,7 @@ only through the toggle you turn on yourself.
 - a random ID made on your Mac (not tied to you, your Mac or your GitHub accounts), the day, the app version and build, the macOS major version (for example 27), Apple Silicon or Intel, and your language;
 - how long ago you first ran a version with the Ko-fi card (about when you installed), in ranges (0, 1, 2–7, 8–30, 31–90, 91+ days);
 - which of my other apps are installed on this Mac: only their names, checked against a fixed list of my apps (for example MeetAlert or PullPing);
-- which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as how many accounts, the check interval, phone push on/off, Ignore bots, the pop-up style per case and how many rules; also the mark-as-read delay, the per-reason notification styles summed up (how many are alerts or off), phone push choices counted, whether a phone token or fallback is set, accounts turned off or signed in with OAuth, the agent handler (on, Claude or Codex, ask or auto), automatic-run focus, background runs and their daily cap (default or changed), how many open targets and prompt overrides, rule modes counted, how many rules and hooks have their own show/keep focus, the handler's focus, and how many hooks ([the full list](Sources/PullPing/UsageSettings.swift), `usageSettings()`);
+- which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as how many accounts, the check interval, phone push on/off, Ignore bots, the pop-up style per case and how many rules; also the mark-as-read delay, the per-reason notification styles summed up (how many are alerts or off), phone push choices counted, whether a phone token or fallback is set, accounts turned off or signed in with OAuth, the agent handler (on, Claude or Codex, ask or auto), automatic-run focus, background runs and their daily cap (default or changed), how many open targets and prompt overrides, rule modes counted, how many rules and hooks have their own show/keep focus, the handler's focus, how many hooks, how many rules wait before starting, whether discussions are tracked, how many kinds of update are ticked and how updates show ([the full list](Sources/PullPing/UsageSettings.swift), `usageSettings()`);
 - how PullPing was installed (Homebrew, downloaded into Applications, or elsewhere; found from Homebrew's folder names and links, no file is read) and its update settings (automatic checks on, off or not asked yet, automatic install on/off, whether you skipped a version);
 - counts since the last report: launches, launches after a run that did not quit normally (a crash, force quit or power loss), Settings, the Guide and What's New opened by you, pop-ups shown, opened, snoozed, muted and closed, main windows opened, agent runs started, and which button you chose on the feedback and Ko-fi cards.
 

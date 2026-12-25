@@ -227,7 +227,7 @@ extension TrackedPR {
 }
 
 /// The last person (never a bot) to write on an open issue or discussion in a repository I own: its newest comment or reply,
-/// else its opening.
+/// else its opening; an empty `login` when that is nobody or not known.
 public struct LastWord: Codable, Sendable, Equatable {
     public var login: String
     public var at: Date
@@ -235,7 +235,11 @@ public struct LastWord: Codable, Sendable, Equatable {
     public var waits: Bool
     /// The item's `updatedAt` it was read at; a later one reads it again.
     public var seen: Date
-    public init(login: String, at: Date, waits: Bool, seen: Date) { self.login = login; self.at = at; self.waits = waits; self.seen = seen }
+    /// A bot opened it and no person wrote on it: such an issue waits only with `AppSettings.countBotIssues`.
+    @FalseIfMissing public var botOnly = false
+    public init(login: String, at: Date, waits: Bool, seen: Date, botOnly: Bool = false) {
+        self.login = login; self.at = at; self.waits = waits; self.seen = seen; self.botOnly = botOnly
+    }
 }
 
 /// What a pop-up showed when it was snoozed, to show it again: its events (review reminders are not in `events`, so they are

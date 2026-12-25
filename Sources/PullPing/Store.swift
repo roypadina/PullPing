@@ -209,6 +209,8 @@ final class Store {
     @ObservationIgnored private let persist: Bool
     @ObservationIgnored private var poller: Poller?
     @ObservationIgnored private var clock: Timer?
+    @ObservationIgnored private var configObserver: NSObjectProtocol?
+    @ObservationIgnored private var pickUpSoon: Task<Void, Never>?
     /// Rules and agent hooks, shared with the `pullping hook` CLI; memory only when `!persist`.
     @ObservationIgnored let automationStore: AutomationStore
     /// Runs being launched, by automation · pull request · event (handler: "handler|<pull request>"): a double click starts one.
@@ -236,6 +238,8 @@ final class Store {
     @ObservationIgnored private var trackedLinks: Set<String> = []
     /// The clones under Repository Folders (`RepoLocator`), rescanned at a launch when older than a minute or the folders changed.
     @ObservationIgnored private var repoIndex: RepoIndex?
+    /// Delayed runs that already asked for a check of GitHub when their time came (`RuleDelay.unchecked`).
+    @ObservationIgnored var askedDelays: Set<String> = []
     /// Earlier-session searches run one at a time, after the previous one.
     @ObservationIgnored private var search: Task<Void, Never>?
     @ObservationIgnored private var finding: Set<String> = []
@@ -251,16 +255,20 @@ final class Store {
     /// Earlier sessions found per pull request (`SessionFinder`), misses too; kept 10 minutes.
     private(set) var found: [String: (candidate: SessionCandidate?, scanned: Int, at: Date)] = [:]
 
+    /// Where `settings` and `accounts` are saved, with the lock the `pullping` command takes too; nil when `!persist` (tests set one).
+    @ObservationIgnored var prefs: Prefs?
+    /// `reloadPrefs` takes in what is stored: nothing to save.
+    @ObservationIgnored private var loadingPrefs = false
     /// Saved merged with what is stored (`Account.merged`, `AppSettings.merged`): a `pullping accounts|settings` change since the
-    /// last reload survives the save, and comes into these on the next tick (`reloadPrefs`).
+    /// last reload survives the save, and comes into these with the next reload (`pickUp`).
     var accounts: [Account] {
         didSet {
-            if persist { Account.save(Account.merged(stored: UserDefaults.standard.data(forKey: DefaultsKey.accounts), old: oldValue, new: accounts)) }
+            if !loadingPrefs { prefs?.save(accounts, was: oldValue) }
             pruneRepoFilters()
         }
     }
     var settings: AppSettings {
-        didSet { if persist { AppSettings.merged(stored: UserDefaults.standard.data(forKey: DefaultsKey.settings), old: oldValue, new: settings).save() } }
+        didSet { if !loadingPrefs { prefs?.save(settings, was: oldValue) } }
     }
     private(set) var tracked: TrackedState
     /// Re-read from disk with `tracked` (no cache): a CLI change shows within one clock tick.
@@ -297,6 +305,7 @@ final class Store {
         self.accounts = accounts
         self.settings = settings
         self.persist = persist
+        prefs = persist ? .app() : nil
         tracked = state.state
         automationStore = AutomationStore(url: persist ? AutomationStore.defaultURL : nil)
         automationFile = automationStore.load()
@@ -331,6 +340,17 @@ final class Store {
         syncing = !accounts.filter(\.enabled).isEmpty
         Task { await poller.start(accounts: { await self.accounts }, onReport: { await self.handle($0) }) }
         startClock()
+        // `pullping` changed something. The message itself says nothing that is used, and a flood of them is one look per quarter second.
+        configObserver = DistributedNotificationCenter.default().addObserver(forName: ConfigChange.name, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard self.pickUpSoon == nil else { return }
+                self.pickUpSoon = Task {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    self.pickUpSoon = nil
+                    self.pickUp()
+                }
+            }
+        }
         compactActivity()
         applyRequests()  // queued while PullPing was not running
         // Runs that were running when PullPing quit stay interrupted; the queue goes on.
@@ -484,14 +504,16 @@ final class Store {
         let stacks = Set(Stacks.keys(tracked.prs).keys)
         let missed = report.offline ? [] : catchUp(report.events, started: resumed)
         let agents = await liveAgents(), workingSessions = working(agents, linked: automationFile.sessions)
-        let plan = AutomationMatcher.plan(events: report.events, prs: tracked.prs, automations: automationFile.automations, runs: automationFile.runs,
+        var plan = AutomationMatcher.plan(events: report.events, prs: tracked.prs, automations: automationFile.automations, runs: automationFile.runs,
                                           settingsEnabled: automationFile.enabled, paused: isPaused, accounts: accounts, now: now,
                                           sessions: automationFile.sessions, background: automationFile.background.enabled,
                                           queue: automationFile.queuedRuns + missed, budget: settings.autoRunsPerPoll, started: resumed, stacked: stacks,
-                                          working: { workingSessions.contains($0) })
+                                          working: { workingSessions.contains($0) },
+                                          refreshed: { [tracked] in (tracked.lastPollAt[$0] ?? .distantPast) >= report.startedAt })
         let wasQueued = Set(automationFile.queuedRuns.map { "\($0.event.prID)|\($0.event.id)" })
-        saveQueue(plan.queued, logged: plan.auto + plan.offers + plan.limited + plan.failed + plan.skipped.map { $0.0 })
-        let going = Set((plan.auto.map(\.event) + plan.queued.map(\.event)).map { "\($0.prID)|\($0.id)" })
+        let taken = saveQueue(plan.queued, logged: plan.auto + plan.offers + plan.limited + plan.failed + plan.skipped.map { $0.0 })
+        plan.auto.removeAll { taken.contains("\($0.automation.id)|\($0.pr.id)") }
+        let going = Set((plan.auto.map(\.event) + plan.queued.filter { $0.delay == nil }.map(\.event)).map { "\($0.prID)|\($0.id)" })
         record(missed.filter { going.contains("\($0.event.prID)|\($0.event.id)") }.compactMap { q in
             guard let pr = tracked.prs[q.event.prID], let a = automationFile.automations.first(where: { $0.id == q.automationID }) else { return nil }
             var entry = ActivityEntry(run: a, pr: pr, account: account(pr.accountID)?.login ?? "", event: q.event.kind, error: nil, at: Date())
@@ -667,11 +689,16 @@ final class Store {
 
     /// Saves the run queue before any launch (a queued run that starts now leaves it, so it can't start twice) and logs
     /// each run that joins the queue, and each that leaves it without starting. `logged`: the ones that started or have their
-    /// own line.
-    private func saveQueue(_ queue: [QueuedRun], logged: [AutomationMatcher.Match]) {
+    /// own line. Returns the delayed runs ("rule|pull request") that a `pullping run now|cancel` took meanwhile: not to start here.
+    private func saveQueue(_ queue: [QueuedRun], logged: [AutomationMatcher.Match]) -> Set<String> {
         let old = automationFile.queuedRuns
-        guard queue != old else { return }
-        automationStore.mutate { $0.queuedRuns = queue }
+        guard queue != old else { return [] }
+        let (saved, taken) = automationStore.mutate { file in
+            let gone = Set(old.compactMap { $0.delay?.id }).subtracting(file.queuedRuns.compactMap { $0.delay?.id })
+            file.queuedRuns = queue.filter { q in q.delay.map { !gone.contains($0.id) } ?? true }
+            return (file.queuedRuns, old.filter { q in q.delay.map { gone.contains($0.id) } ?? false })
+        }
+        let queue = saved, now = Date()
         automationFile.queuedRuns = queue
         func key(_ q: QueuedRun) -> String { "\(q.automationID)|\(q.event.prID)|\(q.event.id)" }
         // A newer event replaced it: still one run, not a dropped one.
@@ -681,10 +708,19 @@ final class Store {
             q.firstReview != nil && (queue.map(\.event) + logged.map(\.event)).contains { $0.prID == q.event.prID && $0.id == q.event.id }
         }
         let ran = Set(logged.map { key(QueuedRun(automationID: $0.automation.id, event: $0.event)) })
-        let new = queue.filter { q in !old.contains { key($0) == key(q) && ($0.until == nil) == (q.until == nil) && ($0.firstReview == nil) == (q.firstReview == nil) } }
-        let joined = new.map { q in (q, q.firstReview != nil ? "waits for the first review here to end, a day at most" : q.until.map { "waits until \($0.formatted(date: .omitted, time: .shortened)): this rule ran here less than \(Int(AutomationMatcher.cooldown / 60)) minutes ago" }
-            ?? "queued: over \(max(1, settings.autoRunsPerPoll)) automatic runs this poll (setting autoRunsPerPoll); starts on a later poll") }
-        let left = old.filter { !replaced($0) && !goesOn($0) && !ran.contains(key($0)) }.map { ($0, "queued run dropped: no longer matches or may not run (rule off, already ran, pull request muted or gone)") }
+        // A delayed run says it once, not for each event that joins it.
+        func same(_ a: QueuedRun, _ b: QueuedRun) -> Bool { b.delay != nil ? a.delay?.id == b.delay?.id : key(a) == key(b) }
+        func delayWords(_ q: QueuedRun) -> String? {
+            guard q.delay != nil, let a = automationFile.automations.first(where: { $0.id == q.automationID }) else { return nil }
+            let at = RuleDelay.due(q, a, pr: tracked.prs[q.event.prID])
+            return at > now ? "\(RuleDelay.words(startsAt: at, now: now)): this rule waits \(RuleDelay.words(a.delayMinutes)) before it starts" : nil
+        }
+        let new = queue.filter { q in !old.contains { same($0, q) && ($0.until == nil) == (q.until == nil) && ($0.firstReview == nil) == (q.firstReview == nil) } }
+        let joined = new.map { q in (q, delayWords(q) ?? (q.firstReview != nil ? "waits for the first review here to end, a day at most" : q.until.map { "waits until \($0.formatted(date: .omitted, time: .shortened)): this rule ran here less than \(Int(AutomationMatcher.cooldown / 60)) minutes ago" }
+            ?? "queued: over \(max(1, settings.autoRunsPerPoll)) automatic runs this poll (setting autoRunsPerPoll); starts on a later poll")) }
+        // A delayed run may have started with a newer event.
+        func told(_ q: QueuedRun) -> Bool { q.delay == nil ? ran.contains(key(q)) : taken.contains(q) || logged.contains { $0.automation.id == q.automationID && $0.pr.id == q.event.prID } }
+        let left = old.filter { !replaced($0) && !goesOn($0) && !told($0) }.map { ($0, "queued run dropped: no longer matches or may not run (rule off, already ran, pull request muted or gone)") }
         record((joined + left).compactMap { q, text in
             guard let pr = tracked.prs[q.event.prID], let a = automationFile.automations.first(where: { $0.id == q.automationID }) else { return nil }
             var entry = ActivityEntry(run: a, pr: pr, account: account(pr.accountID)?.login ?? "", event: q.event.kind, error: nil, at: Date())
@@ -692,6 +728,7 @@ final class Store {
             entry.error = text
             return entry
         })
+        return Set(taken.map { "\($0.automationID)|\($0.event.prID)" })
     }
 
     /// Starts each waiting run that still may, once; logs the ones dropped. Returns the runs it started, so this poll's plan gives
@@ -738,11 +775,19 @@ final class Store {
         return result.start
     }
 
+    /// Count issues opened by bots was switched: what is tracked follows at once, without asking GitHub.
+    func applyBotIssues() {
+        state.countBotIssues(settings.countBotIssues)
+        reload()
+    }
+
     func reload() {
         tracked = state.state
         automationFile = automationStore.load()
+        if dropCancelledDelays() { automationFile = automationStore.load() }
         now = Date()
         pruneRepoFilters()
+        NotificationPanels.shared.refreshDelayed(from: self)
         noticeCLIAutomations()
         noticeCLIBackground()
     }
@@ -784,10 +829,11 @@ final class Store {
             let scope = switch a.scope { case .any: items; case .mine: "your \(items)"; case .others: "others' \(items)" }
             let place = a.pr?.words ?? scope + (a.repos.isEmpty ? "" : " in \(a.repos.joined(separator: ", "))")
             let by = a.by.isEmpty ? "" : " (by \(a.by.count > 12 ? a.by.prefix(12) + "…" : a.by))"
+            let wait = a.delay > 0 ? " \(RuleDelay.words(a.delayMinutes)) after" : " when"
             let does = a.backgroundAction.map { "drafts a \($0 == .review ? "review" : $0 == .triage ? "triage reply" : "summary") in the background (it posts nothing)" }
                 ?? (a.usesLinkedSession ? "resumes the pull request's linked session" : "starts \(AutomationCLI.agentWord(a)) in \(a.launcher.title)")
             NotificationPanels.shared.show(
-                note: "Added from the command line\(by). PullPing \(does) without asking when \(kinds) arrives on \(place).",
+                note: "Added from the command line\(by). PullPing \(does) without asking\(wait) \(kinds) arrives on \(place).",
                 title: "\(a.name) runs automatically", id: a.id,
                 actions: [PanelAction(id: a.id, title: "Open Settings") { SettingsWindow.shared.show(tab: "Automations") }])
         }
@@ -960,10 +1006,8 @@ final class Store {
                 return pr.state != .open && pruneAt.timeIntervalSince(pr.closedAt ?? pruneAt) > 3600
             }
         }
-        reloadPrefs()
-        applyRequests()
-        reload()
-        pumpBackground()  // runs queued from the command line, and its cancels
+        pickUp()
+        if wantsDelayPoll() { poll(.timer) }
         if persist, !automationFile.stackRuns.isEmpty { releaseStacks() }
         if persist { lookAtSessions() }
         followDeliveries()
@@ -993,17 +1037,34 @@ final class Store {
         for snoozed in back { show(snoozed.events, snoozedAt: snoozed.at) }
     }
 
-    /// `pullping settings|accounts` writes from another process: what is stored, when it reads and differs. Compared on the clock:
+    /// What the `pullping` command wrote or queued: on the clock, and at once when it says so (`ConfigChange`).
+    func pickUp() {
+        reloadPrefs()
+        applyRequests()
+        if persist, let prefs {
+            StatusItem.shared.setVisible(prefs.flag(DefaultsKey.showMenuBarIcon) ?? true)
+            // For `pullping settings`, which can't ask macOS itself.
+            let login = LaunchAtLoginToggle.isOn
+            if prefs.flag(DefaultsKey.openAtLogin) != login { prefs.locked { prefs.set(DefaultsKey.openAtLogin, login) } }
+        }
+        reload()
+        pumpBackground()  // runs queued from the command line, and its cancels
+    }
+
+    /// `pullping settings|accounts` writes from another process: what is stored, when it reads and differs.
     /// `UserDefaults.didChangeNotification` is posted only for changes made in this process.
     private func reloadPrefs() {
-        guard persist else { return }
-        let defaults = UserDefaults.standard
-        if let disk = defaults.data(forKey: DefaultsKey.settings).flatMap({ try? JSONDecoder().decode(AppSettings.self, from: $0) }), disk != settings {
-            settings = disk
-        }
-        if let disk = defaults.data(forKey: DefaultsKey.accounts).flatMap({ try? JSONDecoder().decode([Account].self, from: $0) }), disk != accounts {
-            accounts = disk
-        }
+        guard let prefs else { return }
+        let before = settings, stored = prefs.locked { (settings: prefs.data(DefaultsKey.settings), accounts: prefs.data(DefaultsKey.accounts)) }
+        loadingPrefs = true
+        if let disk = stored.settings.flatMap({ try? JSONDecoder().decode(AppSettings.self, from: $0) }), disk != settings { settings = disk }
+        if let disk = stored.accounts.flatMap({ try? JSONDecoder().decode([Account].self, from: $0) }), disk != accounts { accounts = disk }
+        loadingPrefs = false
+        // What the Settings window does besides, when one of these changes there.
+        if before.activityDays != settings.activityDays { compactActivity() }
+        if before.countBotIssues != settings.countBotIssues { applyBotIssues() }
+        if (before.trackIssues, before.watchOwnedIssues, before.trackDiscussions) != (settings.trackIssues, settings.watchOwnedIssues, settings.trackDiscussions)
+            || before.watchedIssueRepos != settings.watchedIssueRepos || before.excludedIssueRepos != settings.excludedIssueRepos { refresh() }
     }
 
     /// `pullping pr|repos` changes (`StateRequest`), oldest first, as their menu items do them; each file goes once applied.
@@ -1018,6 +1079,7 @@ final class Store {
             case .hide, .unhide: setHidden(ids, r.action == .hide)
             case .read: markRead(ids)
             case .muteRepo, .unmuteRepo: setReposMuted([r.target], r.action == .muteRepo)
+            case .openAtLogin: if ["on", "off"].contains(r.target) { LaunchAtLoginToggle.set(r.target == "on") }
             }
             try? FileManager.default.removeItem(at: url)
         }
@@ -1472,7 +1534,7 @@ final class Store {
     /// A run that didn't start: a beep alone went unnoticed, so the pull request's pop-up (`prID`) says why in place of its
     /// buttons, or a note panel when it has none on screen (Recent Runs and the log keep it too).
     /// `reason`: the line's words on the pull request's own pop-up (no "owner/repo #n:" there), first so a cut keeps it.
-    private func runFailed(_ title: String, _ message: String, id: UUID, prID: String? = nil, reason: String? = nil) {
+    func runFailed(_ title: String, _ message: String, id: UUID, prID: String? = nil, reason: String? = nil) {
         if let failureSink { failureSink(title, message); return }
         NSSound.beep()
         if let prID, NotificationPanels.shared.setRun(prID: prID, RunLine(phase: .failed, text: "\(reason ?? message) · \(title)")) { return }

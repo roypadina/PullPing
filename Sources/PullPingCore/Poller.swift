@@ -342,7 +342,7 @@ public actor Poller {
                 : (count, t.addingTimeInterval(count == 1 ? 0 : Self.backoff(failures: count - 1, interval: Double(s.pollIntervalMinutes * 60))))
         }
         // A failure is only a missed update: the next poll asks again.
-        result.stats.lastWords = (try? await client.readLastWords(account.id, logins: logins, store: store)) ?? 0
+        result.stats.lastWords = (try? await client.readLastWords(account.id, logins: logins, countBots: s.countBotIssues, store: store)) ?? 0
         result.stats.extraCost = client.cost
         result.stats.rateLimit = client.rateLimit ?? main.stats.rateLimit
         return result

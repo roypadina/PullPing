@@ -105,12 +105,15 @@ struct SupportBox: View {
 struct LaunchAtLoginToggle: View {
     @State private var status = SMAppService.mainApp.status
 
+    static var isOn: Bool { SMAppService.mainApp.status == .enabled }
+    static func set(_ on: Bool) { try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle("Open at Login", isOn: Binding(
                 get: { status == .enabled },
                 set: { on in
-                    try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                    Self.set(on)
                     status = SMAppService.mainApp.status
                 }))
             if status == .requiresApproval {

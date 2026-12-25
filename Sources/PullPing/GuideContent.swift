@@ -36,13 +36,13 @@ enum GuideApp {
                   title: "Add your GitHub accounts",
                   text: "In Settings › Accounts, click Add Account… and choose Sign in with GitHub or Personal Access Token. Add a work account too and give each one a label. Tokens are stored in your login keychain.",
                   picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts),
-        GuidePage(tour: "needs-me", introduced: "0.8.0",
+        GuidePage(tour: "needs-me", introduced: "0.8.0", updated: "NEXT", changed: "New: Waiting for My Reply. These issues and discussions count in the menu bar number too.",
                   title: "Needs Me shows whose turn it is",
-                  text: "Needs Me lists what waits on you: reviews asked of you, your pull requests to fix or merge, mentions and assignments. Each row's chip says why it is there, and a dot marks what you haven't opened yet.",
+                  text: "Needs Me lists what waits on you: reviews asked of you, your pull requests to fix or merge, mentions, assignments, and issues in your repositories waiting for your reply. A dot marks what you haven't opened yet.",
                   picture: "Needs Me: a review request, a pull request with changes requested and one ready to merge.", art: .needsMe),
-        GuidePage(tour: "notifications", introduced: "0.8.0", updated: "0.13.2", changed: "Each pop-up ends with a Next line: what the pull request needs from you.",
+        GuidePage(tour: "notifications", introduced: "0.8.0", updated: "NEXT", changed: "Updates tell you when someone else merges, closes or reopens your pull request or issue.",
                   title: "A notification means it needs you",
-                  text: "A panel appears at the top right when something needs you, and its Next line says what to do. Settings › Notifications sets Off, Banner or Alert for each reason. Merges, passing CI and the rest go to Activity.",
+                  text: "A panel appears at the top right when something needs you, and its Next line says what to do. Updates, such as someone merging your pull request, are banners. Settings › Notifications sets Off, Banner or Alert for each.",
                   picture: "A notification panel: a review request.", art: .notifications),
         GuidePage(tour: "pop-up-style", introduced: "0.9.0", updated: "0.11.0", changed: "Every case is an Island now, with the repository, branch and what was said.",
                   title: "Choose how notifications look",
@@ -89,6 +89,18 @@ enum GuideApp {
                   text: "Snooze ⌄ on a pop-up hides it and shows the same pop-up again in 15 minutes, an hour, three hours or tomorrow at 9:00. When it changes waits for the next update; Mute this PR… silences it.",
                   picture: "A notification panel: a review request, with Open, Snooze and Mute PR.", art: .notifications,
                   guide: "remind-me"),
+        GuidePage(news: "discussions", introduced: "NEXT",
+                  title: "Discussions have a list of their own",
+                  text: "Turn on Track discussions in Settings › Notifications to follow the discussions in the repositories you watch. New ones are a banner; replies notify where you take part. Your agent can draft a reply, and only you post it.",
+                  picture: "A notification: a reply to a discussion, with Open, Snooze and Mute Discussion.", art: .discussion, guide: "notifications"),
+        GuidePage(news: "updates", introduced: "NEXT",
+                  title: "Know when someone merges or closes it",
+                  text: "Someone else merging, closing or reopening your pull request or issue now shows a banner. Settings › Notifications › Updates picks the events, such as pushes and CI results, or turns them off.",
+                  picture: "A notification: a pull request merged by someone else, with Nothing to do as its next step.", art: .merged, guide: "notifications"),
+        GuidePage(news: "rule-delay", introduced: "NEXT",
+                  title: "A rule can wait before it starts",
+                  text: "Wait before starting, in the rule editor, holds an automatic run for minutes, hours or up to 7 days. Then it starts only if the pull request still asks for it. Run Now and Cancel are on its pop-up and in its details.",
+                  picture: "A review request whose pop-up says when its automation starts, with Run Now and Cancel.", art: .ruleDelay, guide: "agents"),
         GuidePage(news: "rules-wait", introduced: "0.14.0", updated: "NEXT", changed: "New events now go into the session that is already open.",
                   title: "Events reach your open session",
                   text: "A new event goes straight into the open session for its pull request; a closed one is resumed. A notice says when a question is open there or it cannot be reached, with Retry or Handle with Another Session. Needs the plugin.",
@@ -105,7 +117,7 @@ enum GuideApp {
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupStyles, popupLadder, popupDigest, openWithoutShowing }
+enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupStyles, popupLadder, popupDigest, openWithoutShowing, discussion, merged, ruleDelay }
 
 /// One page's picture: PullPing's own rows and notification panels with made-up pull requests, or a drawn copy of a
 /// menu, the sidebar or a form with the app's real labels. Never the user's accounts or pull requests, inert, fits 512 × 250.
@@ -122,6 +134,11 @@ struct GuidePicture: View {
         case .remindMe: remindMe
         case .agents: agents
         case .openWithoutShowing: panel(Self.fix, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])
+        case .discussion: panel(Self.question)
+        case .merged: panel(Self.mergedByOther)
+        case .ruleDelay: panel(Self.review, starts: (RunLine(phase: .waiting, text: "Starts at 14:30 · Review for me"), [
+            PanelAction(id: Automation.handlerID, title: "Run Now", run: {}, symbol: "play.fill"), PanelAction(id: Automation.handlerID, title: "Cancel", run: {}),
+        ]))
         case .popupStyles: popupStyles
         case .popupLadder: popupLadder
         case .popupDigest: popup(.review, .digest, scale: 0.4, rows: 4, open: 0)
@@ -175,6 +192,17 @@ struct GuidePicture: View {
         $0.reviewers = [ReviewSummary(login: "jordan", state: "APPROVED", submittedAt: now.addingTimeInterval(-90 * 60), requested: false)]
         $0.events = [event("G3a", "G3", .reviewApproved, "jordan", minutesAgo: 90, "Looks good.")]
         $0.lastReadAt = now
+    }
+
+    /// Your question in a watched repository, with a reply.
+    private static let question = pr("G4", "acme/api", 57, "How do I raise the export limit?", author: "alex", roles: [.author]) {
+        ($0.isDiscussion, $0.category) = (true, "Q&A")
+        $0.events = [event("reply:G4a", "G4", .comment, "riley", minutesAgo: 6, "Set EXPORT_LIMIT, then restart the worker.")]
+    }
+
+    private static let mergedByOther = pr("G5", "acme/web-app", 471, "Remove the old theme switch", author: "alex", roles: [.author]) {
+        $0.state = .merged
+        $0.events = [event("G5a", "G5", .merged, "jordan", minutesAgo: 3)]
     }
 
     // MARK: pictures
@@ -283,9 +311,10 @@ struct GuidePicture: View {
         .frame(width: 440)
     }
 
-    private func panel(_ pr: TrackedPR, actions: [PanelAction] = []) -> some View {
-        NotificationContent(model: PanelModel(pr: pr, events: pr.events, alert: true, account: "@alex", actions: actions),
-                            onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }, forceExpanded: true)
+    private func panel(_ pr: TrackedPR, actions: [PanelAction] = [], starts: (line: RunLine, actions: [PanelAction])? = nil) -> some View {
+        let model = PanelModel(pr: pr, events: pr.events, alert: true, account: "@alex", actions: actions)
+        model.starts = starts
+        return NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }, forceExpanded: true)
             .frame(height: 190, alignment: .top)  // the card, not the panel's empty room below it
     }
 

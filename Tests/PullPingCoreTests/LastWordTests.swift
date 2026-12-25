@@ -9,12 +9,13 @@ final class LastWordTests: XCTestCase {
 
     func at(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds) }
 
-    @discardableResult func poll(_ seconds: TimeInterval, discussions: Bool = false) async throws -> AccountResult {
+    @discardableResult func poll(_ seconds: TimeInterval, discussions: Bool = false, bots: Bool = false) async throws -> AccountResult {
         let clock = clock
         clock.now = at(seconds)
         let poller = Poller(transport: hub.transport, tokenProvider: { _ in "t" }, state: store, settings: {
             var settings = AppSettings()
             settings.trackDiscussions = discussions
+            settings.countBotIssues = bots
             return settings
         }, now: { clock.now })
         let result = await poller.poll(account: account)
@@ -77,6 +78,31 @@ final class LastWordTests: XCTestCase {
         XCTAssertEqual([try item("I_2").lastWord?.waits, try item("I_3").lastWord?.waits], [false, false])
         try await poll(180)
         XCTAssertEqual(asked().count, 1, "not asked again")
+    }
+
+    /// Count issues opened by bots: what was read before follows without another request, and an answer takes it off.
+    func testIssuesOpenedByBotsWaitWithTheSetting() async throws {
+        let bot = FakeDiscussions.Said(author: "helper", at: at(-50), bot: true)
+        issue(author: "helper", bot: true, comments: [bot])
+        issue("I_2", author: "helper", bot: true, comments: [bot], older: 3)
+        issue("I_3", author: "helper", bot: true, comments: [.init(author: "dana", at: at(-60)), bot])
+        try await poll(0)
+        func waits() throws -> [Bool?] { try ["I_1", "I_2", "I_3"].map { try item($0).lastWord?.waits } }
+        XCTAssertEqual(try waits(), [false, false, false])
+        let on = try await poll(180, bots: true)
+        XCTAssertTrue(on.events.isEmpty)
+        XCTAssertEqual(try waits(), [true, false, false], "only the one nobody answered")
+        XCTAssertEqual(try item().lastWord?.at, at(-9000), "since it was opened")
+        store.countBotIssues(false)
+        XCTAssertEqual(try waits(), [false, false, false])
+        XCTAssertEqual(asked().count, 1, "not asked again")
+
+        issue("I_4", author: "helper", bot: true, updated: at(200))
+        try await poll(360, bots: true)
+        XCTAssertEqual(try item("I_4").lastWord?.waits, true)
+        issue(author: "helper", bot: true, updated: at(400), comments: [.init(author: "Dana", at: at(400))])
+        try await poll(540, bots: true)
+        XCTAssertEqual(try item().lastWord?.waits, false)
     }
 
     func testMutedClosedAndSomeoneElsesRepository() async throws {

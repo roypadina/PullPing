@@ -40,6 +40,10 @@ final class ScenarioTests: XCTestCase {
         // No event (a menu, pullping run): what the pull request needs now.
         XCTAssertEqual(Scenario.derive(events: [], pr: mine), Scenario(Attention.needReason(mine)))
         XCTAssertNotEqual(Scenario.derive(events: [], pr: mine), .general)
+        // An update on my own pull request asks nothing: the task is still what the pull request needs, as before 0.15.0.
+        for kind in [EventKind.ciPassed, .newCommits, .reopened, .reviewDismissed, .labeled] {
+            XCTAssertEqual(Scenario.derive(events: [event(kind)], pr: mine), .changesRequested, kind.rawValue)
+        }
         // Events that ask nothing fall back to the state; nothing at all is general.
         XCTAssertEqual(Scenario.derive(events: [event(.labeled)], pr: pr([.reviewer])), .general)
         XCTAssertEqual(Scenario.derive(events: [event(.reviewRequested)], pr: pr([.reviewRequested])), .review)

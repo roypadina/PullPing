@@ -26,11 +26,15 @@ if AutomationCLI.isCLIInvocation(arguments, program: CommandLine.arguments[0]) {
         Task { finish(await RunCLI.prune(arguments, env: environment)) }
         dispatchMain()
     }
-    finish(AutomationCLI.run(arguments, store: AutomationStore(url: AutomationStore.defaultURL, repair: false), env: environment, now: Date(),
-                             installed: { $0.isInstalled }, state: { RunCLI.trackedState(environment) }, version: AppVersion.current,
-                             prefs: .domain(), appRunning: {
-                                 NSRunningApplication.runningApplications(withBundleIdentifier: Prefs.appDomain).contains { $0.processIdentifier != getpid() }
-                             }))
+    let store = AutomationStore(url: AutomationStore.defaultURL, repair: false), prefs = Prefs.domain()
+    let result = AutomationCLI.run(arguments, store: store, env: environment, now: Date(),
+                                   installed: { $0.isInstalled }, state: { RunCLI.trackedState(environment) }, version: AppVersion.current,
+                                   prefs: prefs, appRunning: {
+                                       NSRunningApplication.runningApplications(withBundleIdentifier: Prefs.appDomain).contains { $0.processIdentifier != getpid() }
+                                   })
+    // The running app looks now, not on its next clock tick. `live` runs all day and has its own way to reach the app.
+    if (store.saved || prefs.changed) && arguments.first != "live" { ConfigChange.post() }
+    finish(result)
 } else if environment["PULLPING_SMOKE"] == "1" {
     Task {
         exit(await SmokeRunner.run(token: environment["PULLPING_TOKEN"] ?? "", statePath: environment["PULLPING_STATE"]))

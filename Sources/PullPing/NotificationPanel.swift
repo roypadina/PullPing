@@ -22,7 +22,8 @@ struct PanelAction {
 /// A run PullPing started, or failed to start, on a pull request: its pop-up (or group row) shows this line instead of its
 /// buttons. Running, it goes `NotificationPanels.runDismissSeconds` later; a failure stays until closed.
 struct RunLine: Equatable {
-    enum Phase: Equatable { case starting, running, failed }
+    /// `waiting`: its rule's delay is not over (`PanelModel.starts`); this one keeps the buttons.
+    enum Phase: Equatable { case waiting, starting, running, failed }
     var phase: Phase
     var text: String
     /// One line per update: a later line cancels an earlier one's dismissal.
@@ -54,6 +55,8 @@ struct RunLine: Equatable {
     var run: RunLine?
     /// An automatic run that has not started, and what it waits for: the "Next:" line.
     var waiting: String?
+    /// "Starts at 14:30 · Review" with Run Now and Cancel: a rule that waits before it starts (`Store.startsLine`).
+    var starts: (line: RunLine, actions: [PanelAction])?
 
     init(pr: TrackedPR, events: [PREvent], alert: Bool, account: String?, actions: [PanelAction] = []) {
         self.pr = pr; self.events = events; self.alert = alert; self.account = account; self.actions = actions
@@ -217,6 +220,7 @@ final class NotificationPanels {
         if let model = model(showing: pr.id) {
             model.pr = pr
             model.waiting = waiting
+            model.starts = store?.startsLine(pr.id)
             model.snoozedAt = snoozedAt ?? model.snoozedAt
             // A new reminder replaces the old one: "still waiting" once, not a line per interval.
             if events.contains(where: { $0.kind == .reviewReminder }) { model.events.removeAll { $0.kind == .reviewReminder } }
@@ -244,6 +248,7 @@ final class NotificationPanels {
         let model = PanelModel(pr: pr, events: events, alert: alert, account: account, actions: actions)
         model.snoozedAt = snoozedAt
         model.waiting = waiting
+        model.starts = store?.startsLine(pr.id)
         if let line = runs[pr.id] { Self.apply(line, to: model) }
         place(model, autoHide: autoHide)
     }
@@ -349,6 +354,15 @@ final class NotificationPanels {
             }
         }
         return model?.run == line
+    }
+
+    /// After every reload: the waiting lines on screen follow the file (cancelled, started, another delay). Not held for the pointer,
+    /// which is usually on the button that did it.
+    func refreshDelayed(from store: Store) {
+        for model in [current, parked].compactMap({ $0?.model }).flatMap({ [$0] + $0.rows }) where Self.isItemPanel(model.pr.id, note: model.note != nil) {
+            let new = store.startsLine(model.pr.id)
+            if new?.line != model.starts?.line { model.starts = new }
+        }
     }
 
     /// The timed end of a running line: the pop-up or row goes only while it still shows that line (rechecked after the pointer).
@@ -778,7 +792,8 @@ struct NotificationContent: View {
             who: event.map { [$0.actor == "CI" ? nil : $0.actor, Self.ago($0.at, now: now)].compactMap { $0 }.joined(separator: " · ") },
             context: sentence == nil && said != nil ? event.flatMap { PopupText.context($0, pr: pr) } : nil,
             detail: sentence ?? said ?? event?.line,
-            next: (model.run == nil ? model.waiting : nil) ?? event.flatMap { PopupText.next($0, reason: lead?.reason, pr: pr) },
+            detailLines: model.starts == nil ? 3 : 2,
+            next: model.starts != nil ? nil : (model.run == nil ? model.waiting : nil) ?? event.flatMap { PopupText.next($0, reason: lead?.reason, pr: pr) },
             highlight: model.me.map { "@" + $0 },
             others: others,
             author: pr.roles.contains(.author) ? "you" : pr.authorLogin.nilIfEmpty,
@@ -787,8 +802,26 @@ struct NotificationContent: View {
             primary: PopupAction(title: "Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
                                  prominent: !compact, padding: compact ? 7 : 10, help: "Open the \(short) on GitHub", run: onOpen),
             actions: actions,
-            run: model.run,
+            run: model.run ?? model.starts?.line,
+            runActions: model.starts?.actions.map { PopupAction(title: $0.title, symbol: $0.symbol, help: $0.symbol == nil ? "Cancel this run: a new event can start another" : "Run Now: do not wait any longer", run: $0.run) } ?? [],
             id: pr.id)
+    }
+}
+
+extension PopupView {
+    /// A run that starts later ("Starts at 14:30 · Review") with its own buttons, above the item's.
+    func waitingRow(_ c: PopupContent, lines: Int, @ViewBuilder buttons: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(Image(systemName: "clock")).foregroundStyle(tint(theme.secondaryInk)).accessibilityHidden(true)
+                Text(verbatim: c.run?.text ?? "").foregroundStyle(tint(theme.secondaryInk)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+                    .popupTip(c.run?.text ?? "", floats: floats, pointer: false)
+                Spacer(minLength: 4)
+                ForEach(Array(c.runActions.enumerated()), id: \.offset) { _, action in button(action, plain: false).fixedSize() }
+            }
+            .font(theme.metaFont).frame(minHeight: 26)
+            buttons()
+        }
     }
 }
 

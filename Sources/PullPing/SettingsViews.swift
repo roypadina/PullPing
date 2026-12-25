@@ -1250,7 +1250,7 @@ private struct RuleRow: View {
     /// "3 events · Mine · Ask · Claude in Terminal · CLI"
     private var summary: String {
         let scope = switch rule.scope { case .any: "Any"; case .mine: "Mine"; case .others: "Others" }
-        return "\(rule.kinds.count) \(rule.kinds.count == 1 ? "event" : "events") · \(scope) · \(rule.mode == .auto ? "Automatic" : "Ask") · "
+        return "\(rule.kinds.count) \(rule.kinds.count == 1 ? "event" : "events") · \(scope) · \(rule.mode == .auto ? "Automatic" : "Ask")\(rule.delay > 0 ? " after \(RuleDelay.words(rule.delayMinutes))" : "") · "
             + "\(rule.agent.title) " + (rule.background.map { "· background " + ($0 == .review ? "review" : $0 == .triage ? "triage" : "summary") } ?? "in \(store.automationFile.target(for: rule).target.name)")
             + (rule.source == "cli" ? " · CLI" : "")
     }
@@ -1266,6 +1266,8 @@ struct RuleEditorSheet: View {
     @State private var actors: String
     /// The stored value it opened with (nil: a new rule): Save writes only while the file still holds it.
     @State private var original: Automation?
+    /// Wait before starting's unit in minutes (`RuleDelay.parts`): kept apart, or 60 minutes would jump to 1 hour while typing.
+    @State private var delayUnit: Int
     /// Save found the file changed underneath (`pullping` meanwhile): Reload or Save Anyway.
     @State private var conflict = false
     @Environment(\.dismiss) private var dismiss
@@ -1277,6 +1279,7 @@ struct RuleEditorSheet: View {
         _rule = State(initialValue: Self.shown(rule, handler: handler))
         _repos = State(initialValue: rule.repos.joined(separator: ", "))
         _actors = State(initialValue: rule.actors.joined(separator: ", "))
+        _delayUnit = State(initialValue: RuleDelay.parts(rule.delayMinutes).unit)
         _original = State(initialValue: handler || store.automationFile.automations.contains { $0.id == rule.id } ? rule : nil)
     }
 
@@ -1298,6 +1301,7 @@ struct RuleEditorSheet: View {
             rule = Self.shown(current, handler: handler)
             repos = current.repos.joined(separator: ", ")
             actors = current.actors.joined(separator: ", ")
+            delayUnit = RuleDelay.parts(current.delayMinutes).unit
         }
         original = current
         conflict = false
@@ -1317,6 +1321,11 @@ struct RuleEditorSheet: View {
         func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return (handler || !blank(rule.name)) && !rule.kinds.isEmpty && !blank(rule.prompt) && !blank(rule.workingDirectory)
             && (rule.background == nil || BackgroundPlanner.unsupported(rule.agent) == nil)
+    }
+
+    private func setDelay(_ count: Int, unit: Int) {
+        delayUnit = unit
+        rule.delayMinutes = min(max(count, 0), RuleDelay.range.upperBound / unit) * unit
     }
 
     /// The "Use the scenario's prompt" checkbox: a `{task}` line before the safety line (else at the end), or none.
@@ -1393,10 +1402,27 @@ struct RuleEditorSheet: View {
                             Text("Run automatically").tag(RunMode.auto)
                         }
                         .pickerStyle(.radioGroup)
+                        LabeledContent("Wait before starting") {
+                            HStack(spacing: 6) {
+                                let count = rule.delayMinutes / delayUnit
+                                // As text: a number field only takes the value when it loses the focus, which a click on Save does not do.
+                                TextField("Wait before starting", text: Binding(get: { "\(count)" }, set: { setDelay(Int($0.filter(\.isNumber)) ?? 0, unit: delayUnit) }))
+                                    .labelsHidden().frame(width: 60).multilineTextAlignment(.trailing)
+                                Picker("Unit", selection: Binding(get: { delayUnit }, set: { setDelay(count, unit: $0) })) {
+                                    Text("minutes").tag(1)
+                                    Text("hours").tag(60)
+                                    Text("days").tag(1440)
+                                }
+                                .labelsHidden().fixedSize()
+                            }
+                        }
+                        .disabled(rule.mode == .ask)
                         if rule.mode == .auto && rule.background == nil {
                             FocusPicker(title: "Opens", focus: $rule.focus, fallback: store.automationFile.autoFocus)
                         }
                     } footer: {
+                        Text(rule.mode == .ask ? "Wait before starting is for rules that run automatically: a Run button starts at once."
+                            : "Wait before starting: 0 starts at once, 7 days at most. More events in that time are the same run, and it starts only if the \(rule.itemNoun) still asks for it.").formFooter()
                         if rule.mode == .auto && edited.actors.isEmpty {
                             Text("Runs for events by anyone who can comment on the repository. Add logins to limit it.").formFooter()
                         }

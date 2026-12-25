@@ -141,10 +141,11 @@ public enum AutomationMatcher {
     /// (Background Runs on), on pull requests and issues their action allows, a review rule once per head commit, a triage rule
     /// once per issue. `limited`: a rule's automatic runs that would have started but for its runs per pull request (a hook that
     /// used up its runs is removed instead). `failed`: the ones stopped by `failureCap` failed starts.
+    /// A rule with a delay (`RuleDelay`) queues its automatic runs until it is over; `refreshed`: the accounts this check read.
     public static func plan(events: [PREvent], prs: [String: TrackedPR], automations: [Automation], runs: [RunRecord],
                             settingsEnabled: Bool, paused: Bool, accounts: [Account], now: Date, sessions: [SessionLink] = [],
                             background: Bool = false, queue: [QueuedRun] = [], budget: Int = autoBudget, started: [Match] = [],
-                            stacked: Set<String> = [], working: (String) -> Bool = { _ in false })
+                            stacked: Set<String> = [], working: (String) -> Bool = { _ in false }, refreshed: (UUID) -> Bool = { _ in true })
                             -> (auto: [Match], offers: [Match], queued: [QueuedRun], limited: [Match], skipped: [(Match, String)], failed: [Match],
                                 headsUp: [Match]) {
         guard settingsEnabled, !paused else { return ([], [], queue, [], [], [], []) }
@@ -159,8 +160,13 @@ public enum AutomationMatcher {
             return (pr, account)
         }
         // Queued runs first (in queue order), each for its own automation only, so an ask rule is never offered twice.
-        var earlier: [(PREvent, [Automation], Date?)] = queue.filter { $0.firstReview == nil }
-            .map { q in (q.event, automations.filter { $0.id == q.automationID }, q.until) }
+        let delayed = RuleDelay.sort(queue.filter { $0.delay != nil }, events: events, prs: prs, automations: automations, runs: runs,
+                                     accounts: accounts, sessions: sessions, now: now, refreshed: refreshed)
+        queued = delayed.waiting
+        skipped = delayed.dropped
+        claimed.formUnion(delayed.dropped.map { "\($0.0.automation.id)|\($0.0.pr.id)" })  // this check's events were part of it
+        var earlier: [(PREvent, [Automation], Date?, QueuedRun.Delay?)] = (queue.filter { $0.firstReview == nil && $0.delay == nil } + delayed.due)
+            .map { q in (q.event, automations.filter { $0.id == q.automationID }, q.until, q.delay) }
         var ends: [(QueuedRun, TrackedPR, FirstReview.End)] = []
         for q in queue where q.firstReview != nil {
             guard let (pr, account) = live(q.event.prID) else { continue }
@@ -174,11 +180,11 @@ public enum AutomationMatcher {
             case .drop(let why):
                 if let a = automations.first(where: { $0.id == q.automationID }) { skipped.append((Match(automation: a, pr: pr, event: q.event), why)) }
             case .run(let event, let a):
-                if let key = stacks[pr.id], unfinished.contains(key) { queued.append(q) } else { earlier.append((event, [a], nil)) }
+                if let key = stacks[pr.id], unfinished.contains(key) { queued.append(q) } else { earlier.append((event, [a], nil, nil)) }
             }
         }
-        let fresh: [(PREvent, [Automation], Date?)] = events.sorted(by: { $0.at > $1.at }).map { ($0, automations, nil) }
-        for (event, candidates, until) in earlier + fresh {
+        let fresh: [(PREvent, [Automation], Date?, QueuedRun.Delay?)] = events.sorted(by: { $0.at > $1.at }).map { ($0, automations, nil, nil) }
+        for (event, candidates, until, waited) in earlier + fresh {
             guard let (pr, account) = live(event.prID) else { continue }
             for a in candidates where matches(a, pr: pr, event: event, me: account.login, sessions: sessions) && (a.expiresAt ?? .distantFuture) > now {
                 if let action = a.backgroundAction {
@@ -203,11 +209,24 @@ public enum AutomationMatcher {
                     skipped.append((match, why))
                     continue
                 }
+                var delay = waited
+                if isAuto, waited == nil, a.delay > 0,
+                   [nil, cooldownReason].contains(blocked(a, prID: pr.id, eventID: event.id, runs: runs, now: now, head: pr.headOID)) {
+                    // The clock starts at the first of this check's events.
+                    let first = events.filter { $0.prID == pr.id && matches(a, pr: pr, event: $0, me: account.login, sessions: sessions) }.map(\.at).min()
+                    let new = QueuedRun.Delay(since: min(now, event.at, first ?? now), rule: a.name, item: pr.ref)
+                    if RuleDelay.join(event, a, new, in: &queued) { continue }
+                    if new.since.addingTimeInterval(a.delay) > now {
+                        queued.append(QueuedRun(automationID: a.id, event: event, until: until, delay: new))
+                        continue
+                    }
+                    delay = new
+                }
                 let session = a.usesLinkedSession ? sessions.first { $0.pr.matches(pr) }?.sessionID : a.sessionID
                 let atOnce = cooling && session.map(working) == true
                 if cooling && !atOnce {
                     let last = runs.filter { $0.automationID == a.id && $0.prID == pr.id }.map(\.at).max() ?? now
-                    let run = QueuedRun(automationID: a.id, event: event, until: last.addingTimeInterval(cooldown))
+                    let run = QueuedRun(automationID: a.id, event: event, until: last.addingTimeInterval(cooldown), delay: delay)
                     if let i = queued.firstIndex(where: { $0.automationID == a.id && $0.event.prID == pr.id && $0.firstReview == nil }) {
                         if event.at > queued[i].event.at { queued[i] = run }
                     } else { queued.append(run) }
@@ -228,12 +247,12 @@ public enum AutomationMatcher {
                 // A stack's runs become one later (`Stacks`), so they take nothing from the budget here.
                 if !isAuto { offers.append(match) } else if stacked.contains(pr.id) && Stacks.holds(a, event) { auto.append(match) }
                 else if counted < budget { auto.append(match); counted += 1 } else {
-                    queued.append(QueuedRun(automationID: a.id, event: event, until: until))
+                    queued.append(QueuedRun(automationID: a.id, event: event, until: until, delay: delay))
                 }
             }
         }
         // A rule for the linked session fits nothing without a link: say so.
-        for (event, _, _) in fresh {
+        for (event, _, _, _) in fresh {
             guard let (pr, account) = live(event.prID), !sessions.contains(where: { $0.pr.matches(pr) }) else { continue }
             for a in automations where a.mode == .auto && a.usesLinkedSession && !a.startsNewWithoutLink && (a.expiresAt ?? .distantFuture) > now {
                 var any = a
@@ -241,12 +260,12 @@ public enum AutomationMatcher {
                 if matches(any, pr: pr, event: event, me: account.login) { skipped.append((Match(automation: a, pr: pr, event: event), "no session is linked to it")) }
             }
         }
-        for (event, _, _) in fresh {
+        for (event, _, _, _) in fresh {
             let push = event.kind == .newCommits
             guard let (pr, account) = live(event.prID), let first = FirstReview.run(on: pr, automations: automations, runs: runs, now: now),
                   !push || first.head != pr.headOID, !claimed.contains("\(first.automationID)|\(pr.id)"),
                   let rule = automations.first(where: { $0.id == first.automationID }),
-                  !FirstReview.reReviews(automations, pr: pr, push: event, me: account.login, sessions: sessions).isEmpty,
+                  case let again = FirstReview.reReviews(automations, pr: pr, push: event, me: account.login, sessions: sessions), !again.isEmpty,
                   // A rule that takes it anyway (any push, this comment) has it already.
                   !automations.contains(where: { $0.mode == .auto && (!push || Stacks.reviews($0)) && matches($0, pr: pr, event: event, me: account.login, sessions: sessions) })
             else { continue }
@@ -255,7 +274,8 @@ public enum AutomationMatcher {
                 if push { skipped.append((match, why)) }
                 continue
             }
-            headsUp.append(match)
+            // A rule that waits tells no session either.
+            if again.contains(where: { $0.delay == 0 }) { headsUp.append(match) }
             guard push else { continue }
             if let i = queued.firstIndex(where: { $0.event.prID == pr.id && $0.firstReview != nil }) {
                 if event.at > queued[i].event.at { queued[i].event = event }
@@ -332,7 +352,7 @@ public struct WaitingRun: Codable, Sendable, Equatable {
     }
 }
 
-/// An automatic run held back by the per-poll budget, the cooldown or a first review (`AutomationMatcher.plan`), saved in `AutomationFile.queuedRuns`.
+/// An automatic run held back by the per-poll budget, the cooldown, a first review or its rule's delay (`AutomationMatcher.plan`), saved in `AutomationFile.queuedRuns`.
 public struct QueuedRun: Codable, Sendable, Equatable {
     public var automationID: UUID
     public var event: PREvent
@@ -342,7 +362,9 @@ public struct QueuedRun: Codable, Sendable, Equatable {
     public var firstReview: Date?
     /// The last event of this pull request told to that review's session as a heads-up.
     public var headsUp: Date?
-    public init(automationID: UUID, event: PREvent, until: Date? = nil, firstReview: Date? = nil) {
-        (self.automationID, self.event, self.until, self.firstReview) = (automationID, event, until, firstReview)
+    /// Its rule waits before starting (`RuleDelay`); nil = no such wait.
+    public var delay: Delay?
+    public init(automationID: UUID, event: PREvent, until: Date? = nil, firstReview: Date? = nil, delay: Delay? = nil) {
+        (self.automationID, self.event, self.until, self.firstReview, self.delay) = (automationID, event, until, firstReview, delay)
     }
 }

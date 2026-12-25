@@ -369,6 +369,8 @@ public struct Automation: Identifiable, Codable, Sendable, Equatable {
     /// Rules and hooks: whether their automatic runs show the session they open (`AutomationFile.focus`); nil = Settings'
     /// default (`AutomationFile.autoFocus`). Clicks pick it on the button.
     public var focus: OpenFocus?
+    /// Rules only: Wait before starting, in minutes (`RuleDelay`); 0 = start at once.
+    @ZeroIfMissing public var delayMinutes = 0
     public var isHook: Bool { pr != nil }
     /// A rule's background action; hooks are never background runs.
     public var backgroundAction: BackgroundAction? { isHook ? nil : background }
@@ -429,6 +431,7 @@ public struct Automation: Identifiable, Codable, Sendable, Equatable {
         autoNoticeAt = value(.autoNoticeAt, autoNoticeAt)
         background = value(.background, background)
         focus = value(.focus, focus)
+        delayMinutes = min(max(value(.delayMinutes, 0), RuleDelay.range.lowerBound), RuleDelay.range.upperBound)
     }
 }
 
@@ -600,7 +603,7 @@ public struct AutomationFile: Codable, Sendable, Equatable {
     public var scenarioPrompts: [String: String] = [:]
     /// Settings → Automations → Background Runs (`pullping background`): off by default.
     public var background = BackgroundSettings()
-    /// Automatic runs past the per-poll budget, inside the cooldown or during a first review, started on later polls (`AutomationMatcher.plan`).
+    /// Automatic runs past the per-poll budget, inside the cooldown, during a first review or in its rule's delay, started on later polls (`AutomationMatcher.plan`).
     @KeepsUnknown public var queuedRuns: [QueuedRun] = []
     /// Automatic runs held for their linked session (`AutomationMatcher.resume`).
     @KeepsUnknown public var waitingRuns: [WaitingRun] = []
@@ -857,6 +860,8 @@ public final class AutomationStore: @unchecked Sendable {
     private let repair: Bool
     /// The first unreadable file (`repair` false) or failed save; the CLI reports it and exits 1.
     public private(set) var failure: String?
+    /// The file was written (`ConfigChange`).
+    public private(set) var saved = false
 
     public init(url: URL?, repair: Bool = true) { self.url = url; self.repair = repair }
 
@@ -900,12 +905,7 @@ public final class AutomationStore: @unchecked Sendable {
     }
 
     private func locked<R>(_ url: URL, _ body: () -> R) -> R {
-        let dir = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let fd = open(dir.appendingPathComponent("automations.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        if fd >= 0 { flock(fd, LOCK_EX) } else { Self.log.error("automations.lock could not be opened; going on without the lock") }
-        defer { if fd >= 0 { flock(fd, LOCK_UN); close(fd) } }
-        return body()
+        FileLock.with(url.deletingLastPathComponent().appendingPathComponent("automations.lock"), body)
     }
 
     /// Missing = empty. Unreadable = renamed to `automations.broken.json`, empty (like `StateStore`); without `repair`, left alone.
@@ -928,6 +928,7 @@ public final class AutomationStore: @unchecked Sendable {
     private func write(_ file: AutomationFile, to url: URL) {
         do {
             try Self.encoder.encode(file).write(to: url, options: .atomic)
+            saved = true
         } catch {
             Self.log.error("automations save failed: \(error.localizedDescription, privacy: .public)")
             failure = failure ?? "could not save \(url.path): \(error.localizedDescription)"

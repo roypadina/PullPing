@@ -107,6 +107,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var excludedIssueRepos: [String] = []
     /// Discussions in the watched repositories (`DiscussionWatch`): the same list as the watched issues, whether or not those are on.
     public var trackDiscussions = false
+    /// An issue in my own repositories that a bot opened and no person answered waits for my reply (`LastWord.botOnly`).
+    public var countBotIssues = false
     /// Settings > Notifications > Updates: the kinds that alert though nobody waits for me (`UpdateRules`).
     public var updateKinds = UpdateRules.defaults
     /// `owner/name` or `owner/*` → its own list instead of `updateKinds` (`UpdateRules.kinds(for:)`).
@@ -165,6 +167,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         watchedIssueRepos = try value(.watchedIssueRepos, watchedIssueRepos)
         excludedIssueRepos = try value(.excludedIssueRepos, excludedIssueRepos)
         trackDiscussions = try value(.trackDiscussions, trackDiscussions)
+        countBotIssues = try value(.countBotIssues, countBotIssues)
         // A kind this build doesn't know (a newer one's) is left out instead of failing every setting.
         func kinds(_ raw: [String]) -> Set<EventKind> { Set(raw.compactMap(EventKind.init)) }
         updateKinds = try c.decodeIfPresent([String].self, forKey: .updateKinds).map(kinds) ?? updateKinds
@@ -254,10 +257,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public static func load(_ defaults: UserDefaults = .standard) -> AppSettings {
         defaults.data(forKey: DefaultsKey.settings).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) } ?? AppSettings()
     }
-
-    public func save(_ defaults: UserDefaults = .standard) {
-        defaults.set(try? JSONEncoder().encode(self), forKey: DefaultsKey.settings)
-    }
 }
 
 public enum DefaultsKey {
@@ -266,6 +265,8 @@ public enum DefaultsKey {
     public static let didShowWelcome = "didShowWelcome"
     public static let settingsTab = "settingsTab"
     public static let showMenuBarIcon = "showMenuBarIcon"
+    /// Whether macOS opens PullPing at login, as the app last saw it: only the app can ask or change it (`StateRequest.Action.openAtLogin`).
+    public static let openAtLogin = "openAtLogin"
     /// Status panel: last filter and account (empty = All Accounts).
     public static let panelFilter = "panelFilter"
     public static let panelAccount = "panelAccount"
@@ -280,9 +281,5 @@ public enum DefaultsKey {
 extension Account {
     public static func load(_ defaults: UserDefaults = .standard) -> [Account] {
         defaults.data(forKey: DefaultsKey.accounts).flatMap { try? JSONDecoder().decode([Account].self, from: $0) } ?? []
-    }
-
-    public static func save(_ accounts: [Account], _ defaults: UserDefaults = .standard) {
-        defaults.set(try? JSONEncoder().encode(accounts), forKey: DefaultsKey.accounts)
     }
 }

@@ -41,12 +41,13 @@ public enum Scenario: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 
     /// The highest-priority reason among `events` (a panel's, a rule's triggering event), else the pull request's own
-    /// (`Attention.needReason`: menus, `pullping run`, `session resume`), else `general`. A discussion has one scenario, whatever
+    /// (`Attention.needReason`: menus, `pullping run`, `session resume`), else `general`. An update asks nothing, so it leaves the
+    /// pull request's own. A discussion has one scenario, whatever
     /// the reason: every other text is about a pull request or an issue.
     public static func derive(events: [PREvent], pr: TrackedPR) -> Scenario {
         if pr.isDiscussion { return .discussion }
         let rank = { (r: NeedReason) in NeedReason.allCases.firstIndex(of: r) ?? NeedReason.allCases.count }
-        return Scenario(events.compactMap { Notify.reason($0, pr: pr) }.min { rank($0) < rank($1) } ?? Attention.needReason(pr))
+        return Scenario(events.compactMap { Notify.reason($0, pr: pr, updates: UpdateRules(kinds: [])) }.min { rank($0) < rank($1) } ?? Attention.needReason(pr))
     }
 
     /// `{resume_note}` when the earlier session gets the event, resumed or pushed (empty for a new session).

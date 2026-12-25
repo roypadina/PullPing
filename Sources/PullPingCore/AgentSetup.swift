@@ -132,8 +132,8 @@ public enum AgentSetup {
 
 You are an AI coding agent (Claude Code, Codex or another) setting up PullPing's agent automations together with the
 user. PullPing is a macOS menu-bar app that tracks GitHub pull requests. Its `pullping` command changes the same
-settings as Settings → Automations, and the app picks every change up within 30 seconds. Follow this guide step by
-step, from step 0 to step 11.
+settings as Settings → Automations, and a running app applies every change at once. Follow this guide step by step,
+from step 0 to step 11.
 
 ## Rules
 
@@ -346,6 +346,11 @@ Ask for each: "Add this rule? (default: no)". A rule runs automatically (`--auto
 without asking me each time? Anyone who can comment on these pull requests can trigger it." Then also offer
 `--actors <login,…>` to limit who can trigger it.
 
+For a rule that runs automatically, also ask: "Should it wait before it starts, so you can do it yourself first? (default:
+no)". On a yes, `pullping rule edit <its id> --delay 2h` (30m, 2h, 1d; 7 days at most; 0 = no wait). When the wait is over
+PullPing checks the pull request again and starts only if it still asks for it. `pullping runs --waiting` lists what waits,
+`pullping run --help` says how to start or drop one.
+
 Check: `pullping rule list`.
 
 ## Step 9: background runs (optional)
@@ -414,7 +419,49 @@ Show what changed (the commands you ran) and how to undo it: `pullping automatio
 Settings → Automations in PullPing shows and edits all of it; `pullping targets rm <id>`, `pullping prompts reset
 <scenario>` and `pullping rule rm <id>` undo single changes.
 
-Every other app setting (notifications, pop-ups, ignoring bots…) is `pullping settings list` and `pullping settings set
-<key> <value>`; change one only when the user asks for it.
+## The whole configuration
+
+Every setting of the app, the automations above included, is also one key of `pullping settings`. Change one only when
+the user asks for it, and read before you write:
+
+```bash
+pullping settings list                       # every setting: value (* = changed), default, allowed values, what it does
+pullping settings describe --json            # the same for you: key → {value, default, allowed, type, help}
+pullping settings get <key>
+pullping settings set <key> <value> --by "<your agent> setup"
+pullping settings reset <key>
+```
+
+A value is JSON, plain text, or `a,b,c` for a list. `--add a,b` and `--remove a,b` change part of a list, `--merge` adds
+entries to an object, and `--remove <entry>` takes one out. A refused value changes nothing and the error names the
+allowed ones. A running PullPing applies a change at once. `settings list` ends with what is not there, and why (tokens
+and sign-in are the user's to do in the app).
+
+**Updates** are events nobody waits for the user on, such as a merge or a new discussion. `updateKinds` is the checklist
+for every repository, `updateKindsByRepo` gives one repository (`owner/name`) or owner (`owner/*`) a list of its own, used
+instead of the checklist: `owner/name` wins over `owner/*`, which wins over `updateKinds`, and an empty list means no
+updates from there. Comments and reviews in it are for the repositories the user watches; on the user's own items they
+come as New comments (`needStyles`). `trackDiscussions` adds GitHub Discussions in the watched repositories:
+
+```bash
+pullping settings set updateKinds --add newCommits --remove closed
+pullping settings set updateKindsByRepo '{"octo-org/widgets":["merged","discussionOpened"],"octo-org/*":[]}' --merge
+pullping settings set updateKindsByRepo --remove octo-org/widgets       # back to the checklist
+pullping settings set trackDiscussions true
+```
+
+A copy of everything (settings, rules, which accounts are on; never a token, a linked session, a hook or the ntfy topic),
+to keep before a bigger change or to set up another Mac:
+
+```bash
+pullping settings export <file>
+pullping settings import <file> --dry-run    # prints each change as key: old → new, changes nothing
+pullping settings import <file> --by "<your agent> setup"
+```
+
+Import applies the whole file or, when anything in it is wrong, nothing, and says what. The file may hold only a part
+(keep `format` and `version`): what it leaves out stays. Show the user the dry run and import after their yes; the same
+goes for `pullping settings reset --all`. The yes that rule 3 and the steps above ask for (rules that run on their own,
+background runs, looking through the agent history) is needed here too, and `app.usageData` is the user's own choice.
 """#
 }

@@ -63,6 +63,7 @@ extension Store {
             "repoFolders": automationFile.repoFolders == RepoFolders() ? "default" : "custom",
             "rulesAuto": UsageData.bucket(rules.filter { $0.mode == .auto }.count),
             "rulesBackground": UsageData.bucket(rules.filter { $0.background != nil }.count),
+            "rulesDelay": UsageData.bucket(rules.filter { $0.delayMinutes > 0 }.count),
             "rulesCodex": String(rules.contains { $0.agent == .codex }),
             "rulesOff": UsageData.bucket(rules.filter { !$0.enabled }.count),
             "hooks": UsageData.bucket(hooks.count),

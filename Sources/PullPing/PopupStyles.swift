@@ -72,6 +72,7 @@ struct PopupContent {
     var actions: [PopupAction] = []
     /// A run started or failed: this line replaces the buttons (`actionRow`, a group row's buttons).
     var run: RunLine?
+    var runActions: [PopupAction] = []  // a waiting run's, `waitingRow`
     var behavior = Behavior.collapsible
     /// Digest: one row per item, newest first (each row's level, symbol, state, meta, title, detail and actions). It shows at
     /// most `PopupBlockLayout.maxRows` and as many as fit, then "+N more".
@@ -361,7 +362,9 @@ struct PopupView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     quoteBlock(row, lines: PopupBlockLayout.quoteLines(row))
                     Group {
-                        if let run = row.run {
+                        if row.run?.phase == .waiting {
+                            waitingRow(row, lines: 1) { HStack(spacing: 6) { ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in button(action, plain: false) } } }
+                        } else if let run = row.run {
                             HStack(spacing: 6) {
                                 runLine(run, lines: run.phase == .failed ? 2 : 1)
                                 Spacer(minLength: 4)
@@ -459,7 +462,9 @@ struct PopupView: View {
 
     /// The button row; `badge`: the trailing label after a spacer.
     @ViewBuilder func actionRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
-        if let run = content.run { runLine(run, lines: 3) } else { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
+        if content.run?.phase == .waiting {
+            waitingRow(content, lines: 2) { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge).padding(.leading, plain && content.primary?.prominent != true ? -8 : 0) }
+        } else if let run = content.run { runLine(run, lines: 3) } else { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
     }
 
     /// What a run on the item is doing, in place of its buttons: a spinner while it starts, the agent's symbol once it runs, a
@@ -467,7 +472,7 @@ struct PopupView: View {
     func runLine(_ run: RunLine, lines: Int) -> some View {
         HStack(spacing: 7) {
             switch run.phase {
-            case .starting: ProgressView().controlSize(.small).frame(width: 16, height: 16)
+            case .waiting, .starting: ProgressView().controlSize(.small).frame(width: 16, height: 16)
             case .running: Text(Image(systemName: "apple.terminal")).foregroundStyle(tint(theme.hue(.good)))
             case .failed: Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundStyle(tint(theme.hue(.bad)))
             }
@@ -616,7 +621,7 @@ enum PopupBlockLayout {
     }
 
     /// The buttons' row, or the run line in its place (a failure's reason takes two lines).
-    static func buttons(_ r: PopupContent) -> CGFloat { r.run?.phase == .failed ? 40 : 26 }
+    static func buttons(_ r: PopupContent) -> CGFloat { r.run?.phase == .waiting ? 58 : r.run?.phase == .failed ? 40 : 26 }
 
     /// Lines `text` wraps to at `width` (at least 1, at most `max`); 0 for no text.
     static func lines(_ text: String?, font: NSFont, width: CGFloat, max: Int) -> Int {

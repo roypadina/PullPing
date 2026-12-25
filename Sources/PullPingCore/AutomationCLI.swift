@@ -1,7 +1,7 @@
 import Foundation
 
 /// `pullping rule|hook|run|runs|automations|kinds`: everything Settings → Automations does, for agents. The file is the
-/// interface, so it works while the app is not running (the app picks changes up within 30 s).
+/// interface, so it works while the app is not running (a running app is told: `ConfigChange`).
 /// Exit status: 0 ok, 1 not found, ambiguous, blocked or failed, 2 usage error.
 /// One manual run `pullping run` asked for, past the gates (`AutomationCLI.prepareRun`).
 public struct RunRequest: Sendable {
@@ -33,6 +33,8 @@ public struct RunRequest: Sendable {
     public var focus = OpenFocus.show
     /// The session was open and got the event over its live connection: nothing was started.
     public var delivered = false
+    /// `run now`: the event the run waited for.
+    public var event: PREvent? = nil
 }
 
 public enum AutomationCLI {
@@ -44,8 +46,8 @@ public enum AutomationCLI {
         Usage: pullping <command> [options]
 
         Everything in Settings → Automations, from the command line: rules and agent hooks start Claude Code or Codex
-        in a terminal when a pull request event arrives. Works while PullPing is not running; the app picks changes up
-        within 30 seconds.
+        in a terminal when a pull request event arrives. Works while PullPing is not running; a running app applies
+        changes at once.
 
         Commands:
           setup guide|prompt|status|install|uninstall  Let your agent set all of this up with you: setup guide.
@@ -59,12 +61,14 @@ public enum AutomationCLI {
           background status|on|off|set|run|list|cancel  Headless reviews and summaries that end in a draft.
           drafts list|show|discard                    Background run results; you post them in the app, never from here.
           run <id> [--pr <ref>] [--dry-run]           Run a rule or hook now, like the Run Automation menu.
-          runs [--limit <n> | --all]                  Recent runs, newest first.
+          run now|cancel <id>                         A run its rule still delays (runs --waiting): start it now, or drop it.
+          runs [--limit <n> | --all | --waiting]      Recent runs, newest first; --waiting: the ones that start later.
           activity [--since <time>] [--pr <ref>]      What PullPing saw and did: every event, notification and run.
           analytics [--since <time>] [--json]         What you do with pop-ups and how automations run (local only).
           automations status|on|off|focus|folders|repos  The Run Automations switch, automatic-run focus, where {repo_dir} looks.
           kinds                                       The event kinds --on accepts.
-          settings list|get|set|reset|path            Every app setting (Settings window), e.g. settings set ignoreBots true.
+          settings list|describe|get|set|reset|path   Every setting, automations' too, e.g. settings set ignoreBots true.
+          settings export|import                      All of them with the rules in one file: a copy, or another Mac.
           accounts list|enable|disable                The GitHub accounts PullPing polls (never their tokens).
           pr mute|unmute|snooze|hide|unhide|read      A tracked pull request, issue or discussion, as its menu does.
           repos mute|unmute|exclude|include           Mute a repository; leave one out of watched issues.
@@ -105,6 +109,11 @@ public enum AutomationCLI {
                                               not reviewed, or dismissed; pull requests I opened count as none;
                                               not-approved: changes requested or commented); default any
           --ask | --auto                      ask first (a Run button; default) or start at once
+          --delay 30m|2h|1d|0                 rules only: wait before starting, up to 7d; 0 (default) = start at once.
+                                              Automatic runs only (with --ask there is nothing to wait for). Counted from
+                                              the first event; more events in that time are the same run. When it is over
+                                              PullPing checks the pull request again and starts only if it still asks for it
+                                              (pullping runs --waiting)
           --agent claude|codex                default claude
           --command <exe>                     runs instead of claude/codex (a wrapper or shell function)
           --target <id> | default             where it opens (pullping targets); default: the first target, also after
@@ -205,6 +214,8 @@ public enum AutomationCLI {
 
     public static let runHelp = """
         Usage: pullping run <id> [--pr <url | owner/repo#n>] [--scenario <id>] [--focus show|keep] [--dry-run] [--json]
+               pullping run now <waiting id> [--scenario <id>] [--focus show|keep] [--dry-run] [--json]
+               pullping run cancel <waiting id>
 
         Runs a rule or hook now on a pull request PullPing tracks, like Run Automation in its menus: Run Automations
         must be on, the automation enabled, and its runs per pull request not used up. A rule needs --pr; a hook runs
@@ -213,12 +224,17 @@ public enum AutomationCLI {
         placeholder is used), terminal title, launch line and prompt, and starts and records nothing. --scenario picks
         the task text for {task} (pullping prompts); default: what the pull request needs from you now. --focus: show
         brings the session to the front, keep opens it without showing; default what an automatic run of it would do.
+
+        now, cancel: a run that its rule's --delay still holds (its id: pullping runs --waiting). now starts it at once, with
+        the same checks as above; cancel drops it, and only a new event on the pull request brings one back.
         """
 
     public static let runsHelp = """
-        Usage: pullping runs [--limit <n> | --all] [--json]
+        Usage: pullping runs [--limit <n> | --all | --waiting] [--json]
 
         Recent runs, newest first: the last 10 (as in Settings), the last <n>, or all of them (the ledger keeps 500).
+        --waiting: the runs that have not started because their rule waits first (rule --delay), the next one first: id, pull
+        request, rule, when it starts and why it waits. pullping run now|cancel <id> starts or drops one.
         """
 
     static let analyticsHelp = """
@@ -499,7 +515,7 @@ public enum AutomationCLI {
 
     private static let writeOptions: Set<String> = ["name", "on", "prompt", "prompt-file", "cwd", "scope", "repos", "actors", "my-review", "agent", "command",
                                                     "launcher", "custom-command", "repeat", "pr", "session", "expires", "by", "target", "background", "applies-to",
-                                                    "focus"]
+                                                    "focus", "delay"]
     private static let writeFlags: Set<String> = ["ask", "auto", "enable", "disable", "json"]
 
     /// `args` without the program name: `["rule", "add", …]`, `["runs"]` or `["--help"]`. `run` is `prepareRun` (the app launches).
@@ -509,7 +525,7 @@ public enum AutomationCLI {
     /// (`--version`, `setup status`). `prefs`: the app's preferences (`settings`, `accounts`; the app passes `Prefs.domain()`).
     /// `appRunning`: whether PullPing runs, for what `pr` and `repos` say about their queued change.
     public static func run(_ args: [String], store: AutomationStore, env: [String: String], now: Date,
-                           installed: (Launcher) -> Bool = { _ in true },
+                           installed: @escaping (Launcher) -> Bool = { _ in true },
                            state: () -> TrackedState = { TrackedState() }, version: String = "", prefs: Prefs = .memory(),
                            appRunning: () -> Bool = { false }) -> (output: String, error: String, status: Int32) {
         let result = dispatch(args, store: store, env: env, now: now, installed: installed, state: state, version: version, prefs: prefs,
@@ -518,7 +534,7 @@ public enum AutomationCLI {
     }
 
     private static func dispatch(_ args: [String], store: AutomationStore, env: [String: String], now: Date,
-                                 installed: (Launcher) -> Bool, state: () -> TrackedState, version: String, prefs: Prefs,
+                                 installed: @escaping (Launcher) -> Bool, state: () -> TrackedState, version: String, prefs: Prefs,
                                  appRunning: () -> Bool) -> (output: String, error: String, status: Int32) {
         let group = args.first ?? "--help"
         do {
@@ -529,7 +545,7 @@ public enum AutomationCLI {
             case "session": return try session(command, rest, store: store, env: env, now: now, state: state)
             case "live": return try LiveCLI.run(Array(args.dropFirst()), store: store, env: env, now: now)
             case "handler": return (try handler(command, rest, store: store, env: env, now: now, installed: installed), "", 0)
-            case "runs": return (try runs(Array(args.dropFirst()), store: store), "", 0)
+            case "runs": return (try runs(Array(args.dropFirst()), store: store, now: now, state: state), "", 0)
             case "activity": return (try activity(Array(args.dropFirst()), env: env, now: now), "", 0)
             case "analytics": return (try analytics(Array(args.dropFirst()), env: env, now: now), "", 0)
             case "automations": return (try master(command, rest, store: store, env: env), "", 0)
@@ -540,9 +556,9 @@ public enum AutomationCLI {
             case "setup": return (try setup(command, rest, store: store, env: env, installed: installed, version: version), "", 0)
             case "background": return (try background(command, rest, store: store, env: env, now: now, state: state), "", 0)
             case "drafts": return (try drafts(command, rest, store: store, env: env, now: now), "", 0)
-            case "settings": return (try settings(command, rest, prefs: prefs), "", 0)
+            case "settings": return try settings(command, rest, prefs: prefs, store: store, env: env, now: now, installed: installed)
             case "accounts": return (try accounts(command, rest, prefs: prefs), "", 0)
-            case "pr", "repos": return (try queue(group, command, rest, prefs: prefs, env: env, now: now, state: state, appRunning: appRunning), "", 0)
+            case "pr", "repos": return (try queue(group, command, rest, prefs: prefs, store: store, env: env, now: now, state: state, appRunning: appRunning), "", 0)
             case "--version", "version": return (version.isEmpty ? "unknown (a development build)" : version, "", 0)
             case "--help", "help", "-h": return (help, "", 0)
             default: throw Usage(message: "unknown command '\(group)'")
@@ -612,12 +628,12 @@ public enum AutomationCLI {
         return ref
     }
 
-    private static func list(_ text: String) -> [String] {
+    static func list(_ text: String) -> [String] {
         text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     /// Relative to `$PWD`, `~` expanded, `..` resolved.
-    private static func path(_ raw: String, env: [String: String]) -> String {
+    static func path(_ raw: String, env: [String: String]) -> String {
         let home = env["HOME"] ?? NSHomeDirectory()
         var path = raw
         if path == "~" { path = home } else if path.hasPrefix("~/") { path = home + path.dropFirst() }
@@ -665,7 +681,8 @@ public enum AutomationCLI {
             }
             let output = flags.contains("json") ? try encode(saved) : summary(saved, verb: command == "add" ? "Added" : "Updated", on: values["on"])
             // The rule editor's warning.
-            let note = saved.mode == .auto && saved.actors.isEmpty
+            let note = saved.mode == .ask && saved.delayMinutes > 0 ? "note: --delay has no effect until the rule runs automatically (--auto): a Run button starts at once"
+                : saved.mode == .auto && saved.actors.isEmpty
                 ? "note: \(saved.usesLinkedSession ? "resumes the pull request's linked session" : "runs") for events by anyone who can comment on the repository; add --actors to limit it" : ""
             let alone = kinds.filter { [.discussionOpened, .answered].contains($0) && saved.kinds.contains($0) }.map(\.rawValue)
             let never = saved.isHook || saved.appliesTo.contains(.discussions) || alone.isEmpty ? ""
@@ -706,7 +723,7 @@ public enum AutomationCLI {
     }
 
     /// A file's text, relative to `$PWD`; `-` reads stdin.
-    private static func contents(_ file: String, option: String, env: [String: String]) throws -> String {
+    static func contents(_ file: String, option: String, env: [String: String]) throws -> String {
         let data = file == "-" ? FileHandle.standardInput.readDataToEndOfFile() : FileManager.default.contents(atPath: path(file, env: env))
         guard let data, let text = String(data: data, encoding: .utf8) else { throw Usage(message: "can't read \(option) \(file)") }
         return text
@@ -780,6 +797,7 @@ public enum AutomationCLI {
             throw Usage(message: hook ? "--\(other) is for rules only: a hook matches its one pull request"
                                       : other == "expires" ? "--expires is for hooks only: rules don't expire" : "--\(other) is for hooks only")
         }
+        if hook && values["delay"] != nil { throw Usage(message: "--delay is for rules only: a hook starts at once") }
         if hook && values["background"] != nil { throw Usage(message: "--background is for rules only: a hook always opens a session") }
         if !hook, let session = values["session"], !["", Automation.linkedSession].contains(session) {
             throw Usage(message: "--session on a rule can only be linked (the pull request's linked session): a rule covers many pull requests")
@@ -815,6 +833,10 @@ public enum AutomationCLI {
         if let actors = values["actors"] { a.actors = list(actors) }
         if flags.contains("ask") { a.mode = .ask }
         if flags.contains("auto") { a.mode = .auto }
+        if let raw = values["delay"] {
+            guard let minutes = RuleDelay.parse(raw) else { throw Usage(message: "--delay must be a number with m, h or d, at most 7d (30m, 2h, 1d), or 0 for no wait") }
+            a.delayMinutes = minutes
+        }
         if let agent = values["agent"] { a.agent = try choice(agent, "--agent") }
         if let command = values["command"] { a.agentCommand = command }
         if let launcher = values["launcher"] {
@@ -952,7 +974,8 @@ public enum AutomationCLI {
                      a.expiresAt.map { "expires \($0.formatted(.iso8601.year().month().day()))" } ?? ""] + tail).joined(separator: "  ")
         }
         return ([shortID(a), a.name, kindNames(a).joined(separator: ","), a.scope.rawValue + (a.appliesTo == Automation.defaultTargets ? "" : " " + targetNames(a)), a.repos.isEmpty ? "all" : a.repos.joined(separator: ","),
-                 a.mode.rawValue, agentWord(a), sessionWord(a), a.background.map { "background \($0.rawValue)" } ?? a.launcher.title, "\(a.maxRunsPerPR)/pr"] + tail).joined(separator: "  ")
+                 a.mode.rawValue, agentWord(a), sessionWord(a), a.background.map { "background \($0.rawValue)" } ?? a.launcher.title, "\(a.maxRunsPerPR)/pr"]
+                 + (a.delayMinutes > 0 ? ["delay \(RuleDelay.short(a.delayMinutes))"] : []) + tail).joined(separator: "  ")
     }
 
     /// `key  value` lines in field order (then `extra`), then the prompt indented.
@@ -966,7 +989,7 @@ public enum AutomationCLI {
             ("pr", a.pr?.text ?? ""), ("session", a.sessionID ?? ""), ("expires", a.expiresAt?.ISO8601Format() ?? ""),
             ("focus", focus), ("source", a.source), ("by", a.by), ("created", a.createdAt.ISO8601Format()),
         ]
-        let rows = fields + (a.background.map { [("background", $0.rawValue)] } ?? []) + extra
+        let rows = fields + (a.isHook || a.id == Automation.handlerID ? [] : [("delay", RuleDelay.short(a.delayMinutes))]) + (a.background.map { [("background", $0.rawValue)] } ?? []) + extra
         return (table(rows) + ["prompt:"] + a.prompt.split(separator: "\n", omittingEmptySubsequences: false).map { "  " + $0 }).joined(separator: "\n")
     }
 
@@ -988,7 +1011,7 @@ public enum AutomationCLI {
         let items = a.appliesTo == Automation.defaultTargets ? "" : ", only \(targetNames(a))"
         let runs = a.background.map { "\(agentWord(a)) \($0 == .review ? "reviews" : $0 == .triage ? "triages" : "summarizes") in the background (a draft)" }
             ?? "\(agentWord(a))\(a.usesLinkedSession ? " (linked session)" : "") in \(a.launcher.title)"
-        return "\(verb) rule \(shortID(a)): \(a.name) — \(names.joined(separator: ", ")) on \(a.scope.rawValue)\(repos)\(items) → \(runs), \(a.mode.rawValue), \(a.maxRunsPerPR) \(a.maxRunsPerPR == 1 ? "run" : "runs") per \(a.itemNoun)" + end
+        return "\(verb) rule \(shortID(a)): \(a.name) — \(names.joined(separator: ", ")) on \(a.scope.rawValue)\(repos)\(items) → \(runs), \(a.mode.rawValue)\(a.delay > 0 ? " after \(RuleDelay.words(a.delayMinutes))" : ""), \(a.maxRunsPerPR) \(a.maxRunsPerPR == 1 ? "run" : "runs") per \(a.itemNoun)" + end
     }
 
     private static func kindList(_ args: [String]) throws -> String {
@@ -1016,13 +1039,16 @@ public enum AutomationCLI {
     public static func prepareRun(_ args: [String], store: AutomationStore, state: TrackedState, env: [String: String], now: Date) throws -> RunRequest {
         guard !args.isEmpty else { throw HelpRequested() }
         let (values, flags, positional) = try parse(args, options: ["pr", "scenario", "focus"], flags: ["dry-run", "json"])
-        guard positional.count == 1 else { throw Usage(message: "run takes one id prefix") }
+        let held = positional.first == "now"
+        guard positional.count == (held ? 2 : 1) else { throw Usage(message: held ? "run now takes one id prefix (pullping runs --waiting)" : "run takes one id prefix") }
+        if held, values["pr"] != nil { throw Usage(message: "run now takes no --pr: the waiting run has its pull request") }
         let picked = try values["scenario"].map(scenario)
         let focus = try values["focus"].flatMap { try focusChoice($0, allowDefault: false) }
         let file = store.load()
         if let failure = store.failure { throw Failure(message: failure) }
-        let a = try resolve(positional[0], in: file.automations, hook: nil)
-        guard let target = try ref(values["pr"]) ?? a.pr else { throw Usage(message: "--pr is required to run a rule") }
+        let waiting = held ? try waitingRun(positional[1], in: file) : nil
+        let a = try waiting.map { try resolve($0.automationID.uuidString, in: file.automations, hook: false) } ?? resolve(positional[0], in: file.automations, hook: nil)
+        guard let target = try ref(values["pr"]) ?? waiting?.delay?.item ?? a.pr else { throw Usage(message: "--pr is required to run a rule") }
         guard let pr = tracked(target, in: state) else {
             throw Failure(message: "PullPing is not tracking \(target.words) yet")
         }
@@ -1031,17 +1057,68 @@ public enum AutomationCLI {
             throw Failure(message: a.enabled ? "\(a.name) has expired" : "\(a.name) is off (pullping \(a.isHook ? "hook" : "rule") enable \(shortID(a)))")
         }
         if let reason = a.refusal(on: pr) { throw Failure(message: reason + (a.isHook ? "" : " (pullping rule edit \(shortID(a)) --applies-to)")) }
-        let eventID = "manual:\(now.ISO8601Format())"
+        let eventID = waiting?.event.id ?? "manual:\(now.ISO8601Format())"
         if let reason = AutomationMatcher.blocked(a, prID: pr.id, eventID: eventID, runs: file.runs, now: now, manual: true) {
             throw Failure(message: reason)
         }
         let resolved = try file.resolved(a, item: pr.ref, headRef: pr.headRef, env: env)
-        let scenario = picked ?? Scenario.derive(events: [], pr: pr)
+        let scenario = picked ?? Scenario.derive(events: waiting.map { [$0.event] } ?? [], pr: pr)
+        if let id = waiting?.delay?.id, !flags.contains("dry-run") { try takeWaiting(store) { RuleDelay.take(id, from: &$0) } }
         return RunRequest(automation: resolved.automation, pr: pr, eventID: eventID, dryRun: flags.contains("dry-run"), json: flags.contains("json"),
                           newSessionID: LaunchPlanner.newSessionID(for: resolved.automation), folders: file.repoFolders,
                           hints: file.link(for: pr.ref).map { [$0.cwd] } ?? [], note: resolved.note,
                           target: resolved.target, scenario: scenario, task: file.task(scenario), resumeNote: file.resumeNote,
-                          focus: focus ?? file.focus(for: resolved.automation, item: pr.ref))
+                          focus: focus ?? file.focus(for: resolved.automation, item: pr.ref), event: waiting?.event)
+    }
+
+    /// `run cancel <id>`, and `run now <id>` of a background rule (queued for the app, like `background run`); nil = `prepareRun`'s.
+    /// `log` writes the Activity line.
+    public static func waiting(_ args: [String], store: AutomationStore, state: TrackedState, now: Date, log: (QueuedRun, Automation, TrackedPR?) -> Void) throws -> String? {
+        guard let command = args.first, ["now", "cancel"].contains(command) else { return nil }
+        let (_, flags, positional) = try parse(Array(args.dropFirst()), options: command == "now" ? ["scenario", "focus"] : [], flags: command == "now" ? ["dry-run", "json"] : [])
+        guard positional.count == 1 else { throw Usage(message: "run \(command) takes one id prefix (pullping runs --waiting)") }
+        let file = store.load()
+        if let failure = store.failure { throw Failure(message: failure) }
+        let q = try waitingRun(positional[0], in: file), id = q.delay!.id, item = q.delay!.item.words, name = q.delay!.rule
+        let rule = file.automations.first { $0.id == q.automationID }, pr = state.prs[q.event.prID]
+        if command == "cancel" {
+            try takeWaiting(store) { RuleDelay.cancel(id, in: &$0, head: pr?.headOID, now: now) }
+            log(q, rule ?? Automation(id: q.automationID, name: name, kinds: [], workingDirectory: ""), pr)
+            return "Cancelled \(name) on \(item)."
+        }
+        guard let rule, let action = rule.backgroundAction else { return nil }
+        if flags.contains("dry-run") { throw Usage(message: "--dry-run: \(name) runs in the background; pullping background run --dry-run shows such a run") }
+        guard let pr else { throw Failure(message: "PullPing is not tracking \(item) yet") }
+        guard file.enabled else { throw Failure(message: "Automations are off (pullping automations on)") }
+        guard rule.enabled else { throw Failure(message: "\(name) is off (pullping rule enable \(shortID(rule)))") }
+        if let reason = AutomationMatcher.blocked(rule, prID: pr.id, eventID: q.event.id, runs: file.runs, now: now, manual: true)
+            ?? BackgroundPlanner.unsupported(rule.agent) ?? BackgroundQueue.eligible(action, pr: pr) { throw Failure(message: reason) }
+        let runID = UUID().uuidString.lowercased()
+        let refusal = store.mutate { file -> String? in
+            if let reason = BackgroundQueue.admit(action, pr: pr, settings: file.background, runs: file.runs, now: now, auto: false) { return reason }
+            guard RuleDelay.take(id, from: &file) != nil else { return alreadyTaken }
+            file.runs.append(.background(action, pr: pr, rule: rule, eventID: q.event.id, runID: runID, at: now))
+            return nil
+        }
+        if let refusal { throw Failure(message: refusal) }
+        if flags.contains("json") { return json(["runID": runID, "status": "queued", "action": action.rawValue, "pr": "\(pr.repo)#\(pr.number)"]) }
+        return "Queued \(name) on \(item) (run \(runID.prefix(8))). PullPing starts it within 30 seconds."
+    }
+
+    private static let alreadyTaken = "that run started or was cancelled a moment ago"
+
+    /// Takes a waiting run out of the file under its lock: the app, or another command, may have been first.
+    private static func takeWaiting(_ store: AutomationStore, _ take: (inout AutomationFile) -> QueuedRun?) throws {
+        guard store.mutate(take) != nil else { throw Failure(message: store.failure ?? alreadyTaken) }
+    }
+
+    /// The delayed run whose id starts with `prefix` (at least 4 characters).
+    private static func waitingRun(_ prefix: String, in file: AutomationFile) throws -> QueuedRun {
+        guard prefix.count >= 4 else { throw Usage(message: "the id prefix needs at least 4 characters") }
+        let found = file.queuedRuns.filter { $0.delay?.id.uuidString.lowercased().hasPrefix(prefix.lowercased()) == true }
+        guard let first = found.first else { throw Failure(message: "no waiting run matches \(prefix) (pullping runs --waiting)") }
+        guard found.count == 1 else { throw Failure(message: "\(prefix) matches \(found.count) waiting runs; use more characters") }
+        return first
     }
 
     /// `--scenario <id>`: a `Scenario` raw value.
@@ -1183,9 +1260,13 @@ public enum AutomationCLI {
 
     // MARK: runs / automations
 
-    private static func runs(_ args: [String], store: AutomationStore) throws -> String {
-        let (values, flags, positional) = try parse(args, options: ["limit"], flags: ["all", "json"])
+    private static func runs(_ args: [String], store: AutomationStore, now: Date, state: () -> TrackedState) throws -> String {
+        let (values, flags, positional) = try parse(args, options: ["limit"], flags: ["all", "json", "waiting"])
         try noArguments(positional)
+        if flags.contains("waiting") {
+            guard values["limit"] == nil, !flags.contains("all") else { throw Usage(message: "--waiting lists every waiting run: no --limit or --all") }
+            return waitingRuns(store.load(), state: state(), now: now, json: flags.contains("json"))
+        }
         if values["limit"] != nil && flags.contains("all") { throw Usage(message: "use --limit or --all, not both") }
         let limit = try values["limit"].map { raw in
             guard let n = Int(raw), n >= 1 else { throw Usage(message: "--limit must be a number from 1") }
@@ -1198,6 +1279,30 @@ public enum AutomationCLI {
         return runs.map { run in
             [stamp(run.at), run.ok ? "OK  " : "FAIL", run.label.isEmpty ? String(run.automationID.uuidString.lowercased().prefix(8)) : run.label, run.detail]
                 .joined(separator: "  ")
+        }.joined(separator: "\n")
+    }
+
+    /// `runs --waiting`: the next one first.
+    private static func waitingRuns(_ file: AutomationFile, state: TrackedState, now: Date, json asJSON: Bool) -> String {
+        let runs: [(run: QueuedRun, delay: QueuedRun.Delay, rule: Automation, at: Date)] = file.queuedRuns.compactMap { q in
+            guard let delay = q.delay, let a = file.automations.first(where: { $0.id == q.automationID }) else { return nil }
+            return (run: q, delay: delay, rule: a, at: RuleDelay.startsAt(q, a, pr: state.prs[q.event.prID]))
+        }.sorted { $0.at < $1.at }
+        func why(_ q: QueuedRun, _ a: Automation) -> String {
+            let due = RuleDelay.due(q, a, pr: nil)
+            return !file.enabled ? "Run Automations is off" : due > now ? "its rule waits \(RuleDelay.words(a.delayMinutes))"
+                : (state.prs[q.event.prID]?.snoozedUntil ?? .distantPast) > now ? "the pull request is snoozed"
+                : (q.until ?? .distantPast) > now ? "it ran on this pull request a few minutes ago" : "its wait is over"
+        }
+        if asJSON {
+            return json(runs.map { q, delay, a, at in
+                ["id": delay.id.uuidString.lowercased(), "automation": a.id.uuidString.lowercased(), "rule": a.name, "repo": delay.item.repo, "number": delay.item.number, "discussion": delay.item.discussion == true,
+                 "event": q.event.kind.rawValue, "since": delay.since.ISO8601Format(), "startsAt": at.ISO8601Format(), "why": why(q, a)] as [String: Any]
+            })
+        }
+        guard !runs.isEmpty else { return "No waiting runs." }
+        return runs.map { q, delay, a, at in
+            [String(delay.id.uuidString.lowercased().prefix(8)), delay.item.words, a.name, RuleDelay.words(startsAt: at, now: now), why(q, a)].joined(separator: "  ")
         }.joined(separator: "\n")
     }
 

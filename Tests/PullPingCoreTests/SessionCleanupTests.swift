@@ -138,6 +138,6 @@ final class SessionCleanupTests: XCTestCase {
         XCTAssertEqual(saved?.sessionCleanupDays, 30)
         XCTAssertEqual(saved?.sessionCleanup, false)
         XCTAssertEqual(run(["settings", "reset", "sessionCleanupDays"]), 0)
-        XCTAssertTrue(AppSettings.cliKeys.contains("sessionCleanupDays") && AppSettings.cliKeys.contains("sessionCleanup"))
+        XCTAssertTrue(Setting.byKey["sessionCleanupDays"] != nil && Setting.byKey["sessionCleanup"] != nil)
     }
 }

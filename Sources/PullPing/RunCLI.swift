@@ -9,6 +9,11 @@ enum RunCLI {
         let handoff = args.first == "session", handler = args.first == "handler"
         var request: RunRequest
         do {
+            if args.first == "run", let output = try AutomationCLI.waiting(Array(args.dropFirst()), store: store, state: trackedState(env), now: now, log: { q, rule, pr in
+                var entry = ActivityEntry(run: rule, pr: pr ?? q.placeholder, account: pr.map { login($0.accountID) } ?? "", event: q.event.kind, error: nil, at: now)
+                (entry.ok, entry.error) = (nil, "cancelled before it started, from the command line")
+                ActivityLog.write([entry], appendingTo: ActivityLog.defaultURL(env))
+            }) { return (output, "", 0) }
             request = handoff ? try AutomationCLI.prepareHandlerRun(Array(args.dropFirst(2)), store: store, state: trackedState(env), env: env, now: now)
                 : handler ? try AutomationCLI.prepareHandlerDryRun(Array(args.dropFirst(2)), store: store, state: trackedState(env), env: env, now: now)
                 : try AutomationCLI.prepareRun(Array(args.dropFirst()), store: store, state: trackedState(env), env: env, now: now)
@@ -19,13 +24,13 @@ enum RunCLI {
         // Recorded like the app's runs, then logged in the activity log (the app reads it back).
         func finish(_ error: String?, cwd: String? = nil) -> (output: String, error: String, status: Int32) {
             let result = AutomationCLI.finishRun(request, runID: runID, error: error, store: store, now: now, cwd: cwd)
-            ActivityLog.write([ActivityEntry(run: request.automation, pr: request.pr, account: login(request.pr.accountID), event: nil, error: error, at: now,
+            ActivityLog.write([ActivityEntry(run: request.automation, pr: request.pr, account: login(request.pr.accountID), event: request.event?.kind, error: error, at: now,
                                              scenario: request.scenario, prompt: request.prompt)],
                               appendingTo: ActivityLog.defaultURL(env))
             return result
         }
         do {
-            let plan = try LaunchPlanner.plan(request.automation, pr: request.pr, event: nil, account: login(request.pr.accountID), runID: runID,
+            let plan = try LaunchPlanner.plan(request.automation, pr: request.pr, event: request.event, account: login(request.pr.accountID), runID: runID,
                                               runsDir: AgentLauncher.runsDir, home: NSHomeDirectory(), newSessionID: request.newSessionID,
                                               folders: request.folders, hints: request.hints, installed: { $0.isInstalled }, target: request.target,
                                               prompt: request.prompt, scenario: request.scenario, task: request.task, resumeNote: request.resumeNote,
@@ -53,9 +58,9 @@ enum RunCLI {
     private static func reach(_ request: inout RunRequest, plan: LaunchPlan, session: String, desk: DeliveryDesk, env: [String: String], now: Date) async -> String? {
         let a = request.automation, pr = request.pr
         let r = PendingDelivery(ruleID: a.id, ruleName: a.name, prID: pr.id, url: pr.url.absoluteString, repo: pr.repo, number: pr.number, eventID: request.eventID,
-                                label: "Hand-off", actor: login(pr.accountID), head: pr.headOID, conversation: session, agent: a.agent, cwd: plan.cwd,
+                                label: request.event?.kind.label ?? "Hand-off", actor: request.event?.actor ?? login(pr.accountID), head: pr.headOID, conversation: session, agent: a.agent, cwd: plan.cwd,
                                 prompt: plan.promptText, createdAt: now, name: desk.store.load().link(for: pr.ref)?.name,
-                                agentCommand: a.agentCommand.isEmpty ? nil : a.agentCommand, target: request.target?.id, focus: plan.focus)
+                                agentCommand: a.agentCommand.isEmpty ? nil : a.agentCommand, target: request.target?.id, focus: plan.focus, event: request.event)
         guard desk.store.mutate({ Delivery.add(r, to: &$0.deliveries) }) else { return "this run is under way already" }
         switch await reach(r, desk: desk, retry: false, confirm: false) {
         case .delivered: request.delivered = true

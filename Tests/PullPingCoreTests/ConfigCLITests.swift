@@ -24,9 +24,10 @@ final class ConfigCLITests: XCTestCase {
     func testEveryKeyRoundTrips() throws {
         var full = AppSettings()
         full.pausedUntil = t0  // optional: absent from a default encode
-        XCTAssertEqual(Set(full.jsonObject.keys), Set(AppSettings.cliKeys).union(AppSettings.notInCLI))
+        let keys = Setting.all.filter { $0.covers == ["AppSettings.\($0.key)"] }.map(\.key)
+        XCTAssertEqual(Set(full.jsonObject.keys), Set(keys).union(["showMenuBarIcon", "styles", "otherStyles"]), "the last three only for a downgrade")
         prefs.set(DefaultsKey.settings, try JSONEncoder().encode(full))
-        for key in AppSettings.cliKeys {
+        for key in keys {
             let got = run(["settings", "get", key, "--json"])
             XCTAssertEqual(got.status, 0, "\(key): \(got.error)")
             let set = run(["settings", "set", key, got.output])

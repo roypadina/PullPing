@@ -769,6 +769,19 @@ struct PRDetailView: View {
                     }
                 }
             }
+            let delayed = store.delayed(pr.id)
+            if !delayed.isEmpty {
+                Section("Waiting to Start") {
+                    ForEach(delayed, id: \.id) { run in
+                        HStack {
+                            Text(verbatim: run.text).lineLimit(2)
+                            Spacer(minLength: 8)
+                            Button("Run Now") { store.runDelayed(run.id) }
+                            Button("Cancel") { store.cancelDelayed(run.id) }
+                        }
+                    }
+                }
+            }
             // A panel can be dismissed: the latest background run and its draft stay reachable here (7 days).
             if let run = store.backgroundRun(for: pr), store.now.timeIntervalSince(run.at) < 7 * 86_400 {
                 Section("Agent Draft") { AgentDraftRow(store: store, run: run) }
@@ -807,7 +820,7 @@ struct PRDetailView: View {
             }
             Text(pr.title).font(.title2.bold()).textSelection(.enabled)
             Text(verbatim: "by @\(pr.authorLogin)").foregroundStyle(.secondary)
-            if pr.state == .open, let word = pr.lastWord {
+            if pr.state == .open, let word = pr.lastWord, !word.login.isEmpty {
                 Text(verbatim: "@\(word.login) wrote last, \(relativeAge(word.at, now: store.now))").foregroundStyle(.secondary)
             }
             if let reason = Attention.needReason(pr, counting: store.settings.badgeReasons) {

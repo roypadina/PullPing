@@ -31,9 +31,12 @@ extension LastWord {
 
     /// The newest comment by a person, else the opening. `older`: there are comments that were not read, so when all the read
     /// ones are a bot's nobody knows who spoke last: it waits for nobody (an empty login keeps it from being read again).
-    static func of(opening: Said, comments: [Said], older: Bool, logins: Set<String>, seen: Date) -> LastWord {
+    /// `countBots`: an opening by a bot that no person answered waits for me too.
+    static func of(opening: Said, comments: [Said], older: Bool, logins: Set<String>, seen: Date, countBots: Bool = false) -> LastWord {
         let person = comments.filter { !$0.bot }.max { $0.at < $1.at } ?? (older || opening.bot ? nil : opening)
-        return LastWord(login: person?.login ?? "", at: person?.at ?? seen, waits: person.map { !logins.contains($0.login.lowercased()) } ?? false, seen: seen)
+        let botOnly = person == nil && !older
+        return LastWord(login: person?.login ?? "", at: person?.at ?? (botOnly ? opening.at : seen),
+                        waits: person.map { !logins.contains($0.login.lowercased()) } ?? (botOnly && countBots), seen: seen, botOnly: botOnly)
     }
 
     /// A refreshed discussion's; nil when it is closed or not in a repository of mine.
@@ -45,12 +48,22 @@ extension LastWord {
     }
 }
 
+extension StateStore {
+    /// Issues a bot opened and nobody answered wait for me, or not (`AppSettings.countBotIssues`): what was read before follows.
+    public func countBotIssues(_ on: Bool) {
+        func differs(_ pr: TrackedPR) -> Bool { pr.isIssue && pr.lastWord.map { $0.botOnly && $0.waits != on } ?? false }
+        guard state.prs.values.contains(where: differs) else { return }
+        update { state in for (id, pr) in state.prs where differs(pr) { state.prs[id]?.lastWord?.waits = on } }
+    }
+}
+
 extension GitHubClient {
     static let maxLastWords = 100
 
     /// Reads who spoke last on this account's open issues in my own repositories that changed since it was last read: one
     /// request, none when nothing changed, the most recently updated 100 first. Never an event. Returns how many it read.
-    func readLastWords(_ account: UUID, logins: Set<String>, store: StateStore) async throws -> Int {
+    func readLastWords(_ account: UUID, logins: Set<String>, countBots: Bool, store: StateStore) async throws -> Int {
+        store.countBotIssues(countBots)
         let due = store.state.prs.values.filter {
             $0.isIssue && $0.state == .open && $0.accountID == account && LastWord.owns($0.repo, logins) && $0.lastWord?.seen != $0.updatedAt
         }.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }.prefix(Self.maxLastWords)
@@ -64,7 +77,7 @@ extension GitHubClient {
                 guard let at = seen[raw.id] else { continue }
                 let comments = (raw.comments.nodes ?? []).compactMap { $0 }
                 state.prs[raw.id]?.lastWord = .of(opening: said(.init(createdAt: raw.createdAt, author: raw.author)), comments: comments.map(said),
-                                                  older: raw.comments.totalCount > comments.count, logins: logins, seen: at)
+                                                  older: raw.comments.totalCount > comments.count, logins: logins, seen: at, countBots: countBots)
             }
         }
         return read.count

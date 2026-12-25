@@ -1,17 +1,17 @@
 import Foundation
 import os
 
-/// A change to tracked state from `pullping pr|repos`. The app owns state.json in memory and rewrites it whole, so the CLI
+/// A change to tracked state from `pullping pr|repos`, or Open at Login (`pullping settings`), which macOS takes only from the app itself. The app owns state.json in memory and rewrites it whole, so the CLI
 /// never writes it: it queues one file per request in `requests/`, which the running app applies on its clock and deletes
 /// (at the next launch when it is not running).
 public struct StateRequest: Codable, Sendable, Equatable {
-    public enum Action: String, Codable, Sendable { case mute, unmute, snooze, hide, unhide, read, muteRepo, unmuteRepo }
+    public enum Action: String, Codable, Sendable { case mute, unmute, snooze, hide, unhide, read, muteRepo, unmuteRepo, openAtLogin }
     /// `pullping pr snooze` choices, as the pop-up's Snooze menu.
     public static let snoozeWords = ["15m", "1h", "3h", "tomorrow"]
     private static let log = Logger(subsystem: "com.padina.pullping", category: "requests")
 
     public var action: Action
-    /// `owner/name#n` for an item, `owner/name` for a repository.
+    /// `owner/name#n` for an item, `owner/name` for a repository, `on` or `off` for `openAtLogin`.
     public var target: String
     /// `snooze`: one of `snoozeWords`.
     public var snooze: String?
@@ -35,11 +35,13 @@ public struct StateRequest: Codable, Sendable, Equatable {
     }
 
     /// Writes `<microseconds>-<uuid>.json` (0600) into `dir`: the name keeps the order (`at` has whole seconds only).
-    public func enqueue(in dir: URL) throws {
+    @discardableResult
+    public func enqueue(in dir: URL) throws -> URL {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("\(UInt64(Date().timeIntervalSince1970 * 1_000_000))-\(UUID().uuidString).json")
         try StateStore.encoder.encode(self).write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        return url
     }
 
     /// Queued requests, in the order they were queued. A file that doesn't decode is deleted.
