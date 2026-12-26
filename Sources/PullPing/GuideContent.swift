@@ -113,9 +113,9 @@ enum GuideApp {
                   title: "Open without showing",
                   text: "Automatic runs open their session without bringing its app forward. The eye button on a pop-up and Open Without Showing in the menus do the same for a click. Settings › Automations › Automatic runs can show it instead.",
                   picture: "A notification with Handle with Agent and, next to it, the eye button that opens the session without showing it.", art: .openWithoutShowing),
-        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.15.0", changed: "Lists the fixes in this update",
+        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.15.1", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "A push soon after a run, or during a first review, is no longer lost. A rule that stops after failed starts or at its run limit says so. Missing GitHub permissions are named as such.",
+                  text: "The menu-bar panel no longer comes back empty. A click on an agent button says at once that it starts, and later when the agent is done. A push soon after a run is no longer lost.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
     ]
 }

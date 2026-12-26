@@ -310,8 +310,10 @@ label changes), the agent, an optional wrapper command and the working directory
 has a linked session (below), the button becomes **Resume Session** and **New Session**. The buttons open with the
 default under Open With; the chevron next to them, the pull request's **Handle with Agent ▸** menu (right-click a row,
 the detail toolbar, or the **Pull Request** menu) list every place and **Resume Without Prompt**, which continues the
-linked session without sending it anything. It never runs on its own and has no run limit; a second click while the
-terminal opens does nothing.
+linked session without sending it anything. It never runs on its own and has no run limit. On its card in the panel, a
+click changes the button to "Starting…" at once (reopening a closed session takes up to 20 seconds) and then to "Agent
+running"; more clicks start nothing meanwhile. After that the card says "Agent waits for you" while the session is open,
+or "Agent finished" and when, for 15 minutes, with the button beside it.
 
 <img src="docs/screenshots/notification-agent.png" alt="Two notifications: Changes requested with Resume Session, the eye button (Open Without Showing), New Session and a chevron with more agent options (the pull request has a linked session), and Re-review needed with a Handle with Agent button" width="460">
 
@@ -366,7 +368,8 @@ whole prompt. A prompt without `{task}` is used exactly as written; a rule's edi
 add or remove the line. A prompt you edited before this version is kept as it was: add `{task}` where the task belongs.
 Three more rows there are notes that go into other prompts: **Resume note** (`pullping prompts set resume`), the sentence
 `{resume_note}` gives the linked session (a new session gets nothing); `sessionLife`, what `{session_life_note}` says
-the agent does when a round ends (stay open, end the session, what to clean up); and `takeOver`, what a new session
+the agent does when a round ends (stay open, end the session, what to clean up; the built-in one adds, for a run you
+started with a click, to report the result and stay open); and `takeOver`, what a new session
 started with **Handle with Another Session** is told first.
 
 ### Linked sessions

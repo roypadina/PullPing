@@ -17,6 +17,7 @@ struct ClickedRun: Equatable {
 
     let name: String
     let place: String
+    let launcher: Launcher
     let agent: AgentKind
     let at: Date
     /// The conversation; nil: a new Codex session, whose id nobody knows.
@@ -27,8 +28,8 @@ struct ClickedRun: Equatable {
     private var quietSince: Date?
     private var goneSince: Date?
 
-    init(name: String, place: String, agent: AgentKind, session: String?, at: Date) {
-        (self.name, self.place, self.agent, self.session, self.at) = (name, place, agent, session, at)
+    init(name: String, place: LaunchTarget, agent: AgentKind, session: String?, at: Date) {
+        (self.name, self.place, self.launcher, self.agent, self.session, self.at) = (name, place.name, place.launcher, agent, session, at)
     }
 
     /// A second click starts nothing.
@@ -83,7 +84,7 @@ extension Store {
     func alreadyClicked(_ prID: String, new: Bool = false, show: Bool = true) -> Bool {
         guard let run = clickedRuns[prID], run.goesOn, !new || run.phase == .starting else { return false }
         _ = NotificationPanels.shared.setRun(prID: prID, RunLine(phase: run.phase == .starting ? .starting : .running, text: run.phase == .starting ? "Starting already…" : "Agent running already"))
-        if show, run.phase == .running, let session = run.session, automationFile.defaultTarget.launcher == .ghostex { showWindow(session, run.agent) }
+        if show, run.phase == .running, let session = run.session { showSession(session, run.agent, in: run.launcher) }
         return true
     }
 

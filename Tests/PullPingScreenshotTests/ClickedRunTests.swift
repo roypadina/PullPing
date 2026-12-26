@@ -132,7 +132,7 @@ final class ClickedRunTests: StoreQACase {
 
     func test_whatOneLookMeans() {
         let t = Date(timeIntervalSince1970: 1_000_000)
-        var run = ClickedRun(name: "Handle with Agent", place: "Terminal", agent: .claude, session: "s", at: t)
+        var run = ClickedRun(name: "Handle with Agent", place: Self.target("t", .terminal), agent: .claude, session: "s", at: t)
         run.phase = .running
         XCTAssertTrue(run.look(.working, now: t + 10))
         XCTAssertTrue(run.look(.open, now: t + 20))

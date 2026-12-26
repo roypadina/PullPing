@@ -228,8 +228,11 @@ extension Store {
 
     /// Ghostex finds the window of an agent session; the other apps offer nothing like it, so there the notice says where it runs.
     private func showSession(_ r: PendingDelivery) {
-        guard desk.target(r, in: automationStore.load()).launcher == .ghostex else { return }
-        showWindow(r.conversation, r.agent)
+        showSession(r.conversation, r.agent, in: desk.target(r, in: automationStore.load()).launcher)
+    }
+
+    func showSession(_ conversation: String, _ agent: AgentKind, in launcher: Launcher) {
+        if launcher == .ghostex { showWindow(conversation, agent) }
     }
 
     /// A new session with the prompt this run had, under the take-over note. The link stays until the new session sets it itself.

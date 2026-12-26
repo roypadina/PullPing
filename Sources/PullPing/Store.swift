@@ -1608,7 +1608,7 @@ final class Store {
         }
         launching.insert(key)
         if !auto {
-            clickedRuns[pr.id] = ClickedRun(name: automation.name, place: (file.targets.first { $0.id == target ?? automation.target } ?? file.defaultTarget).name,
+            clickedRuns[pr.id] = ClickedRun(name: automation.name, place: file.targets.first { $0.id == target ?? automation.target } ?? file.defaultTarget,
                                             agent: automation.agent, session: nil, at: t)
         }
         let scenario = scenario ?? Scenario.derive(events: event.map { [$0] } ?? [], pr: pr)
