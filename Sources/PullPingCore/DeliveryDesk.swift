@@ -118,6 +118,16 @@ public struct DeliveryDesk: Sendable {
         Live.agent(holding: conversation, in: live) != nil || Self.running(conversation, agent: agent, env: env, now: now)
     }
 
+    /// What a session does right now, as far as its agent tells.
+    public enum Sight: Sendable { case working, open, gone }
+
+    /// Claude Code says "busy" during a turn and something else between turns; of another agent only that it is open is known.
+    public func sight(_ conversation: String, agent: AgentKind, now: Date = Date()) -> Sight {
+        let running = agent == .claude ? ClaudeSessions.running(sessionID: conversation, env: env) : []
+        if !running.isEmpty { return running.contains { $0.busy || $0.status == nil } ? .working : .open }
+        return isOpen(conversation, agent: agent, now: now) ? .working : .gone
+    }
+
     /// For `session show` and `list`: each link's session, by its id, from one look at the processes.
     static func states(_ links: [SessionLink], env: [String: String], now: Date) -> [String: String] {
         let live = Live.directory(env: env), agents = Live.agents(in: live), starting = starting(Set(links.map(\.sessionID)), env: env)

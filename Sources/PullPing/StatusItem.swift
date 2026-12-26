@@ -11,7 +11,7 @@ final class StatusItem: NSObject, NSPopoverDelegate {
     private var item: NSStatusItem?
     private let popover = NSPopover()
     /// Its tooltips, drawn by PullPing.
-    private let floats = PopupFloatPanels()
+    let floats = PopupFloatPanels()
     private var visibility: NSKeyValueObservation?
     /// While the popover is open: a click anywhere else or Escape closes it, even when the panel isn't key or focused
     /// (`.transient` and `onExitCommand` alone missed clicks in other apps and Escape without a focused view).
@@ -151,6 +151,13 @@ final class StatusItem: NSObject, NSPopoverDelegate {
         if let window = popover.contentViewController?.view.window { floats.attach(window) }
         SupportPrompt.shared.popoverShown()
     }
+
+    /// From here on nothing may open beside it: it is on screen for half a second more, and then without its content.
+    func popoverWillClose(_ notification: Notification) {
+        if let window = popover.contentViewController?.view.window { closing(window) }
+    }
+
+    func closing(_ window: NSWindow) { floats.detach(window) }
 
     /// A closed popover drops its SwiftUI view, so it stops re-rendering on every store change.
     func popoverDidClose(_ notification: Notification) {

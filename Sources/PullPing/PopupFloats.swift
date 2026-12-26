@@ -323,7 +323,8 @@ final class PopupFloatPanels {
     }
 
     private func show(_ view: some View, mouse: Bool, place: (CGSize, NSRect) -> NSRect) -> NSPanel? {
-        guard let owner, let screen = owner.screen ?? NSScreen.main else { return nil }
+        // A child window brings its parent on screen: a tooltip whose wait ended after the panel closed showed the empty panel again.
+        guard let owner, owner.isVisible, let screen = owner.screen ?? NSScreen.main else { return nil }
         let host = FirstMouseHostingView(rootView: view)
         let size = host.fittingSize
         let panel = NSPanel(contentRect: place(size, screen.visibleFrame), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)

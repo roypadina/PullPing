@@ -135,12 +135,12 @@ public enum LaunchPlanner {
     /// `scenario` and `task` (nil = its built-in text) fill `{task}` first, with `resumeNote` (nil = `Scenario.resumeNote`, only on a
     /// resume) in `{resume_note}` and `sessionLife` (nil = `Scenario.sessionLife`) in `{session_life_note}`, then the values fill
     /// everything in one pass. `takeOver`: its note is the resume note, first in the prompt when nothing places it. `focus`: Open & Show or Open Without Showing
-    /// (a custom command opens as its line says).
+    /// (a custom command opens as its line says). `byHand`: started with a click, so somebody waits (`Scenario.startedByHand`).
     public static func plan(_ a: Automation, pr: TrackedPR, event: PREvent?, account: String, runID: String, runsDir: URL,
                             home: String, newSessionID: String? = nil, folders: RepoFolders = RepoFolders(), index: RepoIndex? = nil,
                             hints: [String] = [], installed: (Launcher) -> Bool = { _ in true }, target: LaunchTarget? = nil,
                             prompt: Bool = true, scenario: Scenario = .general, task: String? = nil, resumeNote: String? = nil,
-                            sessionLife: String? = nil, takeOver: TakeOver? = nil, focus: OpenFocus = .show) throws -> LaunchPlan {
+                            sessionLife: String? = nil, takeOver: TakeOver? = nil, focus: OpenFocus = .show, byHand: Bool = false) throws -> LaunchPlan {
         let launcher = target?.launcher ?? a.launcher, customCommand = target?.customCommand ?? a.customCommand
         guard isValidRepo(pr.repo) else { throw LaunchError.badRepository(pr.repo) }
         guard installed(launcher) else { throw LaunchError.notInstalled(launcher.title) }
@@ -150,7 +150,9 @@ public enum LaunchPlanner {
         if let newSession, UUID(uuidString: newSession) == nil { throw LaunchError.badSessionID }
         let parts = pr.repo.split(separator: "/").map(String.init)
         let note = takeOver?.note ?? (session == nil ? "" : resumeNote ?? Scenario.resumeNote)
-        let notes = ["resume_note": note, "session_life_note": sessionLife ?? Scenario.sessionLife]
+        let life = sessionLife ?? Scenario.sessionLife
+        // An edited note stays as it is.
+        let notes = ["resume_note": note, "session_life_note": byHand && life == Scenario.sessionLife ? Scenario.startedByHand + " " + life : life]
         var values = [
             "pr_url": pr.url.absoluteString, "pr_number": "\(pr.number)", "repo": pr.repo, "repo_owner": parts[0], "repo_name": parts[1],
             "is_issue": pr.isIssue ? "true" : "false", "item": pr.noun, "head_sha": pr.headOID,

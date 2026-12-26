@@ -31,6 +31,16 @@ extension ScreenshotRenderTests {
         try panel("popup-mine", Fixtures.sampleStore(), filter: .myPRs)
         try panel("popup-details", Fixtures.sampleStore(), filter: .myPRs, expanded: ["PR_2"])
         try panel("popup-details-discussion", Fixtures.sampleStore(), filter: .discussions, expanded: ["D_1"])
+        let clicked = Fixtures.agentStore(), t = Date()  // every item, so the first card and the closed ones show it
+        for (i, phase) in [ClickedRun.Phase.starting, .running, .waits(since: t), .finished(at: t)].enumerated() {
+            for id in clicked.tracked.prs.keys {
+                clicked.clickedRuns[id] = ClickedRun(name: "Handle with Agent", place: "Terminal", agent: .claude, session: "s", at: t)
+                clicked.clickedRuns[id]?.phase = phase
+            }
+            try panel("popup-clicked-\(i)", clicked)
+        }
+        try panel("popup-clicked-closed", clicked, filter: .myPRs)
+        try panel("popup-clicked-open", clicked, filter: .myPRs, expanded: ["PR_2"])
         let long = Fixtures.longStore()
         try panel("popup-long", long)
         try panel("popup-long-scrolled", long, scrolled: true)

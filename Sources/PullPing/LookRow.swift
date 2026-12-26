@@ -200,6 +200,7 @@ struct LookStep: View {
             } else {  // two buttons with their full words: under the sentence
                 VStack(alignment: .leading, spacing: 7) {
                     sentence.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if let agent, agent.state == .offer, agent.words != nil { AgentState(agent: agent) }  // how the last click ended
                     HStack(spacing: 6) { AgentButtons(agent: agent, filled: filled, open: open) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

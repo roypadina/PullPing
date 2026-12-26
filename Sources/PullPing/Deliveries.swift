@@ -68,6 +68,7 @@ extension Store {
         switch action {
         case .push:
             NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .running, text: "Sent to its session · \(r.ruleName)"))
+            moveClicked(r, .running)
             if r.focus == .show { showSession(r) }
         case .resume(let runID):
             NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .starting, text: "Resuming its session · \(r.ruleName)…"))
@@ -80,9 +81,12 @@ extension Store {
                 launchErrors[runID] = error
                 followMore = true
             } else {
+                moveClicked(r, .running)
                 NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .running, text: "Agent running · \(r.ruleName) in \(desk.target(r, in: automationStore.load()).launcher.title)"))
             }
-        case .notice(let kind): await show(kind, r)
+        case .notice(let kind):
+            if kind != .question { moveClicked(r, nil) }
+            await show(kind, r)
         case .clearNotice: dropNote(Self.noteID(r))
         case .log(let text): note(r, text)
         case .failed(let why):

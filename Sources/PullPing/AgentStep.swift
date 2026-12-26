@@ -11,8 +11,11 @@ struct AgentStep {
     let title: String
     /// The button's word on a closed card: "Handle", "Resume".
     let short: String
-    /// What goes on, in place of the button on a closed card: "Starts at 14:30", "Agent running".
+    /// What goes on, in place of the button on a closed card: "Starts at 14:30", "Agent running". With an offer: how the run the user
+    /// clicked last ended, "Agent finished 13:53", beside its button.
     var words: String?
+    /// The same on a closed card, where the button stands beside it: "Done 13:53".
+    var brief: String?
     /// The same in full, on an open card: "Starts at 14:30 · Review", "Review in Background is running".
     var line: String?
     /// The tooltip: which agent, where, and whether it resumes or starts new.
@@ -23,7 +26,7 @@ struct AgentStep {
     var menu: (@MainActor () -> NSMenu)?
 
     /// For VoiceOver: the state in words, when there is one.
-    var spoken: String? { state == .offer ? nil : words }
+    var spoken: String? { words }
 }
 
 extension Store {
@@ -36,6 +39,14 @@ extension Store {
                 guard let self else { return NSMenu() }
                 return HandlerMenu.nsMenu(store: self, pr: pr, event: nil, scenario: nil)
             }
+        }
+        let clicked = clickedRuns[id]
+        if let clicked, clicked.goesOn {
+            let starting = clicked.phase == .starting
+            return AgentStep(state: .running, title: "", short: "", words: starting ? "Starting…" : "Agent running",
+                             line: starting ? "Starting \(clicked.name) in \(clicked.place)…" : "\(clicked.name) is running in \(clicked.place)",
+                             help: starting ? "PullPing starts it in \(clicked.place); reopening a session takes up to 20 seconds" : "\(clicked.name) is running in \(clicked.place)",
+                             menu: starting ? nil : menu)
         }
         if let run = backgroundRun(for: pr), run.status?.isActive == true {
             let what = run.background?.title(discussion: pr.isDiscussion) ?? "A background run"
@@ -53,7 +64,17 @@ extension Store {
                              help: "\(next.text). Open the card to run it now or cancel it",
                              run: { [weak self] in self?.runDelayed(next.id) }, cancel: { [weak self] in self?.cancelDelayed(next.id) }, menu: menu)
         }
+        guard var offer = agentOffer(pr, menu: menu) else { return nil }
+        if let ended = clicked?.ended, let clicked {
+            (offer.words, offer.brief, offer.line) = (ended, clicked.brief, ended + " · " + clicked.name)
+        }
+        return offer
+    }
+
+    /// What a click would start.
+    private func agentOffer(_ pr: TrackedPR, menu: (@MainActor () -> NSMenu)?) -> AgentStep? {
         guard handlerShown(for: pr) else { return nil }
+        let id = pr.id
         let place = automationFile.defaultTarget.name, noun = pr.isPullRequest ? "pull request" : pr.noun
         if let link = link(for: pr) {
             return AgentStep(state: .offer, title: "Resume Session", short: "Resume", help: "Resume the \(link.agent.title) session linked to this \(noun), in \(place)",
@@ -74,7 +95,14 @@ struct AgentChip: View {
 
     var body: some View {
         if agent.state == .offer, let run = agent.run {
-            Button(agent.short, systemImage: "play.fill", action: run).look(.tinted, small: true, tip: agent.help).accessibilityLabel(agent.title)
+            HStack(spacing: 5) {
+                if agent.brief != nil {  // no room for both words
+                    AgentState(agent: agent, brief: true)
+                    Button(action: run) { Image(systemName: "play.fill") }.look(.tinted, small: true, tip: agent.help).accessibilityLabel(agent.title)
+                } else {
+                    Button(agent.short, systemImage: "play.fill", action: run).look(.tinted, small: true, tip: agent.help).accessibilityLabel(agent.title)
+                }
+            }
         } else {
             AgentState(agent: agent)
         }
@@ -84,11 +112,11 @@ struct AgentChip: View {
 /// "Starts at 14:30", "Agent running"; `full`: the whole line.
 struct AgentState: View {
     let agent: AgentStep
-    var full = false
+    var full = false, brief = false
 
     var body: some View {
-        LookPill(text: (full ? agent.line : nil) ?? agent.words ?? "", symbol: agent.state == .starts ? "clock" : "apple.terminal", level: .waiting)
-            .fixedSize(horizontal: !full, vertical: false).tip(agent.help)
+        LookPill(text: (full ? agent.line : brief ? agent.brief : nil) ?? agent.words ?? "", symbol: agent.state == .starts ? "clock" : agent.state == .offer ? "checkmark.circle" : "apple.terminal", level: agent.state == .offer ? .neutral : .waiting)
+            .fixedSize(horizontal: !full, vertical: false).tip(agent.state == .offer ? agent.line ?? "" : agent.help)
     }
 }
 

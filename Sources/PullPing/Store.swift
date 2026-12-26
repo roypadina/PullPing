@@ -215,6 +215,9 @@ final class Store {
     @ObservationIgnored let automationStore: AutomationStore
     /// Runs being launched, by automation · pull request · event (handler: "handler|<pull request>"): a double click starts one.
     @ObservationIgnored var launching: Set<String> = []
+    /// The runs the user clicked, by pull request, until a while after they ended (`ClickedRuns.swift`).
+    var clickedRuns: [String: ClickedRun] = [:]
+    @ObservationIgnored var clickedSoon: Task<Void, Never>?
     /// Test seams (QA harness H2/H3): the launcher and the installed-apps check a run uses, and where a failed run's note goes
     /// instead of a beep and a panel. Production leaves the defaults.
     @ObservationIgnored var launcher: (LaunchPlan) async -> (error: String?, note: String) = { await AgentLauncher.launch($0) }
@@ -1018,6 +1021,7 @@ final class Store {
         if persist, !automationFile.stackRuns.isEmpty { releaseStacks() }
         if persist { lookAtSessions() }
         followDeliveries()
+        if !clickedRuns.isEmpty { Task { await lookAtClicked() } }
         if persist { UsageData.sendIfDue(installDate: SupportPrompt.installDate, settings: usageSettings()) }
         var due: [PREvent] = [], remind: [String] = []
         for pr in tracked.prs.values where enabledIDs.contains(pr.accountID) {
@@ -1532,6 +1536,7 @@ final class Store {
             runFailed("Handle with Agent didn't run", "Turn on Run Automations and Handle with Agent in Settings → Automations.", id: Automation.handlerID, prID: prID)
             return
         }
+        if edited == nil, alreadyClicked(prID, new: mode == .new, show: focus == .show) { return }
         var handler = edited ?? file.handler
         if let reason = handler.refusal(on: pr) { return runFailed("Handle with Agent didn't run", reason, id: Automation.handlerID, prID: prID) }
         let resume = mode == .resume || (mode == .handle && file.link(for: pr.ref) != nil)
@@ -1574,7 +1579,7 @@ final class Store {
         if let reason = automation.refusal(on: pr) { return runFailed("\(automation.name) didn't run", reason, id: automation.id, prID: prID) }
         let eventID = event?.id ?? "manual:\(t.ISO8601Format())"
         let key = "\(automation.id)|\(prID)|\(eventID)"
-        if launching.contains(key) { return }
+        if launching.contains(key) || !auto && alreadyClicked(prID, new: true) { return }
         if let reason = AutomationMatcher.blocked(pastLimit ? AutomationMatcher.unlimited(automation) : automation, prID: prID, eventID: eventID,
                                                   runs: file.runs, now: t, manual: true) {
             AgentLauncher.log.info("run skipped: \(reason, privacy: .public)")
@@ -1602,7 +1607,12 @@ final class Store {
             return
         }
         launching.insert(key)
+        if !auto {
+            clickedRuns[pr.id] = ClickedRun(name: automation.name, place: (file.targets.first { $0.id == target ?? automation.target } ?? file.defaultTarget).name,
+                                            agent: automation.agent, session: nil, at: t)
+        }
         let scenario = scenario ?? Scenario.derive(events: event.map { [$0] } ?? [], pr: pr)
+        var newSession: String?
         // `delivery`: the run goes to a conversation that exists; saved with the run, so a restart neither loses nor repeats it.
         let record = { [weak self] (a: Automation, error: String?, link: SessionLink?, note: String, delivery: PendingDelivery?) in
             guard let self else { return }
@@ -1633,6 +1643,12 @@ final class Store {
                 NotificationPanels.shared.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"))
             }
             self.launching.remove(key)
+            if !auto, var run = self.clickedRuns[pr.id] {
+                run.session = delivery?.conversation ?? link?.sessionID ?? newSession ?? a.sessionID.flatMap { $0.isEmpty ? nil : $0 }
+                if delivery == nil { run.phase = .running }
+                self.clickedRuns[pr.id] = error == nil ? run : nil  // the notice says why it did not start
+                self.followClicked()
+            }
             self.reload()
             if delivery != nil || replaces != nil { self.followDeliveries() }
         }
@@ -1642,6 +1658,7 @@ final class Store {
                                                                env: ProcessInfo.processInfo.environment, index: index)
             if let relinked { automationStore.mutate { $0.setLink(relinked) } }
             let newID = LaunchPlanner.newSessionID(for: a)
+            newSession = newID
             // Where the pull request's code is: its linked session's folder, else a found session's (`RepoLocator` hints).
             let candidate = found[pr.id]?.candidate
             let hints = [file.link(for: pr.ref)?.cwd, candidate?.workDir, candidate?.launchDir].compactMap { $0 }
@@ -1650,7 +1667,7 @@ final class Store {
                                               folders: file.repoFolders, index: index, hints: hints, installed: installed, target: opens,
                                               prompt: prompt, scenario: scenario, task: file.task(scenario), resumeNote: file.resumeNote,
                                               sessionLife: file.sessionLifeNote, takeOver: takeOver,
-                                              focus: focus ?? file.focus(for: a, item: pr.ref))
+                                              focus: focus ?? file.focus(for: a, item: pr.ref), byHand: !auto)
             if !also.isEmpty {
                 let pulls = ([pr] + also.map(\.pr)).map { (url: $0.url.absoluteString, head: $0.headOID) }
                 plan.promptText = Stacks.promptText(pulls) + "\n\n" + plan.promptText
