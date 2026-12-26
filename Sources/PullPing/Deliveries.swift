@@ -50,7 +50,7 @@ extension Store {
             return nil
         }
         // What an event started by itself holds while PullPing is paused, and goes once its pull request is muted; a click still counts.
-        if case .waiting = seen.state, !retry, seen.event != nil, seen.ruleID != Automation.handlerID {
+        if case .waiting = seen.state, !retry, seen.event != nil, seen.ruleID != Automation.handlerID, clickedRuns[seen.prID]?.key != seen.key {
             if isPaused { return nil }
             if tracked.prs[seen.prID]?.muted == true {
                 automationStore.mutate { $0.deliveries.removeAll { $0.key == seen.key } }
@@ -68,7 +68,7 @@ extension Store {
         switch action {
         case .push:
             NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .running, text: "Sent to its session · \(r.ruleName)"))
-            moveClicked(r, .running)
+            moveClicked(r, runs: true)
             if r.focus == .show { showSession(r) }
         case .resume(let runID):
             NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .starting, text: "Resuming its session · \(r.ruleName)…"))
@@ -81,11 +81,11 @@ extension Store {
                 launchErrors[runID] = error
                 followMore = true
             } else {
-                moveClicked(r, .running)
+                moveClicked(r, runs: true)
                 NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .running, text: "Agent running · \(r.ruleName) in \(desk.target(r, in: automationStore.load()).launcher.title)"))
             }
         case .notice(let kind):
-            if kind != .question { moveClicked(r, nil) }
+            if kind != .question { moveClicked(r, runs: false) }
             await show(kind, r)
         case .clearNotice: dropNote(Self.noteID(r))
         case .log(let text): note(r, text)

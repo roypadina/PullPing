@@ -118,14 +118,15 @@ public struct DeliveryDesk: Sendable {
         Live.agent(holding: conversation, in: live) != nil || Self.running(conversation, agent: agent, env: env, now: now)
     }
 
-    /// What a session does right now, as far as its agent tells.
-    public enum Sight: Sendable { case working, open, gone }
+    /// What a session does right now, as far as its agent tells. `unknown`: it is open.
+    public enum Sight: Sendable { case working, open, unknown, gone }
 
-    /// Claude Code says "busy" during a turn and something else between turns; of another agent only that it is open is known.
+    /// Claude Code says "busy" during a turn and something else between turns ("shell" also for PullPing's own listener). Other
+    /// agents tell nothing.
     public func sight(_ conversation: String, agent: AgentKind, now: Date = Date()) -> Sight {
         let running = agent == .claude ? ClaudeSessions.running(sessionID: conversation, env: env) : []
-        if !running.isEmpty { return running.contains { $0.busy || $0.status == nil } ? .working : .open }
-        return isOpen(conversation, agent: agent, now: now) ? .working : .gone
+        if !running.isEmpty { return running.contains(where: \.busy) ? .working : running.contains { $0.status == nil } ? .unknown : .open }
+        return isOpen(conversation, agent: agent, now: now) ? .unknown : .gone
     }
 
     /// For `session show` and `list`: each link's session, by its id, from one look at the processes.

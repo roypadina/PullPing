@@ -9,7 +9,7 @@ final class StatusItem: NSObject, NSPopoverDelegate {
     static let shared = StatusItem()
     private var store: Store?
     private var item: NSStatusItem?
-    private let popover = NSPopover()
+    let popover = NSPopover()
     /// Its tooltips, drawn by PullPing.
     let floats = PopupFloatPanels()
     private var visibility: NSKeyValueObservation?
@@ -154,10 +154,8 @@ final class StatusItem: NSObject, NSPopoverDelegate {
 
     /// From here on nothing may open beside it: it is on screen for half a second more, and then without its content.
     func popoverWillClose(_ notification: Notification) {
-        if let window = popover.contentViewController?.view.window { closing(window) }
+        if let window = popover.contentViewController?.view.window { floats.detach(window) }
     }
-
-    func closing(_ window: NSWindow) { floats.detach(window) }
 
     /// A closed popover drops its SwiftUI view, so it stops re-rendering on every store change.
     func popoverDidClose(_ notification: Notification) {

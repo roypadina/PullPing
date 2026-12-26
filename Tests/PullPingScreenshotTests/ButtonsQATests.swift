@@ -48,7 +48,9 @@ final class ButtonsQATests: StoreQACase {
         var lines: [String] = []
         for section in sections {
             for item in section.items {
-                store.mutateAutomationFile { $0.deliveries = [] }  // two clicks in one second on one session are one delivery
+                // Two clicks in one second on one session are one delivery, and a click while a run goes on starts nothing.
+                store.mutateAutomationFile { $0.deliveries = [] }
+                store.clickedRuns = [:]
                 let plans = await capture(store) { store.perform(item.choice, prID: Self.prID, event: nil, focus: item.focus) }
                 XCTAssertEqual(plans.count, 1, "HARNESS: \(section.title ?? "-") / \(item.title): no plan captured")
                 guard let plan = plans.first else { continue }

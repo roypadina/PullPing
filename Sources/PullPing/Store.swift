@@ -1536,7 +1536,7 @@ final class Store {
             runFailed("Handle with Agent didn't run", "Turn on Run Automations and Handle with Agent in Settings → Automations.", id: Automation.handlerID, prID: prID)
             return
         }
-        if edited == nil, alreadyClicked(prID, new: mode == .new, show: focus == .show) { return }
+        if edited == nil, alreadyClicked(prID, event: event, new: mode == .new, show: focus == .show) { return }
         var handler = edited ?? file.handler
         if let reason = handler.refusal(on: pr) { return runFailed("Handle with Agent didn't run", reason, id: Automation.handlerID, prID: prID) }
         let resume = mode == .resume || (mode == .handle && file.link(for: pr.ref) != nil)
@@ -1579,7 +1579,7 @@ final class Store {
         if let reason = automation.refusal(on: pr) { return runFailed("\(automation.name) didn't run", reason, id: automation.id, prID: prID) }
         let eventID = event?.id ?? "manual:\(t.ISO8601Format())"
         let key = "\(automation.id)|\(prID)|\(eventID)"
-        if launching.contains(key) || !auto && alreadyClicked(prID, new: true) { return }
+        if launching.contains(key) || !auto && alreadyClicked(prID, rule: automation.id, event: event, show: focus == .show) { return }
         if let reason = AutomationMatcher.blocked(pastLimit ? AutomationMatcher.unlimited(automation) : automation, prID: prID, eventID: eventID,
                                                   runs: file.runs, now: t, manual: true) {
             AgentLauncher.log.info("run skipped: \(reason, privacy: .public)")
@@ -1608,7 +1608,7 @@ final class Store {
         }
         launching.insert(key)
         if !auto {
-            clickedRuns[pr.id] = ClickedRun(name: automation.name, place: file.targets.first { $0.id == target ?? automation.target } ?? file.defaultTarget,
+            clickedRuns[pr.id] = ClickedRun(name: automation.name, rule: automation.id, event: event?.id, key: "\(automation.id)|\(pr.id)|\(eventID)", place: file.targets.first { $0.id == target ?? automation.target } ?? file.defaultTarget,
                                             agent: automation.agent, session: nil, at: t)
         }
         let scenario = scenario ?? Scenario.derive(events: event.map { [$0] } ?? [], pr: pr)
@@ -1643,9 +1643,10 @@ final class Store {
                 NotificationPanels.shared.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"))
             }
             self.launching.remove(key)
-            if !auto, var run = self.clickedRuns[pr.id] {
+            if !auto, var run = self.clickedRuns[pr.id], run.key == "\(automation.id)|\(pr.id)|\(eventID)" {
+                run.agent = a.agent
                 run.session = delivery?.conversation ?? link?.sessionID ?? newSession ?? a.sessionID.flatMap { $0.isEmpty ? nil : $0 }
-                if delivery == nil { run.phase = .running }
+                if delivery == nil { run.runs(at: Date()) }
                 self.clickedRuns[pr.id] = error == nil ? run : nil  // the notice says why it did not start
                 self.followClicked()
             }

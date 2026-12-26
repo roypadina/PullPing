@@ -138,14 +138,102 @@ final class ClickedRunTests: StoreQACase {
         XCTAssertTrue(run.look(.open, now: t + 20))
         XCTAssertEqual(run.phase, .running, "between two turns")
         XCTAssertTrue(run.look(.open, now: t + 30))
-        XCTAssertEqual(run.phase, .waits(since: t + 20))
-        XCTAssertEqual(run.ended, "Agent waits for you")
+        XCTAssertEqual(run.phase, .idle(since: t + 20))
+        XCTAssertEqual(run.ended, "Agent idle")
         XCTAssertFalse(run.goesOn, "a click sends it on")
         XCTAssertTrue(run.look(.working, now: t + 40))
         XCTAssertEqual(run.phase, .running)
         XCTAssertTrue(run.look(.gone, now: t + 50))
         XCTAssertTrue(run.look(.gone, now: t + 55))
         XCTAssertEqual(run.phase, .finished(at: t + 50))
+    }
+
+    // MARK: What a click may still do meanwhile
+
+    private func event(_ id: String) -> PREvent {
+        PREvent(id: id, prID: Self.prID, kind: .reviewRequested, actor: "alice", at: Date(), summary: "", url: nil, isOwn: false)
+    }
+
+    func test_runNowOnTwoRulesStartsBoth() async {
+        let store = makeStore(targets: [Self.target("t", .terminal)]), rules = [rule("One", target: "t"), rule("Two", target: "t")]
+        store.mutateAutomationFile { file in
+            file.automations = rules
+            file.queuedRuns = rules.map { QueuedRun(automationID: $0.id, event: self.event("rr1"), delay: .init(since: Date(), rule: $0.name, item: self.pr(store).ref)) }
+        }
+        let plans = await capture(store, runs: 2) { for id in store.delayed(Self.prID).map(\.id) { store.runDelayed(id) } }
+        XCTAssertEqual(plans.count, 2, "the second one was taken out of the list and never ran")
+        XCTAssertEqual(Set(store.automationStore.load().runs.map(\.automationID)), Set(rules.map(\.id)))
+        assertNoFailures()
+    }
+
+    func test_aClickCountsWhilePullPingIsPaused() async {
+        let store = linked(), r = rule("Re-review", target: "t", linked: true)
+        store.mutateAutomationFile { $0.automations = [r] }
+        store.settings.pausedUntil = Date().addingTimeInterval(3600)
+        store.startAutomatic([AutomationMatcher.Match(automation: r, pr: pr(store), event: event("rr1"))])
+        await settle(store, 3)
+        XCTAssertEqual(captured.plans.count, 0, "what started by itself waits")
+        store.mutateAutomationFile { $0.deliveries = [] }
+        store.run(r, prID: Self.prID, event: event("rr2"))
+        await settle(store, 3)
+        XCTAssertEqual(captured.plans.count, 1)
+        XCTAssertEqual(words(store), "Agent running")
+    }
+
+    func test_startingNeverStays() async {
+        let store = linked(), t = Date()
+        store.clickedRuns[Self.prID] = ClickedRun(name: "x", place: Self.target("t", .terminal), agent: .codex, session: nil, at: t)
+        store.launching.insert("x|\(Self.prID)|e")
+        await store.lookAtClicked(now: t + 60)
+        XCTAssertEqual(words(store), "Starting…")
+        await store.lookAtClicked(now: t + 100)
+        XCTAssertNotNil(store.agentStep(pr(store))?.run)
+    }
+
+    /// Codex does not say whether it works: a window left open must not hold the button.
+    func test_anOpenCodexSessionGivesTheButtonBack() async throws {
+        let store = linked(), t = Date()
+        click(store)
+        await settle(store, 3)
+        try open()
+        await settle(store)
+        await store.lookAtClicked(now: t + 50)
+        XCTAssertEqual(words(store), "Agent running")
+        await store.lookAtClicked(now: t + 120)
+        XCTAssertNil(words(store))
+        XCTAssertNotNil(store.agentStep(pr(store))?.run)
+    }
+
+    func test_somethingNewGoesToTheRunningSessionAndAClosedOneIsResumed() async throws {
+        let store = linked()
+        func taken() -> Int { store.automationStore.load().runs.count }
+        store.runHandler(prID: Self.prID, mode: .resume, event: event("c1"))
+        await settle(store, 3)
+        try open()
+        await settle(store)
+        await store.lookAtClicked()
+        XCTAssertEqual(taken(), 1)
+        store.runHandler(prID: Self.prID, mode: .resume, event: event("c1"))
+        store.runHandler(prID: Self.prID, mode: .resume, event: nil)
+        XCTAssertEqual(taken(), 1, "the same again")
+        try FileManager.default.removeItem(at: live)
+        try await Task.sleep(for: .seconds(1.1))  // a manual run's id has the second
+        store.runHandler(prID: Self.prID, mode: .resume, event: nil)
+        XCTAssertEqual(taken(), 2, "closed a moment ago")
+        await settle(store, 3)
+        XCTAssertEqual(words(store), "Agent running")
+        try await Task.sleep(for: .seconds(1.1))
+        store.runHandler(prID: Self.prID, mode: .resume, event: event("c2"))
+        XCTAssertEqual(taken(), 3, "a new comment")
+    }
+
+    func test_itLooksForTheLinkedSessionsAgent() async {
+        let store = linked()
+        store.mutateAutomationFile { $0.handler.agent = .claude }
+        click(store)
+        XCTAssertEqual(store.clickedRuns[Self.prID]?.agent, .codex)
+        await settle(store, 3)
+        XCTAssertEqual(store.clickedRuns[Self.prID]?.agent, .codex)
     }
 
     // MARK: The panel
@@ -167,12 +255,16 @@ final class ClickedRunTests: StoreQACase {
     }
 
     func test_theClosingPanelTakesNoMoreTooltips() {
-        let status = StatusItem(), window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        let status = StatusItem(), content = NSViewController(), window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         (window.alphaValue, window.ignoresMouseEvents) = (0, true)
         window.orderBack(nil)  // still on screen: it fades
         status.floats.attach(window)
-        status.closing(window)
+        content.view = NSView()
+        status.popover.contentViewController = content
+        window.contentView = content.view
+        XCTAssertTrue(content.view.window === window, "HARNESS")
+        (status as NSPopoverDelegate).popoverWillClose?(Notification(name: NSPopover.willCloseNotification))
         status.floats.floats.tip("Late", CGRect(x: 1, y: 1, width: 5, height: 5))
         XCTAssertEqual(window.childWindows?.count ?? 0, 0)
         window.close()

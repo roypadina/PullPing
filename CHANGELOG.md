@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The menu-bar panel no longer comes back empty. A tooltip that was still about to open when the panel closed brought the panel back without its content.
-- A click on **Handle with Agent** or **Resume Session** in the menu-bar panel now says what happens. The card changes to "Starting…" at once and to "Agent running" once the session is there. Before, the button stayed as it was, up to 20 seconds for a closed session, and every further click sent the same request again. Now more clicks start nothing meanwhile; in Ghostex, a click on a notification's button shows the session that runs.
-- When the agent's session has ended, the card says "Agent finished" with the time, for 15 minutes, with the button beside it to resume it. A session that is done with its turn but still open says "Agent waits for you".
+- A click on **Handle with Agent** or **Resume Session** in the menu-bar panel now says what happens. The card changes to "Starting…" at once and to "Agent running" once its terminal was opened. Before, the button stayed as it was, up to 20 seconds for a closed session, and every further click sent the same request again. Now the same click again starts nothing meanwhile; in Ghostex, a click on a notification's button shows the session that runs.
+- When the agent's session has ended, the card says "Agent finished" with the time, for 15 minutes, with the button beside it to resume it. A Claude Code session that is done with its turn but still open says "Agent idle". Codex does not tell, so there the button comes back after a minute and a half.
 - The built-in session life note now tells the agent when somebody started the run with a click: it reports the result in a few lines and stays open for the answer, instead of closing at once. A note you edited stays as it is.
 
 ## [0.15.0] - 2026-12-26

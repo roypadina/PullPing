@@ -32,7 +32,7 @@ extension ScreenshotRenderTests {
         try panel("popup-details", Fixtures.sampleStore(), filter: .myPRs, expanded: ["PR_2"])
         try panel("popup-details-discussion", Fixtures.sampleStore(), filter: .discussions, expanded: ["D_1"])
         let clicked = Fixtures.agentStore(), t = Date()  // every item, so the first card and the closed ones show it
-        for (i, phase) in [ClickedRun.Phase.starting, .running, .waits(since: t), .finished(at: t)].enumerated() {
+        for (i, phase) in [ClickedRun.Phase.starting, .running, .idle(since: t), .finished(at: t)].enumerated() {
             for id in clicked.tracked.prs.keys {
                 clicked.clickedRuns[id] = ClickedRun(name: "Handle with Agent", place: clicked.automationFile.defaultTarget, agent: .claude, session: "s", at: t)
                 clicked.clickedRuns[id]?.phase = phase

@@ -312,8 +312,9 @@ default under Open With; the chevron next to them, the pull request's **Handle w
 the detail toolbar, or the **Pull Request** menu) list every place and **Resume Without Prompt**, which continues the
 linked session without sending it anything. It never runs on its own and has no run limit. On its card in the panel, a
 click changes the button to "Starting…" at once (reopening a closed session takes up to 20 seconds) and then to "Agent
-running"; more clicks start nothing meanwhile. After that the card says "Agent waits for you" while the session is open,
-or "Agent finished" and when, for 15 minutes, with the button beside it.
+running"; the same click again starts nothing meanwhile. After that the card of a Claude Code session says "Agent idle"
+while the session is open, or "Agent finished" and when, for 15 minutes, with the button beside it. Codex does not tell
+whether it works, so while its session is open the button comes back after a minute and a half.
 
 <img src="docs/screenshots/notification-agent.png" alt="Two notifications: Changes requested with Resume Session, the eye button (Open Without Showing), New Session and a chevron with more agent options (the pull request has a linked session), and Re-review needed with a Handle with Agent button" width="460">
 
