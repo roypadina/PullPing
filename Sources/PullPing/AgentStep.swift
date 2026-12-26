@@ -44,7 +44,7 @@ extension Store {
         }
         if let delivery = automationFile.deliveries.last(where: { d in if case .waiting = d.state { false } else { d.prID == id } }) {
             return AgentStep(state: .running, title: "", short: "", words: "Agent running", line: "\(delivery.ruleName) was sent to its session",
-                             help: "\(delivery.ruleName) was just sent to its session", menu: menu)
+                             help: "\(delivery.ruleName) was sent to its session", menu: menu)
         }
         if let next = delayed(id).first {
             // "Starts at 14:30 · Review", or why it would not start now ("Waits: PullPing is paused · Review").
