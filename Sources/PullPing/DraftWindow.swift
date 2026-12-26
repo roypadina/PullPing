@@ -108,10 +108,10 @@ struct DraftView: View {
                 Text(verbatim: message).font(.callout).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             HStack {
-                Button("Discard…", role: .destructive) { askDiscard = true }
+                Button("Discard…", role: .destructive) { askDiscard = true }.help("Delete this draft: nothing was posted")
                 Button("Open Session") { store.openBackgroundSession(runID: draft.runID) }
                     .help("Resume the agent's session in a terminal, without a prompt")
-                Button("Open on GitHub") { if draft.url.scheme == "https" { NSWorkspace.shared.open(draft.url) } }
+                Button("Open on GitHub") { if draft.url.scheme == "https" { NSWorkspace.shared.open(draft.url) } }.help("Open it in the browser")
                 Spacer()
                 if draft.action != .summarize {
                     Button(postTitle) { post() }
@@ -123,7 +123,7 @@ struct DraftView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(draft.body.isEmpty ? draft.summary : draft.body, forType: .string)
                     }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(.defaultAction).help("Copy the summary (↩)")
                 }
             }
         }
@@ -180,11 +180,12 @@ struct AgentDraftRow: View {
             Spacer(minLength: 8)
             if let id = run.runID {
                 if run.status?.isActive == true {
-                    Button("Cancel") { store.cancelBackground(id) }
+                    Button("Cancel") { store.cancelBackground(id) }.help("Stop this background run")
                 } else if let draft {
                     Button(draft.action == .summarize ? "Show Summary…" : "Review Draft…") { DraftWindows.shared.show(store: store, runID: id) }
+                        .help(draft.action == .summarize ? "Read the agent's summary" : "Read, edit and post the agent's draft: nothing is posted yet")
                 } else if run.sessionID != nil {
-                    Button("Open Session") { store.openBackgroundSession(runID: id) }
+                    Button("Open Session") { store.openBackgroundSession(runID: id) }.help("Resume the agent's session in a terminal, without a prompt")
                 }
             }
         }

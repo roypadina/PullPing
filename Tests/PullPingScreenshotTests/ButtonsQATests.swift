@@ -18,7 +18,8 @@ final class ButtonsQATests: StoreQACase {
         let p = store.tracked.prs[Self.prID]!
         func buttons(_ actions: [PanelAction]) -> [PopupAction] {
             let model = PanelModel(pr: p, events: Array(p.events.suffix(1)), alert: true, account: "@dana", actions: actions)
-            return NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).content.actions
+            let content = NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).content
+            return [content.primary].compactMap { $0 } + content.actions  // the row as drawn: the agent's button leads
         }
         let cases: [(String, [PanelAction])] = [("A(quiet) B(quiet) chevron", [action("A", quiet: true), action("B", quiet: true), chevron]),
                                                 ("A(no quiet) B(quiet)", [action("A", quiet: false), action("B", quiet: true)]),

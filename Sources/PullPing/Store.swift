@@ -921,7 +921,8 @@ final class Store {
             let show: @MainActor () -> Void = { [weak self] in self?.run(a, prID: match.pr.id, event: match.event) }
             let hide: @MainActor () -> Void = { [weak self] in self?.run(a, prID: match.pr.id, event: match.event, focus: .keep) }
             let title = a.backgroundAction?.title(discussion: pr.isDiscussion) ?? "Run \(a.name)"
-            return PanelAction(id: a.id, title: title, run: show, quiet: canHide ? hide : nil)
+            return PanelAction(id: a.id, title: title, run: show, quiet: canHide ? hide : nil,
+                               help: a.backgroundAction == nil ? "\(title): \(a.usesLinkedSession && link(for: pr) != nil ? "resume the linked" : "start a new") \(a.agent.title) session, in \(automationFile.target(for: a).target.name)" : nil)
         }
     }
 
@@ -1466,10 +1467,12 @@ final class Store {
             })] : []
         // Each button's run, and its Open Without Showing twin (nil when the default target is a custom command).
         let quiet = OpenFocus.supported(automationFile.defaultTarget.launcher)
+        let main = agentStep(pr).flatMap { $0.state == .offer ? $0.help : nil }
         func action(_ actionID: UUID, _ title: String, _ start: @escaping @MainActor (Store, OpenFocus) -> Void) -> PanelAction {
             let run: @MainActor () -> Void = { [weak self] in if let self { start(self, .show) } }
             let hidden: @MainActor () -> Void = { [weak self] in if let self { start(self, .keep) } }
-            return PanelAction(id: actionID, title: title, run: run, quiet: quiet ? hidden : nil)
+            return PanelAction(id: actionID, title: title, run: run, quiet: quiet ? hidden : nil,
+                               help: title == "New Session" ? "Start a new \(handler.agent.title) session instead, in \(automationFile.defaultTarget.name)" : main)
         }
         guard linked else {
             if let found = foundSession(for: pr) {

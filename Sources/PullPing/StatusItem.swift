@@ -10,6 +10,8 @@ final class StatusItem: NSObject, NSPopoverDelegate {
     private var store: Store?
     private var item: NSStatusItem?
     private let popover = NSPopover()
+    /// Its tooltips, drawn by PullPing.
+    private let floats = PopupFloatPanels()
     private var visibility: NSKeyValueObservation?
     /// While the popover is open: a click anywhere else or Escape closes it, even when the panel isn't key or focused
     /// (`.transient` and `onExitCommand` alone missed clicks in other apps and Escape without a focused view).
@@ -57,6 +59,7 @@ final class StatusItem: NSObject, NSPopoverDelegate {
 
     /// Before any window opens (AccessoryWindows) and on Escape.
     func closePopover() {
+        floats.hideAll()
         if popover.isShown { popover.performClose(nil) }
     }
 
@@ -106,7 +109,7 @@ final class StatusItem: NSObject, NSPopoverDelegate {
         guard let store else { return }
         if popover.isShown { popover.performClose(nil); return }
         let room = (button.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .greatestFiniteMagnitude
-        let host = NSHostingController(rootView: StatusPanelView(store: store, height: min(StatusPanelView.size.height, room - 40)))
+        let host = NSHostingController(rootView: StatusPanelView(store: store, height: min(StatusPanelView.size.height, room - 40)).environment(\.popupFloats, floats.floats))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         // User click only: arrows and Return need a key window. Not `activate()`: on macOS 14+ that is a request the front app
@@ -145,11 +148,13 @@ final class StatusItem: NSObject, NSPopoverDelegate {
 
     func popoverDidShow(_ notification: Notification) {
         makePanelKey()
+        if let window = popover.contentViewController?.view.window { floats.attach(window) }
         SupportPrompt.shared.popoverShown()
     }
 
     /// A closed popover drops its SwiftUI view, so it stops re-rendering on every store change.
     func popoverDidClose(_ notification: Notification) {
+        floats.hideAll()
         popover.contentViewController = nil
         closeMonitors.forEach(NSEvent.removeMonitor)
         closeMonitors = []

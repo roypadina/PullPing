@@ -17,6 +17,8 @@ struct PanelAction {
     var symbol: String? = nil
     /// false: a button that does not keep its pop-up open the way an offer to answer does.
     var keepsOpen = true
+    /// The tooltip: which agent, where, and whether it resumes or starts new; nil = `NotificationContent.runHelp`.
+    var help: String? = nil
 }
 
 /// A run PullPing started, or failed to start, on a pull request: its pop-up (or group row) shows this line instead of its
@@ -737,7 +739,8 @@ struct NotificationContent: View {
             // The second (New Session) goes icon-only: the main one keeps its words beside Snooze ⌄.
             actions.append(PopupAction(title: action.title, symbol: index == 0 ? "play.fill" : "plus.circle", display: index == 0 ? .titleAndIcon : .icon,
                                        prominent: index == 0, padding: index == 0 ? 10 : 7, priority: 1,
-                                       help: Self.runHelp(action.title), run: answer(action.run)))
+                                       help: action.help ?? Self.runHelp(action.title), run: answer(action.run),
+                                       short: index == 0 ? action.title.components(separatedBy: " ").first : nil))
             // Open Without Showing, for the main run only: the same run, its session opened without bringing its app forward.
             if index == 0, let quiet = action.quiet {
                 actions.append(PopupAction(title: "\(action.title) Without Showing", symbol: "eye.slash", display: .icon, padding: 7, priority: 1,
@@ -757,6 +760,11 @@ struct NotificationContent: View {
                 }
             }))
         }
+        // The agent's button is the main one, on a closed pop-up too; Open stands beside it. Without one, Open is.
+        let open = PopupAction(title: "Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
+                               prominent: !compact, padding: compact ? 7 : 10, help: "Open the \(short) on GitHub", run: onOpen)
+        let agent = runs.isEmpty ? nil : actions.removeFirst()
+        if agent != nil { actions.append(open) }
         actions.append(PopupAction(title: "Snooze", symbol: "moon.zzz", display: compact ? .icon : .titleAndIcon, padding: compact ? 7 : 10,
                                    help: "Snooze: hide it now, show this pop-up again later",
                                    menu: Self.snoozeMenu(noun: short, onSnooze, mute: onMute)))
@@ -807,8 +815,7 @@ struct NotificationContent: View {
             author: pr.roles.contains(.author) ? "you" : pr.authorLogin.nilIfEmpty,
             chips: chips,
             badge: compact ? nil : model.account.map { ($0, "person.crop.circle") },
-            primary: PopupAction(title: "Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
-                                 prominent: !compact, padding: compact ? 7 : 10, help: "Open the \(short) on GitHub", run: onOpen),
+            primary: agent ?? open,
             actions: actions,
             run: model.run ?? model.starts?.line,
             runActions: model.starts?.actions.map { PopupAction(title: $0.title, symbol: $0.symbol, help: $0.symbol == nil ? "Cancel this run: a new event can start another" : "Run Now: do not wait any longer", run: $0.run) } ?? [],

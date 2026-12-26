@@ -299,7 +299,7 @@ starts it at once. **Settings → Automations → Run Automations** (or `pullpin
 **Recent Runs** there shows what started and what failed.
 
 **Handle with Agent.** Turn it on in **Settings → Automations → Handle with Agent** (or `pullping handler on`) and the
-notifications you pick get a **Handle with Agent** button, and the pull request's menu the same item: one click starts
+notifications you pick, every card in the menu-bar panel and the pull request's menu get **Handle with Agent**: one click starts
 your agent on that pull request or issue with a prompt you can edit (by default: read it with `gh`, then the task of
 its scenario, [below](#prompts): explain and propose, then wait for your OK; a new session links itself to the pull
 request and, when a round ends, does what the `sessionLife` prompt text says). Once a run starts (a click, or a rule on its own), the pop-up stops asking:

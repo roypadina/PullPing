@@ -23,6 +23,8 @@ struct PopupAction {
     var run: (() -> Void)?
     /// Set: the button opens this menu below itself (Snooze ⌄) and draws a chevron; `run` is not used.
     var menu: [PopupMenuItem]?
+    /// The word on a closed Capsule or group row ("Handle"). Set for an agent's main button: it shows there too, without opening.
+    var short: String?
 }
 
 /// What a pop-up shows; every shape draws the same content.
@@ -232,7 +234,7 @@ struct PopupView: View {
                             }
                         }
                         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                        if let primary = content.primary { button(primary, plain: false) }
+                        if let primary = content.primary { button(primary, plain: false, short: true) }
                     }
                 }
             }
@@ -266,6 +268,8 @@ struct PopupView: View {
         let rows = content.rows.isEmpty ? [content] : content.rows
         let shown = state.shown(rows)
         let more = rows.count - shown
+        var main = content.primary
+        if rows.contains(where: { $0.primary?.short != nil }) { main?.prominent = false }  // an open row's agent button is the filled one
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 PopupSourceTag()
@@ -287,7 +291,7 @@ struct PopupView: View {
             HStack(spacing: 8) {
                 if more > 0 { Text(verbatim: "+\(more) more").font(theme.metaFont).foregroundStyle(theme.secondaryInk).lineLimit(1) }
                 Spacer(minLength: 4)
-                if let primary = content.primary { button(primary, plain: false) }
+                if let main { button(main, plain: false) }
             }
             .frame(height: PopupBlockLayout.footer)
         }
@@ -307,7 +311,8 @@ struct PopupView: View {
 
     /// One block row. Its top never moves: symbol, state and who · age, the title, repository, and the chevron.
     /// Open, the title takes two lines and the row adds the branch, who said it where, the quote (≤ 5 lines), "+N more" and every button,
-    /// the main one (Resume Session, Handle with Agent) first and unfilled (the footer holds the card's one filled button).
+    /// the main one (Resume Session, Handle with Agent) first and filled; without an agent the footer holds the card's one filled button.
+    /// Closed, an agent's main button is a small one beside the repository.
     /// `toggle` nil: Always expanded, no chevron. A click on the row's top runs `toggle`; hovering it shows its detail card.
     func digestRow(_ row: PopupContent, open: Bool, toggle: (() -> Void)?) -> some View {
         let all = [row.primary].compactMap { $0 } + row.actions
@@ -315,10 +320,11 @@ struct PopupView: View {
         let ordered = (mainIndex.map { [all[$0]] } ?? []) + all.enumerated().filter { $0.offset != mainIndex }.map(\.element)
         let buttons = ordered.enumerated().map { i, action in
             var a = action
-            a.prominent = false
+            a.prominent = i == 0 && a.short != nil
             if i > 0 || mainIndex == nil, a.symbol != nil { (a.display, a.padding) = (.icon, 7) }
             return a
         }
+        let agent = open || row.run != nil ? nil : row.primary.flatMap { $0.short == nil ? nil : $0 }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
                 LookCircle(level: row.level, symbol: row.kind ?? row.symbol, size: 28)
@@ -330,7 +336,7 @@ struct PopupView: View {
                     }
                     .lineLimit(1)
                     .frame(height: 18)
-                    itemLines(row, titleFont: theme.rowTitleFont, titleLines: open ? PopupBlockLayout.titleLines(row) : 1, branch: open)
+                    itemLines(row, titleFont: theme.rowTitleFont, titleLines: open ? PopupBlockLayout.titleLines(row) : 1, branch: open, metaRoom: agent == nil ? 0 : 36)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 4)
@@ -349,6 +355,12 @@ struct PopupView: View {
             .contentShape(Rectangle())
             .onTapGesture { toggle?() }
             .pointingHand(toggle != nil)
+            .overlay(alignment: .bottomTrailing) {
+                if let agent, let run = agent.run {
+                    Button(agent.short ?? agent.title, systemImage: agent.symbol ?? "play.fill", action: run).look(.tinted, small: true, tip: agent.help ?? agent.title)
+                        .accessibilityLabel(agent.title).pointingHand().padding(.bottom, 8)
+                }
+            }
             if open {
                 VStack(alignment: .leading, spacing: 0) {
                     quoteBlock(row, lines: PopupBlockLayout.quoteLines(row), context: true)
@@ -410,14 +422,14 @@ struct PopupView: View {
     }
 
     /// The title (`titleLines`; 0: none, the Capsule has it in its top row), the repository and, with `branch`, the branch (or `subMeta`).
-    func itemLines(_ c: PopupContent, titleFont: Font, titleLines: Int, branch: Bool = true) -> some View {
+    func itemLines(_ c: PopupContent, titleFont: Font, titleLines: Int, branch: Bool = true, metaRoom: CGFloat = 0) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if titleLines > 0, let title = c.title {
                 Text(verbatim: title).font(titleFont).foregroundStyle(theme.ink).lineLimit(titleLines)
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 1)
             }
             Group {
-                if let meta = c.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk) }
+                if let meta = c.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk).padding(.trailing, metaRoom) }
                 if !branch {
                     EmptyView()
                 } else if let branch = c.branch {
@@ -467,9 +479,13 @@ struct PopupView: View {
     }
 
     func buttonRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
-        HStack(spacing: 6) {
+        let buttons = HStack(spacing: 6) {
             if includePrimary, let primary = content.primary { button(primary, plain: plain) }
             ForEach(Array(content.actions.enumerated()), id: \.offset) { _, action in button(action, plain: plain) }
+        }
+        return HStack(spacing: 6) {
+            // At their full width while they fit: beside a spacer a stack offers each only its share, and cut "Snooze" with room to spare.
+            ViewThatFits(in: .horizontal) { buttons.fixedSize(); buttons }.layoutPriority(1)
             if badge, let value = content.badge {
                 Spacer(minLength: 4)
                 badgeView(value)
@@ -477,13 +493,15 @@ struct PopupView: View {
         }
     }
 
-    @ViewBuilder func button(_ action: PopupAction, plain: Bool) -> some View {
+    /// `short`: with its short word (a closed pop-up).
+    @ViewBuilder func button(_ action: PopupAction, plain: Bool, short: Bool = false) -> some View {
+        let title = short ? action.short ?? action.title : action.title
         if action.run != nil || action.menu != nil {
             PopupMenuButton(action: action, floats: floats) {
                 switch (action.display, action.symbol) {
                 case (.icon, let symbol?): Text(Image(systemName: symbol)).fixedSize()  // never squeezed away by long titles
-                case (.titleAndIcon, let symbol?): HStack(spacing: 5) { Text(Image(systemName: symbol)); Text(verbatim: action.title).lineLimit(1) }
-                default: Text(verbatim: action.title).lineLimit(1)
+                case (.titleAndIcon, let symbol?): HStack(spacing: 5) { Text(Image(systemName: symbol)); Text(verbatim: title).lineLimit(1) }
+                default: Text(verbatim: title).lineLimit(1)
                 }
                 if action.menu != nil { Text(Image(systemName: "chevron.down")).font(.system(size: 8, weight: .bold)).fixedSize() }
             }
@@ -510,6 +528,7 @@ struct PopupView: View {
         .foregroundStyle(theme.secondaryInk)
         .popupTip(help, floats: floats)
         .accessibilityLabel(label)
+        .accessibilityHint(help)
     }
 
     var closeButton: some View { iconButton("xmark", label: "Dismiss", help: "Close", action: onDismiss) }

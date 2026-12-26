@@ -61,7 +61,7 @@ struct LookHeader<Accounts: View, More: View>: View {
 
     private var fullRow: some View {
         HStack(alignment: .center, spacing: 16) {
-            LookRing(counts: summary.counts, size: 90).help(summary.breakdown)
+            LookRing(counts: summary.counts, size: 90).tip(ringTip)
             VStack(alignment: .leading, spacing: 5) {
                 accounts().padding(.trailing, 28)
                 Text(verbatim: summary.headline).font(Look.font(21, .heavy)).foregroundStyle(theme.ink).lineLimit(2).minimumScaleFactor(0.85)
@@ -84,7 +84,7 @@ struct LookHeader<Accounts: View, More: View>: View {
             }
             .frame(height: 20).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help("Refresh now (⌘R)")
+        .buttonStyle(.plain).tip("Refresh now (⌘R)")
         .accessibilityLabel("Refresh").accessibilityValue(status)
     }
 
@@ -95,20 +95,23 @@ struct LookHeader<Accounts: View, More: View>: View {
 
     private var smallRow: some View {
         HStack(spacing: 10) {
-            LookRing(counts: summary.counts, size: 32)
+            LookRing(counts: summary.counts, size: 32).tip(ringTip)
             Text(verbatim: summary.headline).font(Look.font(15, .heavy)).foregroundStyle(theme.ink).lineLimit(1).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
             Button { if !store.syncing { store.refresh() } } label: { refreshIcon(13).frame(width: 22, height: 22).contentShape(Rectangle()) }
-                .buttonStyle(.plain).help(store.offline ? "\(status). Refresh now (⌘R)" : "Refresh now (⌘R)")
+                .buttonStyle(.plain).tip("\(status). Refresh now (⌘R)")
                 .accessibilityLabel("Refresh").accessibilityValue(status).padding(.trailing, 26)
         }
         .padding(.horizontal, 14).frame(height: Self.compact)
     }
 
+    /// What the ring means: "2 to review · 1 ready to merge", or that nothing needs me.
+    private var ringTip: String { summary.breakdown.isEmpty ? "How your open items stand" : "What needs you: \(summary.breakdown)" }
+
     /// The ring's colours in words: "1 to fix · 8 your turn · 1 ready".
     private var legend: some View {
         legend(LookRing.colored(summary.counts))
-        .help(summary.breakdown)
+        .tip(summary.breakdown)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summary.spoken + (summary.breakdown.isEmpty ? "" : ". " + summary.breakdown))
     }

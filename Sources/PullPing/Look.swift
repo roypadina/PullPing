@@ -41,6 +41,18 @@ enum LookState: CaseIterable {
 
     var needsMe: Bool { [.fix, .turn, .ready].contains(self) }
 
+    /// The circle's tooltip.
+    var sentence: String {
+        switch self {
+        case .fix: "Needs a fix from you"
+        case .turn: "Your turn"
+        case .ready: "Ready: you can merge it"
+        case .waiting: "Waiting on others"
+        case .quiet: "Nothing to do"
+        case .done: "Merged or closed"
+        }
+    }
+
     init(_ pr: TrackedPR, counting: Set<NeedReason> = Set(NeedReason.counted)) {
         guard pr.state == .open else { self = .done; return }
         switch Attention.needReason(pr, counting: counting) {
@@ -79,6 +91,14 @@ extension TrackedPR {
             pills.insert(Chip(text: reason == .waitingReply ? "Reply needed" : reason.panelTitle, symbol: reason.look.symbol, level: state.level), at: 0)
         }
         return pills.map { Chip(text: $0.text.replacingOccurrences(of: " since your review", with: ""), symbol: $0.symbol, tint: $0.tint, level: $0.level) }
+    }
+
+    /// A status in fewer words, for a row that shares its line with the agent's button; each form shorter than the one before.
+    static func shorter(_ status: String) -> [String] {
+        if status.hasPrefix("Requested from ") { return [status.replacingOccurrences(of: "Requested from team ", with: "Team "), "Team"].filter { $0 != status } }
+        let who = status.replacingOccurrences(of: " requested by ", with: " · ")
+        let bare = [" · ", ": "].reduce(who) { $0.components(separatedBy: $1)[0] }
+        return [who, bare].filter { $0 != status }
     }
 
     /// The last event's line, unless a pill or the title's age says the same ("CI failed", "carol requested your review").
@@ -163,6 +183,8 @@ struct LookPill: View {
     let symbol: String
     let level: PopupLevel
     var iconOnly = false
+    /// The words when `text` is a shorter form of them: its tooltip.
+    var full: String?
     @Environment(\.popupTheme) private var theme
 
     var body: some View {
@@ -174,26 +196,47 @@ struct LookPill: View {
         .padding(.horizontal, iconOnly ? 5 : 8)
         .frame(height: 19)
         .background(Capsule().fill(theme.pill(level)))
-        .help(iconOnly ? text : "")
+        .tip(iconOnly || full != nil ? full ?? text : nil)
     }
 }
 
-/// A pill-shaped button: filled in the primary blue, or soft.
+extension View {
+    /// The look of every button in the open pop-up. The tooltip is not optional: each button says what it does.
+    func look(_ kind: LookButtonStyle.Kind = .quiet, small: Bool = false, tip: String) -> some View { buttonStyle(LookButtonStyle(kind: kind, small: small)).tip(tip) }
+}
+
+/// A pill-shaped button: filled in the primary blue, soft, or between them (`tinted`: blue words and edge). `small`: on a closed card.
 struct LookButtonStyle: ButtonStyle {
-    var primary = false
+    enum Kind { case quiet, tinted, filled }
+    var kind = Kind.quiet
+    var small = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
-        let edge = contrast == .increased && !primary ? Look.theme.ink : primary ? Look.theme.primary : Look.theme.stroke
+        let edge = contrast == .increased && kind != .filled ? Look.theme.ink : kind == .quiet ? Look.theme.stroke : Look.theme.primary
         configuration.label
-            .font(Look.font(12, primary ? .bold : .semibold)).lineLimit(1)
-            .padding(.horizontal, 11).frame(height: 26)
-            .foregroundStyle(primary ? Look.theme.onPrimary : Look.theme.ink)
+            .labelStyle(SmallLabel(small: small))
+            .font(Look.font(small ? 11.5 : 12, kind == .quiet ? .semibold : .bold)).lineLimit(1)
+            .padding(.horizontal, small ? 9 : 11).frame(height: small ? 22 : 26)
+            .foregroundStyle(kind == .filled ? Look.theme.onPrimary : kind == .tinted ? Look.theme.hue(.info) : Look.theme.ink)
             // The edge is a fill under the fill: a stroked capsule draws stray ticks at its ends.
-            .background { ZStack { Capsule().fill(edge); Capsule().inset(by: 1).fill(primary ? Look.theme.primary : Look.theme.soft) } }
+            .background { ZStack { Capsule().fill(edge); Capsule().inset(by: 1).fill(kind == .filled ? Look.theme.primary : kind == .tinted ? Look.theme.pill(.info) : Look.theme.soft) } }
             .opacity(!enabled ? 0.6 : configuration.isPressed ? 0.8 : 1)
             .contentShape(Capsule())
+    }
+
+    /// A small button's icon is smaller and closer to its word.
+    private struct SmallLabel: LabelStyle {
+        let small: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            if small {
+                HStack(spacing: 4) { configuration.icon.font(.system(size: 8.5, weight: .bold)); configuration.title }
+            } else {
+                Label(configuration)
+            }
+        }
     }
 }
 

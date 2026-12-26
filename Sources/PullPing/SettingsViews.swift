@@ -917,7 +917,7 @@ struct AutomationsTab: View {
                 Text("Handle with Agent")
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Adds Handle with Agent to the notifications you pick in Edit… and to the pull request's menu. With a linked session (`pullping session set`, or one PullPing started) it becomes Resume Session and New Session. It opens with the default under Open With; the menu and the notification's chevron offer the others.").formFooter()
+                    Text("Adds Handle with Agent to the menu-bar panel's cards, the notifications you pick in Edit… and the pull request's menu. With a linked session (`pullping session set`, or one PullPing started) it becomes Resume Session and New Session. It opens with the default under Open With; the menu and the notification's chevron offer the others.").formFooter()
                     Text("Look for earlier sessions: with nothing linked, PullPing searches your Claude Code and Codex transcripts (`~/.claude/projects`, `~/.codex/sessions`) for the pull request's URL or branch. Only file names and folders are read; nothing leaves your Mac.").formFooter()
                 }
             }

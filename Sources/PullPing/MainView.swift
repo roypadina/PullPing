@@ -48,7 +48,7 @@ struct MainView: View {
                 } description: {
                     Text(verbatim: "PullPing no longer tracks \(entry.ref.words).")
                 } actions: {
-                    if let url = entry.url { Button("Open in Browser") { NSWorkspace.shared.open(url) } }
+                    if let url = entry.url { Button("Open in Browser") { NSWorkspace.shared.open(url) }.help("Open it on GitHub") }
                 }
             } else {
                 ContentUnavailableView("No Selection", systemImage: "arrow.triangle.pull",
@@ -292,6 +292,7 @@ struct CollapsedHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(open ? "Hide \(section.title)" : "Show \(section.title)")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
     }
 }
@@ -309,7 +310,7 @@ struct AccountErrorRow: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad)
             }
             Spacer(minLength: 4)
-            Button("Fix in Settings…") { SettingsWindow.shared.show(tab: "Accounts") }
+            Button("Fix in Settings…") { SettingsWindow.shared.show(tab: "Accounts") }.help("Sign in again or change the token, in Settings › Accounts")
         }
         .font(.callout)
     }
@@ -328,7 +329,7 @@ struct EmptyState: View {
             } description: {
                 Text("Add a GitHub account to start tracking pull requests.")
             } actions: {
-                Button("Add Account…") { SettingsWindow.shared.show(tab: "Accounts") }
+                Button("Add Account…") { SettingsWindow.shared.show(tab: "Accounts") }.help("Sign in with GitHub or a token, in Settings")
             }
         } else if let first = store.firstSync.first {
             ProgressView { Text(verbatim: "Syncing \(first.displayName)…") }
@@ -372,7 +373,7 @@ struct RepoFilterBar: View {
             Label { Text(verbatim: "Showing \(repo) only") } icon: { Image(systemName: "book.closed.fill") }
                 .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             Spacer(minLength: 4)
-            Button("Show All", action: clear).buttonStyle(.link)
+            Button("Show All", action: clear).buttonStyle(.link).help("Show every repository again")
         }
         .font(.callout).padding(6).background(.bar)
     }
@@ -394,7 +395,7 @@ struct RepoEmptyState: View {
         } description: {
             Text(verbatim: "\(row) has \(hidden) \(hidden == 1 ? "item" : "items") in other repositories.")
         } actions: {
-            Button("Show All Repositories", action: clear)
+            Button("Show All Repositories", action: clear).help("Show every repository again")
         }
     }
 }
@@ -556,8 +557,8 @@ struct SelectionSummaryView: View {
             if !breakdown.isEmpty { Text(breakdown) }
         } actions: {
             HStack {
-                Button(read) { store.toggleRead(ids) }
-                Button("Open in Browser") { store.open(ids) }
+                Button(read) { store.toggleRead(ids) }.help(unread ? "Mark them as read (⇧⌘U)" : "Mark them as unread (⇧⌘U)")
+                Button("Open in Browser") { store.open(ids) }.help("Open them on GitHub (⇧⌘O)")
                 Menu {
                     PRMenuItems(store: store, ids: ids)
                 } label: {
@@ -653,7 +654,7 @@ struct RunAutomationMenu: View {
         } label: {
             if compact { Label("Run Automation", systemImage: "play.circle").labelStyle(.iconOnly) } else { Text("Run Automation") }
         }
-        .help("Run Automation")
+        .help(handler ? "Handle with Agent, or run one of your rules on this now" : "Run one of your rules on this now")
         .disabled((automations.isEmpty && !handler) || !store.automationsEnabled)
     }
 }
@@ -746,7 +747,7 @@ struct PRDetailView: View {
                         HStack {
                             Text(verbatim: AutomationsTab.line(hook)).lineLimit(2)
                             Spacer(minLength: 8)
-                            Button("Remove") { store.removeAutomation(hook.id) }
+                            Button("Remove") { store.removeAutomation(hook.id) }.help("Remove this hook: it no longer prompts the agent")
                         }
                     }
                 }
@@ -756,7 +757,7 @@ struct PRDetailView: View {
                     HStack {
                         Text(verbatim: AutomationsTab.line(link, now: store.now, pr: false)).lineLimit(2)
                         Spacer(minLength: 8)
-                        Button("Remove") { store.removeLink(link) }
+                        Button("Remove") { store.removeLink(link) }.help("Forget this link: the session itself stays")
                     }
                 }
             } else if store.handlerShown(for: pr), store.automationFile.findSessions, let found = store.foundSession(for: pr) {
@@ -765,7 +766,7 @@ struct PRDetailView: View {
                         Text(verbatim: "Earlier session: \(found.agent.rawValue) \(found.sessionID.prefix(8))…, \(relativeAge(found.modifiedAt, now: store.now))")
                             .lineLimit(2).help(Self.help(found))
                         Spacer(minLength: 8)
-                        Button("Resume") { store.resumeFound(found, prID: pr.id, event: nil) }
+                        Button("Resume") { store.resumeFound(found, prID: pr.id, event: nil) }.help("Resume this \(found.agent.title) session, in \(store.automationFile.defaultTarget.name)")
                     }
                 }
             }
@@ -776,8 +777,8 @@ struct PRDetailView: View {
                         HStack {
                             Text(verbatim: run.text).lineLimit(2)
                             Spacer(minLength: 8)
-                            Button("Run Now") { store.runDelayed(run.id) }
-                            Button("Cancel") { store.cancelDelayed(run.id) }
+                            Button("Run Now") { store.runDelayed(run.id) }.help("Start it now instead of waiting")
+                            Button("Cancel") { store.cancelDelayed(run.id) }.help("Cancel this run: a new event can start another")
                         }
                     }
                 }
@@ -815,7 +816,7 @@ struct PRDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                Link(pr.repo, destination: repoURL)
+                Link(pr.repo, destination: repoURL).help("Open the repository on GitHub")
                 Text(verbatim: "#\(pr.number)").foregroundStyle(.secondary)
             }
             Text(pr.title).font(.title2.bold()).textSelection(.enabled)
@@ -836,8 +837,8 @@ struct PRDetailView: View {
             // Actions sit with the header, not on the window's bottom edge (LAY-6).
             // The two main actions as buttons, the rest in More: five buttons truncated in a narrow detail column (PRN-4).
             HStack {
-                Button("Open in Browser") { store.open(pr.id) }.buttonStyle(.borderedProminent)
-                Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }
+                Button("Open in Browser") { store.open(pr.id) }.buttonStyle(.borderedProminent).help("Open it on GitHub (⇧⌘O)")
+                Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }.help(Attention.unread(pr) > 0 ? "Mark as read (⇧⌘U)" : "Mark as unread (⇧⌘U)")
                 Menu {
                     RemindMenu(store: store, ids: [pr.id])
                     Button(pr.muted ? "Unmute" : "Mute") { store.setMuted([pr.id], !pr.muted) }
@@ -855,6 +856,7 @@ struct PRDetailView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("More: Remind Me, Mute, Hide, Snooze, Stop Tracking")
+                .accessibilityLabel("More")
             }
             .padding(.top, 4)
         }
@@ -927,7 +929,7 @@ struct ActivityRow: View {
             .foregroundStyle(event.isOwn ? .secondary : .primary)  // own events dimmed
             Spacer(minLength: 8)
             Text(shortAge(event.at, now: now)).foregroundStyle(.secondary).monospacedDigit()
-            if let url = event.url { Link("View", destination: url) }
+            if let url = event.url { Link("View", destination: url).help("Open it on GitHub") }
         }
         .accessibilityElement(children: .combine)
     }

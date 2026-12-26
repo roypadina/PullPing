@@ -16,6 +16,8 @@ struct LookRow: View {
     var step: String?
     /// False while another row is open: its Open is the filled one.
     var stepFilled = true
+    /// Its agent: a small button on a closed card, the filled one beside Open where the row says what to do. nil: no agent for it.
+    var agent: AgentStep?
     /// Opened: its details.
     var details: LookDetails?
     /// A click on the row, not on its details: text is selected and buttons are pressed there.
@@ -39,31 +41,44 @@ struct LookRow: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 11) {
                 LookCircle(level: state.level, symbol: pr.kindSymbol, size: size == .slim ? 24 : 28, unread: unread)
+                    .tip("\(pr.kindWord): \(state.sentence.prefix(1).lowercased() + state.sentence.dropFirst())" + (unread ? ". Blue dot: something new" : ""))
                 VStack(alignment: .leading, spacing: size == .slim ? 1 : 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(verbatim: pr.title)
                             .font(Look.font(size == .slim ? 13 : 14, Attention.isAttention(pr) ? .bold : .medium))
                             .foregroundStyle(pr.muted ? theme.secondaryInk : theme.ink)
                             .lineLimit(size == .roomy ? 2 : 1).fixedSize(horizontal: false, vertical: true)
-                            .help(pr.title)
+                            .tip(pr.title)
                         Spacer(minLength: 0)
                         trailing
                     }
                     if size == .roomy {
                         meta
                         // A passed check is one small sign, so the pills stay on one line; a failed or running one keeps its words.
-                        LookFlow { ForEach(Array(pills.enumerated()), id: \.offset) { pill($0.element, iconOnly: $0.element.text == "CI passed") } }.padding(.top, 1)
+                        if let chip {
+                            HStack(spacing: 8) {
+                                pillLine.frame(maxWidth: .infinity, alignment: .leading)
+                                chip
+                            }
+                            .padding(.top, 1)
+                        } else {
+                            LookFlow { ForEach(Array(pills.enumerated()), id: \.offset) { pill($0.element, iconOnly: $0.element.text == "CI passed") } }.padding(.top, 1)
+                        }
                     } else {
                         HStack(spacing: 6) {
                             // The number never truncates: first a long status does, then who did what.
                             let pills = pills, first = lead(pills)
-                            if let first { pill(pills[first]).layoutPriority(1) }
+                            if let first { if chip == nil { pill(pills[first]).layoutPriority(1) } else { statusPill(pills[first]).layoutPriority(1) } }
                             ForEach(Array(pills.enumerated().filter { $0.offset != first }), id: \.offset) { pill($0.element, iconOnly: true).layoutPriority(2) }
                             Text(verbatim: "\(pr.repo.split(separator: "/").last ?? "") #\(pr.number)").fixedSize().layoutPriority(2)
                             ViewThatFits(in: .horizontal) {
                                 let more = [account, pr.news(pills)].compactMap { $0 }
                                 ForEach((0..<more.count).reversed(), id: \.self) { Text(verbatim: "· " + more[0...$0].joined(separator: " · ")).lineLimit(1) }
                                 Color.clear.frame(width: 0, height: 1)
+                            }
+                            if let chip {
+                                Spacer(minLength: 0)
+                                chip.fixedSize().layoutPriority(3)
                             }
                         }
                         .font(Look.font(12)).foregroundStyle(theme.secondaryInk)
@@ -78,10 +93,39 @@ struct LookRow: View {
             if let details {
                 details.padding(.leading, size == .slim ? 46 : 50).padding([.trailing, .bottom], 11)
             } else if let step {
-                LookStep(text: step, filled: stepFilled, open: open).onTapGesture { click() }.padding(.leading, 50).padding([.trailing, .bottom], 11)
+                LookStep(text: step, filled: stepFilled, agent: agent, open: open).onTapGesture { click() }.padding(.leading, 50).padding([.trailing, .bottom], 11)
             }
         }
         .onHover { hovering = $0 }
+    }
+
+    /// The agent's small button on a closed card; an open one, and the row that says what to do, have the full buttons below.
+    private var chip: AgentChip? { details == nil && step == nil ? agent.map(AgentChip.init) : nil }
+
+    /// The pills on one line beside the agent's button: all the words, a shorter status, then only the status in words.
+    private var pillLine: some View {
+        let pills = pills, first = lead(pills)
+        func line(_ short: Int, iconOnly: Bool) -> some View {
+            HStack(spacing: 5) {
+                ForEach(Array(pills.enumerated()), id: \.offset) { i, chip in
+                    let forms = i == first ? [chip.text] + TrackedPR.shorter(chip.text) : [chip.text]
+                    pill(chip, iconOnly: chip.text == "CI passed" || iconOnly && i != first, text: forms[min(short, forms.count - 1)])
+                }
+            }
+        }
+        return ViewThatFits(in: .horizontal) {
+            line(0, iconOnly: false)
+            line(1, iconOnly: false)
+            line(1, iconOnly: true)
+            line(2, iconOnly: false)
+            line(2, iconOnly: true)
+        }
+        .lineLimit(1)
+    }
+
+    /// The status in the most words that fit.
+    private func statusPill(_ chip: Chip) -> some View {
+        ViewThatFits(in: .horizontal) { ForEach([chip.text] + TrackedPR.shorter(chip.text), id: \.self) { pill(chip, text: $0) } }
     }
 
     /// The pill that keeps its words on a one-line row: the status, not the kind (the circle's icon says that).
@@ -89,8 +133,8 @@ struct LookRow: View {
         chips.firstIndex { $0.text == Attention.lead(pr)?.text } ?? chips.firstIndex { $0.level != .neutral } ?? chips.indices.first
     }
 
-    private func pill(_ chip: Chip, iconOnly: Bool = false) -> some View {
-        LookPill(text: chip.text, symbol: chip.symbol, level: chip.level, iconOnly: iconOnly)
+    private func pill(_ chip: Chip, iconOnly: Bool = false, text: String? = nil) -> some View {
+        LookPill(text: iconOnly ? chip.text : text ?? chip.text, symbol: chip.symbol, level: chip.level, iconOnly: iconOnly, full: text == chip.text || iconOnly ? nil : text.map { _ in chip.text })
     }
 
     /// The age; under the pointer, a button that opens the item.
@@ -100,7 +144,7 @@ struct LookRow: View {
                 .monospacedDigit().opacity(hovering ? 0 : 1)
             if hovering {
                 Button(action: open) { Image(systemName: "arrow.up.right.square").font(.system(size: 13, weight: .bold)).foregroundStyle(theme.primary) }
-                    .buttonStyle(.plain).help("Open in browser (↩)")
+                    .buttonStyle(.plain).tip("Open in the browser (↩)")
             }
         }
         .fixedSize()
@@ -132,20 +176,36 @@ struct LookRow: View {
     }
 }
 
-/// Where to start: the next step in words and the button for it.
+/// Where to start: the next step in words and the buttons for it, the agent's first.
 struct LookStep: View {
     let text: String
     let filled: Bool
+    var agent: AgentStep?
     let open: () -> Void
     @Environment(\.popupTheme) private var theme
 
+    private var sentence: some View {
+        (Text("First: ").foregroundStyle(theme.secondaryInk) + Text(verbatim: text).fontWeight(.semibold)).font(Look.font(13)).foregroundStyle(theme.ink)
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            (Text("First: ").foregroundStyle(theme.secondaryInk) + Text(verbatim: text).fontWeight(.semibold)).font(Look.font(13)).foregroundStyle(theme.ink).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Open", systemImage: "arrow.up.right.square", action: open).buttonStyle(LookButtonStyle(primary: filled)).help("Open in browser (↩)")
+        Group {
+            if agent == nil {
+                HStack(spacing: 8) {
+                    sentence.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    AgentButtons(agent: nil, filled: filled, open: open)
+                }
+                .padding(.leading, 11).padding(.trailing, 5).padding(.vertical, 5)
+            } else {  // two buttons with their full words: under the sentence
+                VStack(alignment: .leading, spacing: 7) {
+                    sentence.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) { AgentButtons(agent: agent, filled: filled, open: open) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 11).padding(.top, 8).padding(.bottom, 9)
+            }
         }
-        .padding(.leading, 11).padding(.trailing, 5).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.soft))
     }
 }
@@ -163,9 +223,11 @@ struct LookDetails: View {
             if let step = LookText.step(pr, counting: store.settings.badgeReasons) {
                 Text(verbatim: step).font(Look.font(13, .semibold)).foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
             }
-            buttons
+            let agent = store.agentStep(pr)
+            if let agent, agent.line != nil { AgentState(agent: agent, full: true) }
+            buttons(agent)
             Rectangle().fill(theme.stroke).frame(height: 1)
-            Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 6) { ForEach(LookText.details(pr, counting: store.settings.badgeReasons, me: store.account(pr.accountID)?.login, agent: agent, now: store.now),
+            Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 6) { ForEach(LookText.details(pr, counting: store.settings.badgeReasons, me: store.account(pr.accountID)?.login, agent: facts, now: store.now),
                     id: \.heading) { detail in
                 GridRow {
                     Text(verbatim: detail.heading).font(Look.font(12)).foregroundStyle(theme.secondaryInk).fixedSize()
@@ -185,21 +247,21 @@ struct LookDetails: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.soft))
     }
 
-    private var buttons: some View {
+    private func buttons(_ agent: AgentStep?) -> some View {
         LookFlow(spacing: 6) {
-            Button("Open", systemImage: "arrow.up.right.square", action: open).buttonStyle(LookButtonStyle(primary: true)).help("Open in browser (↩)")
-            Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }.buttonStyle(LookButtonStyle())
-            Button("Remind…") { store.askReminder([pr.id]) }.buttonStyle(LookButtonStyle())
+            AgentButtons(agent: agent, more: true, open: open)
+            let unread = Attention.unread(pr) > 0, key = store.settings.singleKeyShortcuts
+            Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }
+                .look(tip: (unread ? "Mark as read: it leaves the list unless it still needs you" : "Mark as unread: it counts as new again") + (key ? " (U)" : ""))
+            Button("Remind…") { store.askReminder([pr.id]) }.look(tip: "Bring it back at a time you pick" + (key ? " (R)" : ""))
             Button { MainWindow.shared.show(select: pr.id) } label: { Image(systemName: "macwindow") }
-                .buttonStyle(LookButtonStyle()).help("Show in the main window (⌘↩)").accessibilityLabel("Show in Window")
+                .look(tip: "Show in the main window (⌘↩)").accessibilityLabel("Show in Window")
         }
     }
 
-    /// A running background draft, an automatic run that waits, or the linked session.
-    private var agent: [String] {
-        var lines: [String] = []
-        if let run = store.backgroundRun(for: pr), run.status?.isActive == true { lines.append("\(run.background?.title ?? "A run") is \(run.status?.word ?? "running").") }
-        lines += store.delayed(pr.id).map { $0.text + "." }
+    /// More about its agent than the line above the buttons says: what else waits to run, and the linked session.
+    private var facts: [String] {
+        var lines = store.delayed(pr.id).map { $0.text }.filter { $0 != store.agentStep(pr)?.line }.map { $0 + "." }
         if let waiting = store.agentButtons(pr, events: [], offers: [], now: store.now).waiting { lines.append(waiting + ".") }
         if let link = store.link(for: pr) { lines.append("A \(link.agent.title) session is linked to it.") }
         return lines
@@ -228,6 +290,7 @@ struct LookFold: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .tip(open ? "Hide these" : "Show them: nothing here needs you now")
         .accessibilityLabel("\(section.title), \(section.prs.count)" + (!open && new ? ", new activity" : ""))
         .accessibilityValue(open ? "Expanded" : "Collapsed")
     }
@@ -281,7 +344,7 @@ struct LookEmptyState: View {
     var body: some View {
         if store.accounts.isEmpty {
             LookEmpty(level: .info, symbol: "person.badge.plus", title: "Add your GitHub account", text: "Your pull requests, reviews and issues show up here.") {
-                Button("Add Account…") { SettingsWindow.shared.show(tab: "Accounts") }.buttonStyle(LookButtonStyle(primary: true))
+                Button("Add Account…") { SettingsWindow.shared.show(tab: "Accounts") }.look(.filled, tip: "Sign in with GitHub or a token, in Settings")
             }
         } else if let first = store.firstSync.first(where: scope.covers) {
             if store.offline || store.hasError {

@@ -40,6 +40,9 @@ extension EnvironmentValues {
 extension View {
     /// The pointing hand while the pointer is on it (macOS 14 has no `.pointerStyle`).
     func pointingHand(_ on: Bool = true) -> some View { modifier(PointingHand(on: on)) }
+    /// A tooltip in the open pop-up and the notifications, and VoiceOver's hint. Drawn by PullPing, not `.help`: the system
+    /// shows none in a window that is never key, and the open pop-up works the same way. nil: no tooltip.
+    func tip(_ text: String?) -> some View { modifier(EnvironmentTip(text: text ?? "")) }
     /// A tooltip under it after 0.5 s, and the pointing hand (`pointer`).
     func popupTip(_ text: String, floats: PopupFloats, pointer: Bool = true) -> some View {
         modifier(PopupTip(text: text, floats: floats)).pointingHand(pointer)
@@ -48,13 +51,25 @@ extension View {
     func hoverCard(_ content: PopupContent, floats: PopupFloats) -> some View { modifier(HoverCard(content: content, floats: floats)) }
 }
 
-/// Keeps `frame` at the view's frame in its window.
+/// Where a view is in its window. Not view state: a list scrolls without redrawing its rows.
+private final class FrameBox { var frame = CGRect.zero }
+
+/// Keeps `box` at the view's frame in its window.
 private struct FrameReader: View {
-    @Binding var frame: CGRect
+    let box: FrameBox
     var body: some View {
         GeometryReader { g in
-            Color.clear.onAppear { frame = g.frame(in: .global) }.onChange(of: g.frame(in: .global)) { _, new in frame = new }
+            Color.clear.onAppear { box.frame = g.frame(in: .global) }.onChange(of: g.frame(in: .global)) { _, new in box.frame = new }
         }
+    }
+}
+
+private struct EnvironmentTip: ViewModifier {
+    let text: String
+    @Environment(\.popupFloats) private var floats
+
+    func body(content: Content) -> some View {
+        if text.isEmpty { content } else { content.modifier(PopupTip(text: text, floats: floats)).accessibilityHint(text) }
     }
 }
 
@@ -77,31 +92,36 @@ private struct PointingHand: ViewModifier {
 private struct PopupTip: ViewModifier {
     let text: String
     let floats: PopupFloats
-    @State private var frame = CGRect.zero
+    @State private var box = FrameBox()
     @State private var wait: Task<Void, Never>?
+    @State private var inside = false
 
     func body(content: Content) -> some View {
         content
-            .background(FrameReader(frame: $frame))
+            .background(FrameReader(box: box))
             .onHover { inside in
                 wait?.cancel()
-                guard inside else { return floats.tip(nil, frame) }
+                self.inside = inside
+                guard inside else { return floats.tip(nil, .zero) }
                 wait = Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(500))
-                    if !Task.isCancelled { floats.tip(text, frame) }
+                    if !Task.isCancelled { floats.tip(text, box.frame) }
                 }
             }
-            .onDisappear { wait?.cancel() }
+            .onDisappear {  // gone under the pointer: it never hears it leave
+                wait?.cancel()
+                if inside { floats.tip(nil, .zero) }
+            }
     }
 }
 
 private struct HoverCard: ViewModifier {
     let content: PopupContent
     let floats: PopupFloats
-    @State private var frame = CGRect.zero
+    @State private var box = FrameBox()
 
     func body(content view: Content) -> some View {
-        view.background(FrameReader(frame: $frame)).onHover { inside in floats.card(inside ? content : nil, frame) }
+        view.background(FrameReader(box: box)).onHover { inside in floats.card(inside ? content : nil, box.frame) }
     }
 }
 
@@ -110,16 +130,16 @@ struct PopupMenuButton<Label: View>: View {
     let action: PopupAction
     let floats: PopupFloats
     @ViewBuilder let label: () -> Label
-    @State private var frame = CGRect.zero
+    @State private var box = FrameBox()
 
     var body: some View {
         Button {
-            floats.tip(nil, frame)
-            if let menu = action.menu { floats.menu(menu, frame) } else { action.run?() }
+            floats.tip(nil, .zero)
+            if let menu = action.menu { floats.menu(menu, box.frame) } else { action.run?() }
         } label: {
             HStack(spacing: 4) { label() }
         }
-        .background(FrameReader(frame: $frame))
+        .background(FrameReader(box: box))
     }
 }
 
@@ -281,8 +301,8 @@ struct PopupMenuView: View {
 /// (one pop-up is on screen); `hideAll` when the pop-up closes.
 @MainActor
 final class PopupFloatPanels {
-    /// The pop-up's panel and the transparent inset around its card.
-    private weak var owner: NSPanel?
+    /// The pop-up's panel (or the open pop-up's window: only tooltips there) and the transparent inset around its card.
+    private weak var owner: NSWindow?
     private var inset: CGFloat = 0
     /// The pointer is on the card or the menu: the pop-up counts as hovered (its hide timer and held changes wait).
     private var onChildHover: (Bool) -> Void = { _ in }
@@ -294,14 +314,15 @@ final class PopupFloatPanels {
     private var cardHide: Task<Void, Never>?
     private var onCard = false
     private var monitors: [Any] = []
+    private var tipEnd: Any?
 
-    func attach(_ panel: NSPanel, inset: CGFloat, onChildHover: @escaping (Bool) -> Void) {
+    func attach(_ panel: NSWindow, inset: CGFloat = 0, onChildHover: @escaping (Bool) -> Void = { _ in }) {
         hideAll()
         (owner, self.inset, self.onChildHover) = (panel, inset, onChildHover)
     }
 
     /// The panel closes or steps aside: its floating parts go with it.
-    func detach(_ panel: NSPanel) {
+    func detach(_ panel: NSWindow) {
         guard owner === panel else { return }
         hideAll()
         owner = nil
@@ -315,6 +336,7 @@ final class PopupFloatPanels {
     func hideAll() {
         cardWait?.cancel()
         cardHide?.cancel()
+        tip(nil, .zero)
         for panel in [tipPanel, cardPanel, menuPanel] { close(panel) }
         (tipPanel, cardPanel, menuPanel, cardID, onCard) = (nil, nil, nil, nil, false)
         monitors.forEach(NSEvent.removeMonitor)
@@ -326,8 +348,15 @@ final class PopupFloatPanels {
     private func tip(_ text: String?, _ frame: CGRect) {
         close(tipPanel)
         tipPanel = nil
+        tipEnd.map(NSEvent.removeMonitor)
+        tipEnd = nil
         guard let text, menuPanel == nil, let anchor = screenRect(frame) else { return }
         tipPanel = show(PopupTipView(text: text), mouse: false) { Self.below($0, anchor, in: $1) }
+        // A click, a key or a scroll ends it: what it points at may move or go.
+        tipEnd = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
+            MainActor.assumeIsolated { self?.tip(nil, .zero) }
+            return event
+        }
     }
 
     private func card(_ content: PopupContent?, _ frame: CGRect) {

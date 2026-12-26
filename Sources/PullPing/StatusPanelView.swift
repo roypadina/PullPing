@@ -84,7 +84,7 @@ struct StatusPanelView: View {
                 } label: {
                     Text(verbatim: scopes.first { $0.1 == scope }?.0 ?? "").font(Look.font(13, .bold)).foregroundStyle(theme.primary)
                 }
-                .accessibilityLabel("Account")
+                .tip("Choose whose items to show").accessibilityLabel("Account")
             }
         } else {
             Text(verbatim: "PullPing" + (store.accounts.first.map { " · \($0.displayName)" } ?? "")).font(Look.font(13, .bold)).foregroundStyle(theme.primary)
@@ -109,6 +109,7 @@ struct StatusPanelView: View {
             .background(Capsule().fill(chosen ? theme.primary : .clear)).contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .tip([option == .all ? "Show all accounts" : "Show \(name) only", failed, signal.spoken].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ". "))
         .accessibilityLabel([name, failed ?? "", signal.spoken].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
@@ -120,7 +121,7 @@ struct StatusPanelView: View {
             // A menu, not Settings: no gear (SYM-2).
             Image(systemName: "ellipsis.circle").font(.system(size: 16, weight: .semibold)).foregroundStyle(theme.primary).accessibilityLabel("More")
         }
-        .help("More: Open Window, Pause Notifications, Settings, Quit")
+        .tip("More: Open Window, Pause Notifications, Settings, Quit")
     }
 
     // MARK: Filters and banners
@@ -130,7 +131,7 @@ struct StatusPanelView: View {
         return VStack(alignment: .leading, spacing: 7) {
             ForEach(store.errorAccounts) { account in
                 LookBanner(symbol: "exclamationmark.triangle.fill", text: "\(account.displayName): \((store.statuses[account.id] ?? .ok).word)", level: .bad) {
-                    Button("Fix in Settings…") { SettingsWindow.shared.show(tab: "Accounts") }.buttonStyle(LookButtonStyle())
+                    Button("Fix in Settings…") { SettingsWindow.shared.show(tab: "Accounts") }.look(tip: "Sign in again or change the token, in Settings › Accounts")
                 }
             }
             if !store.accounts.isEmpty { filters(scope, repo: repo) }
@@ -139,7 +140,7 @@ struct StatusPanelView: View {
                     Image(systemName: "book.closed.fill").font(.system(size: 11, weight: .bold)).accessibilityHidden(true)
                     Text(verbatim: "Only \(repo)").lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
-                    Button("Show All") { store.panelRepoFilter = "" }.buttonStyle(.plain).foregroundStyle(theme.primary)
+                    Button("Show All") { store.panelRepoFilter = "" }.buttonStyle(.plain).foregroundStyle(theme.primary).tip("Show every repository again")
                 }
                 .font(Look.font(12, .bold)).foregroundStyle(theme.secondaryInk).padding(.horizontal, 4)
             }
@@ -165,7 +166,7 @@ struct StatusPanelView: View {
                     } label: {
                         LookChip(count: nil, title: "More", chosen: false, new: rest.contains { $0.signal(map).new > 0 }, chevron: true)
                     }
-                    .help((rest.map(\.title) + ["Repository"]).joined(separator: ", "))
+                    .tip("More lists: " + (rest.map(\.title) + ["Repository"]).joined(separator: ", "))
                     .accessibilityLabel("More filters")
                     .accessibilityValue(rest.filter { $0.signal(map).new > 0 }.map { "new activity in \($0.title)" }.joined(separator: ", "))
                 }
@@ -180,7 +181,7 @@ struct StatusPanelView: View {
             LookChip(count: loading ? nil : count, title: LookText.chip(option, count), chosen: option == filter, new: signal.new > 0)
         }
         .buttonStyle(.plain)
-        .help(signal.spoken.isEmpty ? option.title : "\(option.title): \(signal.spoken)")
+        .tip("Show \(option.title)" + (signal.spoken.isEmpty ? "" : ": \(signal.spoken)"))
         .accessibilityLabel(option.title)
         .accessibilityValue(["\(count) \(count == 1 ? "item" : "items")", signal.spoken].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(option == filter ? .isSelected : [])
@@ -193,11 +194,10 @@ struct StatusPanelView: View {
 
     private var footer: some View {
         HStack {
-            Button("Open Window") { MainWindow.shared.show() }
+            Button("Open Window") { MainWindow.shared.show() }.look(tip: "Open the main window (⌘1): every list, with reviewers, checks and history")
             Spacer()
-            Button("Activity") { MainWindow.shared.showActivity() }
+            Button("Activity") { MainWindow.shared.showActivity() }.look(tip: "What happened lately, in the main window")
         }
-        .buttonStyle(LookButtonStyle())
         .padding(.horizontal, 14).padding(.vertical, 8)
         .overlay(alignment: .top) { Rectangle().fill(theme.stroke).frame(height: 1) }
     }
@@ -231,7 +231,7 @@ struct StatusPanelView: View {
                         if let repo, case let hidden = self.sections(scope, repo: nil).reduce(0, { $0 + $1.prs.count }), hidden > 0, ids.isEmpty {
                             LookEmpty(level: .info, symbol: "book.closed", title: "Nothing in \(repo)",
                                       text: "\(filter.title) has \(hidden) \(hidden == 1 ? "item" : "items") in other repositories.") {
-                                Button("Show All Repositories") { store.panelRepoFilter = "" }.buttonStyle(LookButtonStyle(primary: true))
+                                Button("Show All Repositories") { store.panelRepoFilter = "" }.look(.filled, tip: "Show every repository again")
                             }
                         } else {
                             LookEmptyState(store: store, filter: filter, scope: scope)
@@ -295,6 +295,9 @@ struct StatusPanelView: View {
                 if startsOpen == nil, !ids.isEmpty { startsOpen = few }  // the first load brought them
             }
             .onChange(of: filter) { proxy.scrollTo("top", anchor: .top) }
+            .onChange(of: expanded) { old, new in  // no link yet: an earlier session may be there to resume
+                for pr in new.subtracting(old).compactMap({ store.tracked.prs[$0] }) where store.handlerShown(for: pr) { store.findSession(prID: pr.id) }
+            }
             .onChange(of: [filter.rawValue, account, repo ?? ""]) { startsOpen = ids.isEmpty ? nil : ids.count <= Self.fewItems }
             .onAppear {
                 listFocused = true
@@ -333,18 +336,19 @@ struct StatusPanelView: View {
     private func row(_ pr: TrackedPR, _ scope: Scope, count: Int, rows: [String], first: Bool = false) -> some View {
         let account = scope == .all ? store.login(for: pr) : nil, counting = store.settings.badgeReasons
         let isOpen = expanded.contains(pr.id), chosen = selection.contains(pr.id)
-        let step = first ? LookText.step(pr, counting: counting) : nil
+        let step = first ? LookText.step(pr, counting: counting) : nil, agent = store.agentStep(pr)
         return LookRow(pr: pr, account: account, size: LookRow.size(pr, count: count, counting: counting), counting: counting, now: store.now,
-                       step: step, stepFilled: expanded.isDisjoint(with: rows),
+                       step: step, stepFilled: expanded.isDisjoint(with: rows), agent: agent,
                        details: isOpen ? LookDetails(store: store, pr: pr) { store.open(pr.id) } : nil, click: { click(pr.id, rows: rows) }) { store.open(pr.id) }
             .id(pr.id)
             .contextMenu { PRMenuItems(store: store, ids: chosen ? selection : [pr.id]) }
             .accessibilityElement(children: isOpen ? .contain : .ignore)
-            .accessibilityLabel(LookRow.spoken(pr, account: account, counting: counting, now: store.now) + (step.map { ". First: \($0)" } ?? ""))
+            .accessibilityLabel(LookRow.spoken(pr, account: account, counting: counting, now: store.now) + ([agent?.spoken, step.map { "First: \($0)" }].compactMap { $0 }.map { ". " + $0 }.joined()))
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { click(pr.id, rows: rows) }
             .accessibilityAction(named: "Open in Browser") { store.open(pr.id) }
+            .accessibilityActions { if let agent, let run = agent.run { Button(agent.title, action: run) } }
             .accessibilityAction(named: store.readTitle([pr.id])) { store.toggleRead([pr.id]) }
     }
 

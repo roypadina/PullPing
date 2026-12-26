@@ -58,7 +58,7 @@ enum GuideApp {
                   picture: "A pull request's menu with Remind Me open: In 1 Hour, In 3 Hours, Tomorrow at 9:00 and Next Week at 9:00.", art: .remindMe),
         GuidePage(tour: "agents", introduced: "0.8.0",
                   title: "Hand a pull request to your agent",
-                  text: "Turn on Handle with Agent in Settings › Automations, and it appears on the notifications you pick and in the pull request's menu. A click starts Claude Code or Codex in a terminal, with the pull request in the prompt.",
+                  text: "Turn on Handle with Agent in Settings › Automations, and it appears on the panel's cards, the notifications you pick and the pull request's menu. A click starts Claude Code or Codex in a terminal, with the pull request in the prompt.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
     ]
 

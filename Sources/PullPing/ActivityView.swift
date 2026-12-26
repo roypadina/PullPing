@@ -97,13 +97,13 @@ struct ActivityView: View {
                     ContentUnavailableView {
                         Label { Text(verbatim: "No Activity in \(repo)") } icon: { Image(systemName: "book.closed") }
                     } actions: {
-                        Button("Show All Repositories") { store.repoFilter = "" }
+                        Button("Show All Repositories") { store.repoFilter = "" }.help("Show every repository again")
                     }
                 } else if filter != .all {  // the toolbar's filter is easy to miss: say it and offer the way back
                     ContentUnavailableView {
                         Label("No \(filter.rawValue) Activity", systemImage: "line.3.horizontal.decrease.circle")
                     } actions: {
-                        Button("Show All") { filter = .all }
+                        Button("Show All") { filter = .all }.help("Show every kind of activity again")
                     }
                 } else {
                     ContentUnavailableView("No Activity", systemImage: "clock.arrow.circlepath",
