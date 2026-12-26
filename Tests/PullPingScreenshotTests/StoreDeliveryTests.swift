@@ -17,7 +17,7 @@ final class StoreDeliveryTests: StoreQACase {
     }
 
     @discardableResult
-    func open(connected: Bool, asking: Bool = false, conversation: String = "thread-1") throws -> LiveAgent {
+    func open(connected: Bool, asking: Bool = false, conversation: String = thread1) throws -> LiveAgent {
         let me = try XCTUnwrap(LiveProcess(getpid()))
         let agent = LiveAgent(agent: "codex", pid: me.pid, started: me.started, conversation: conversation, name: "review of 12", cwd: work.path, asking: asking, updatedAt: Date())
         try Live.register(agent, in: live)
@@ -103,7 +103,7 @@ final class StoreDeliveryTests: StoreQACase {
         let sixth = try restart(fifth)
         await settle(sixth, looks: 8)
         XCTAssertEqual(captured.plans.count, 2, "resumed once after the restart")
-        XCTAssertTrue(captured.plans.last?.script.contains("resume 'thread-1'") ?? false)
+        XCTAssertTrue(captured.plans.last?.script.contains("resume '\(thread1)'") ?? false)
         evidence("then-waiting.txt", "plans \(captured.plans.count); \(states(sixth))")
         assertNoFailures()
     }
@@ -134,7 +134,7 @@ final class StoreDeliveryTests: StoreQACase {
         notices = []
         let (store, r2) = terminalOnly()
         let session = Process()
-        (session.executableURL, session.arguments, session.environment) = (URL(fileURLWithPath: "/bin/sh"), ["-c", "sleep 30; :", "codex", "resume", "thread-1"], [:])
+        (session.executableURL, session.arguments, session.environment) = (URL(fileURLWithPath: "/bin/sh"), ["-c", "sleep 30; :", "codex", "resume", thread1], [:])
         try session.run()
         defer { session.terminate() }
         await start(store, r2, "rr2")
@@ -199,7 +199,7 @@ final class StoreDeliveryTests: StoreQACase {
         XCTAssertEqual(captured.plans.count, 0)
         XCTAssertEqual(notices.count, 1)
         XCTAssertTrue(notices[0].title.contains("#12") || notices[0].title.contains("#"), notices[0].title)
-        XCTAssertTrue(notices[0].text.contains("id thread-1") && notices[0].text.contains("no live connection") && notices[0].text.contains("process \(getpid())"), notices[0].text)
+        XCTAssertTrue(notices[0].text.contains("id \(thread1)") && notices[0].text.contains("no live connection") && notices[0].text.contains("process \(getpid())"), notices[0].text)
         XCTAssertEqual(notices[0].actions.map(\.title), ["Retry", "Copy Resume Command", "Handle with Another Session"], "Terminal can't show a window")
         // The listener comes back: the same event, not another one.
         try open(connected: true)
@@ -221,7 +221,7 @@ final class StoreDeliveryTests: StoreQACase {
         await start(store, r, "rr2")
         await settle(store, looks: 3)
         XCTAssertEqual(captured.plans.count, 1)
-        XCTAssertTrue(captured.plans[0].script.contains("resume 'thread-1'"))
+        XCTAssertTrue(captured.plans[0].script.contains("resume '\(thread1)'"))
         try open(connected: true)
         await settle(store, looks: 2)
         XCTAssertEqual(captured.plans.count, 1)
@@ -274,8 +274,8 @@ final class StoreDeliveryTests: StoreQACase {
         try XCTUnwrap(notices.last?.actions.last).run()
         for _ in 0..<100 where captured.plans.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
         let plan = try XCTUnwrap(captured.plans.first)
-        XCTAssertFalse(plan.script.contains("resume 'thread-1'"), "a new session")
-        XCTAssertTrue(plan.promptText.contains("thread-1") && plan.promptText.contains("no live connection") && plan.promptText.contains("pullping live retry"), plan.promptText)
+        XCTAssertFalse(plan.script.contains("resume '\(thread1)'"), "a new session")
+        XCTAssertTrue(plan.promptText.contains(thread1) && plan.promptText.contains("no live connection") && plan.promptText.contains("pullping live retry"), plan.promptText)
         XCTAssertFalse(plan.promptText.contains("{lost_"))
         XCTAssertTrue(plan.promptText.contains("PullPing automation \"Re-review\""), "the rule's own prompt")
         evidence("when-take-over-prompt.txt", plan.promptText)
@@ -284,7 +284,7 @@ final class StoreDeliveryTests: StoreQACase {
         try open(connected: true)
         await settle(store, looks: 4)
         XCTAssertTrue(inbox().isEmpty, "the old session: \(inbox().map(\.id))")
-        XCTAssertEqual(store.automationStore.load().link(for: pr(store).ref)?.sessionID, "thread-1")
+        XCTAssertEqual(store.automationStore.load().link(for: pr(store).ref)?.sessionID, thread1)
         evidence("then-before-link.txt", states(store))
 
         // The new session links itself.

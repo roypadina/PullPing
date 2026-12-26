@@ -2,6 +2,10 @@ import XCTest
 @testable import PullPing
 @testable import PullPingCore
 
+/// The linked session's made-up id, another one in every test process: `DeliveryDesk` looks for it among the Mac's running processes,
+/// where a test that runs beside this one may hold it.
+let thread1 = "t\(getpid())"  // a notice shows the first 8 characters
+
 /// Shared fixture for the Store scenarios (QA harness H2-H4): a memory Store whose launcher captures the plan, whose installed
 /// check says yes, and whose failures go to a sink instead of a beep and a panel. Nothing here opens a panel or a process.
 @MainActor
@@ -56,7 +60,7 @@ class StoreQACase: QACase {
         return a
     }
 
-    func link(_ store: Store, session: String = "thread-1", focus: OpenFocus? = nil) -> SessionLink {
+    func link(_ store: Store, session: String = thread1, focus: OpenFocus? = nil) -> SessionLink {
         let p = pr(store)
         var l = SessionLink(pr: p.ref, agent: .codex, sessionID: session, cwd: work.path, setAt: Date(), source: "qa", by: "")
         l.focus = focus
@@ -113,7 +117,7 @@ final class StoreFocusQATests: StoreQACase {
             XCTAssertEqual(plans.count, 1, "HARNESS: \(label): no plan captured")
             XCTAssertEqual(plans.first?.focus, expected, label)
         }
-        evidence("given-file.txt", "autoFocus=keep, rule.focus=keep, link.focus=keep (codex session thread-1), rule resumes the linked session")
+        evidence("given-file.txt", "autoFocus=keep, rule.focus=keep, link.focus=keep (codex session \(thread1)), rule resumes the linked session")
         evidence("then-plans.txt", lines.joined(separator: "\n"))
         assertNoFailures()
     }
@@ -156,7 +160,7 @@ final class StoreFocusQATests: StoreQACase {
     func test_S13_aLinkedStackResumesItsSessionOnce() async throws {
         let config = sandbox.appendingPathComponent("claude")
         try FileManager.default.createDirectory(at: config.appendingPathComponent("projects/p"), withIntermediateDirectories: true)
-        try Data().write(to: config.appendingPathComponent("projects/p/thread-1.jsonl"))
+        try Data().write(to: config.appendingPathComponent("projects/p/\(thread1).jsonl"))
         let before = getenv("CLAUDE_CONFIG_DIR").map { String(cString: $0) }
         setenv("CLAUDE_CONFIG_DIR", config.path, 1)
         defer { if let before { setenv("CLAUDE_CONFIG_DIR", before, 1) } else { unsetenv("CLAUDE_CONFIG_DIR") } }
@@ -184,7 +188,7 @@ final class StoreFocusQATests: StoreQACase {
         let plans = await capture(store, runs: 2) { store.releaseStacks() }
         XCTAssertEqual(plans.count, 1)
         let plan = try XCTUnwrap(plans.first)
-        XCTAssertEqual([lower, upper].map { store.automationStore.load().link(for: $0.ref)?.sessionID }, ["thread-1", "thread-1"])
+        XCTAssertEqual([lower, upper].map { store.automationStore.load().link(for: $0.ref)?.sessionID }, [thread1, thread1])
         XCTAssertTrue(plan.promptText.hasPrefix("PullPing (stack):"))
         XCTAssertTrue(plan.script.contains("--resume"))
         // A push seconds later waits out the cooldown: a second run does not start on the session.
@@ -220,7 +224,7 @@ final class StoreFocusQATests: StoreQACase {
         store.mutateAutomationFile { file in
             file.setLink(self.link(store))
             file.automations = [r]
-            file.waitingRuns = [WaitingRun(automationID: r.id, event: event, sessionID: "thread-1", since: Date(), why: WaitReason.cooldown.rawValue)]
+            file.waitingRuns = [WaitingRun(automationID: r.id, event: event, sessionID: thread1, since: Date(), why: WaitReason.cooldown.rawValue)]
         }
         let reminder = Reminders.event(for: pr(store), now: Date())
         let shown = store.agentButtons(pr(store), events: [reminder], offers: [], now: Date())
@@ -279,7 +283,7 @@ final class StoreFocusQATests: StoreQACase {
         store.mutateAutomationFile { $0.targets = [Self.target("custom", .custom), Self.target("ghostex", .ghostex)] }
         let second = store.handlerActions(p, event: nil, scenario: nil)
         let secondSummary = second.map { "\($0.title): quiet=\($0.quiet != nil)" }
-        evidence("given-targets.txt", "build 1: [ghostex, custom]; build 2: [custom, ghostex]; linked codex session thread-1")
+        evidence("given-targets.txt", "build 1: [ghostex, custom]; build 2: [custom, ghostex]; linked codex session \(thread1)")
         evidence("then-actions.txt", "build 1\n" + firstSummary.joined(separator: "\n") + "\nbuild 2\n" + secondSummary.joined(separator: "\n"))
         evidence("when-resume-quiet.txt", plans.first.map(describe) ?? "no plan")
         XCTAssertEqual(plans.count, 1, "HARNESS: plan not captured")
