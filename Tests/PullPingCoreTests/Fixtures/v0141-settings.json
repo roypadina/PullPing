@@ -1,0 +1,96 @@
+{
+  "activityDays": 90,
+  "alertStyles": {
+    "fix": "hairline",
+    "review": "capsule"
+  },
+  "autoHideSeconds": 20,
+  "autoRunsPerPoll": 5,
+  "badgeMode": "allUnread",
+  "badgeReasons": [
+    "to review",
+    "mentioned",
+    "reminder due",
+    "CI failed"
+  ],
+  "excludedIssueRepos": [
+    "octo-org/legacy"
+  ],
+  "groupRows": "alwaysExpanded",
+  "ignoreBots": true,
+  "inboxLayout": "perAccount",
+  "markReadSeconds": 5,
+  "menuBarDot": false,
+  "needStyles": {
+    "CI failed": "off",
+    "assigned": "off",
+    "changes requested": "banner",
+    "mentioned": "banner",
+    "ready to merge": "alert",
+    "reminder due": "alert",
+    "team review": "alert",
+    "to re-review": "off",
+    "to review": "banner",
+    "to triage": "off",
+    "with conflicts": "alert",
+    "with new comments": "off"
+  },
+  "notificationsEnabled": false,
+  "ntfyServer": "https://ntfy.example.org",
+  "ntfyTopic": "qa-private-topic",
+  "otherStyles": {
+    "comment": "alert",
+    "mentioned": "alert",
+    "reviewApproved": "alert",
+    "reviewChangesRequested": "alert",
+    "reviewCommented": "alert"
+  },
+  "pausedUntil": 800000000,
+  "phoneMine": [
+    "merged",
+    "ciFailed"
+  ],
+  "phoneOthers": [
+    "reviewRequested",
+    "mentioned"
+  ],
+  "playSound": false,
+  "pollIntervalMinutes": 10,
+  "reminderMinutes": 120,
+  "retentionDays": 14,
+  "sessionCleanup": false,
+  "sessionCleanupDays": 30,
+  "showMenuBarIcon": false,
+  "singleKeyShortcuts": false,
+  "styles": {
+    "assigned": "off",
+    "ciFailed": "off",
+    "ciPassed": "off",
+    "closed": "off",
+    "comment": "off",
+    "conflicts": "off",
+    "convertedToDraft": "off",
+    "issueOpened": "off",
+    "labeled": "off",
+    "mentioned": "off",
+    "merged": "off",
+    "newCommits": "off",
+    "readyForReview": "off",
+    "readyToMerge": "off",
+    "reminder": "off",
+    "reopened": "off",
+    "retitled": "off",
+    "reviewApproved": "off",
+    "reviewChangesRequested": "off",
+    "reviewCommented": "off",
+    "reviewDismissed": "off",
+    "reviewReminder": "off",
+    "reviewRequested": "off"
+  },
+  "trackIssues": false,
+  "watchOwnedIssues": false,
+  "watchedIssueRepos": [
+    "octo-org/widgets",
+    "octo-org/*"
+  ]
+}

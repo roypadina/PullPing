@@ -1,7 +1,7 @@
 import XCTest
 @testable import PullPingCore
 
-final class DeliveryTests: XCTestCase {
+final class DeliveryTests: QACase {
     typealias Action = Delivery.Action
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     let rule = UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!
@@ -264,7 +264,8 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(list[0].state, pushed)
     }
 
-    func testAnOpenConversationIsNeverResumed() {
+    func test_N02_anOpenConversationIsNeverResumedAndAClosedOneOnlyAfterASecondLook() {
+        var seen: [String] = []
         for open in [facts { $0.agent = agent() }, facts { ($0.agent, $0.connected) = (agent(asking: true), true) }, facts { $0.runningElsewhere = true }] {
             for after in stride(from: 0.0, to: 86_400, by: 600) {
                 var r = record()
@@ -272,6 +273,21 @@ final class DeliveryTests: XCTestCase {
                 XCTAssertFalse(look(r, open, after: after).contains(.resume(runID: "run")))
             }
         }
+        // Open without a registration: it waits.
+        XCTAssertEqual(look(record(), facts { $0.runningElsewhere = true }, after: 0), [.wait(.noConnection, until: t0 + 15)])
+        // Gone: looked at twice, 10 seconds apart.
+        var list = [record("e1"), record("e2", pr: "PR_2")]
+        for after in [0.0, 9, 10] {
+            let actions = look(&list, 0, facts(), after: after)
+            seen.append("e1 at +\(Int(after)) s: \(actions)")
+            XCTAssertEqual(actions.contains(.resume(runID: "run")), after == 10, "at +\(after) s")
+        }
+        // A second event of the same conversation starts no second resume.
+        list[1].notRunningSince = t0
+        let second = look(&list, 1, facts(), after: 11, run: "other")
+        seen.append("e2 at +11 s: \(second)")
+        XCTAssertFalse(second.contains(.resume(runID: "other")))
+        evidence("then-looks.txt", seen.joined(separator: "\n"))
     }
 
     func testOneResumeAtATime() {
@@ -319,7 +335,7 @@ final class DeliveryTests: XCTestCase {
     }
 
     // State table (section 6): the first action for each state, twice where a second look decides
-    func testStateTable() {
+    func test_N01_everyRowOfTheRoutingTableAndOfTheAfterPushTablePicksOneAction() {
         let connected: (LiveAgent) -> Delivery.Facts = { a in self.facts { ($0.agent, $0.connected) = (a, true) } }
         let push: [Action] = [.push(agent())]
         XCTAssertEqual(look(record(), connected(agent()), after: 0), push, "open and idle; interrupted; compacted; half-typed text")
@@ -335,6 +351,28 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(look(&list, connected(agent(pid: 8)), after: 10), [.push(agent(pid: 8))])
         list = [record("e1"), record("e2", pr: "PR_2")]
         XCTAssertEqual([look(&list, 0, connected(agent()), after: 0), look(&list, 1, connected(agent()), after: 0)], [push, push], "several pull requests")
+
+        // After a push: one row per action.
+        let sent: Action = .log("sent to its session"), rows: [(String, Delivery.Facts, TimeInterval, [Action])] = [
+            ("wait: no listener", at(.inbox) { $0.connected = false }, 5, [.wait(.noConnection, until: t0 + 60)]),
+            ("ring once more: told, unread, idle 5 minutes", at(taken()), 300, [sent, .ring(agent())]),
+            ("take back: another session is linked", at(.inbox) { $0.link = link("conv-9") }, 5, [.withdraw(pid: 7)]),
+            ("take back: 24 hours, still in the inbox", at(.inbox), 86_400, [.withdraw(pid: 7)]),
+        ]
+        var seen: [String] = []
+        for (name, f, after, want) in rows {
+            let got = look(record(state: pushed), f, after: after)
+            XCTAssertEqual(got, want, name)
+            seen.append("\(name): \(got)")
+        }
+        XCTAssertEqual(look(record(state: pushed), at(taken()), after: 86_400).last, .giveUp, "give up")
+        // The event id is stable; a second try has another one.
+        list = [record(state: pushed)]
+        let id = list[0].id
+        XCTAssertEqual(record().id, id)
+        _ = look(&list, facts { $0.event = .withdrawn }, after: 5)
+        XCTAssertEqual(list.first?.id, id + "-2")
+        evidence("then-after-push.txt", (seen + ["ids: \(id), then \(list.first?.id ?? "-")"]).joined(separator: "\n"))
     }
 
     // Saved

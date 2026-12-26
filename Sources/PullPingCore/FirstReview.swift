@@ -12,14 +12,18 @@ enum FirstReview {
         case run(PREvent, Automation)
     }
 
-    static func isMissing(_ pr: TrackedPR) -> Bool { MyReviewCondition.notReviewed.holds(pr.myReview?.state) }
+    /// No review of mine since `began`. A dismissed one counts when it was posted after: that review did end.
+    static func isMissing(_ pr: TrackedPR, since began: Date) -> Bool {
+        guard let mine = pr.myReview else { return true }
+        return mine.state == "DISMISSED" && (mine.submittedAt ?? .distantFuture) < began
+    }
 
     /// The run that started the first review, within the wait's limit, by a review rule for pull requests without my review; nil once
     /// I reviewed it.
     static func run(on pr: TrackedPR, automations: [Automation], runs: [RunRecord], now: Date) -> RunRecord? {
-        guard !pr.isDiscussion, isMissing(pr), !pr.roles.contains(.author) else { return nil }
+        guard !pr.isDiscussion, MyReviewCondition.notReviewed.holds(pr.myReview?.state), !pr.roles.contains(.author) else { return nil }
         let rules = Set(automations.filter { !$0.isHook && Stacks.reviews($0) && ($0.myReview ?? .notReviewed) == .notReviewed }.map(\.id))
-        return runs.last { $0.ok && $0.prID == pr.id && rules.contains($0.automationID) && now.timeIntervalSince($0.at) < AutomationMatcher.waitLimit }
+        return runs.last { $0.ok && $0.prID == pr.id && rules.contains($0.automationID) && now.timeIntervalSince($0.at) < AutomationMatcher.waitLimit && isMissing(pr, since: $0.at) }
     }
 
     /// The automatic re-review rules this push would start once I reviewed the pull request, whatever the review says.
@@ -38,9 +42,9 @@ enum FirstReview {
     static func end(_ q: QueuedRun, pr: TrackedPR, automations: [Automation], runs: [RunRecord], now: Date, me: String,
                     sessions: [SessionLink]) -> End {
         if let why = unfit(pr) { return .drop(why) }
-        if !isMissing(pr) {
+        if let began = q.firstReview, !isMissing(pr, since: began) {
             if pr.myReview?.commitOID == pr.headOID { return .drop("your review already covers this commit") }
-            let rule = reReviews(automations, pr: pr, push: q.event, me: me, sessions: sessions).first { $0.myReview?.holds(pr.myReview?.state) == true }
+            let rule = reReviews(automations, pr: pr, push: q.event, me: me, sessions: sessions).first { $0.myReview?.takes(q.event, pr: pr) == true }
             return rule.map { .run(q.event, $0) } ?? .drop("no re-review rule fits the review you posted")
         }
         guard let began = q.firstReview, now.timeIntervalSince(began) < AutomationMatcher.waitLimit else { return .drop("the first review did not end within a day") }

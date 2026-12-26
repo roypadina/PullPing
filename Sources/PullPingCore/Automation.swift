@@ -184,6 +184,13 @@ public enum MyReviewCondition: String, Codable, Sendable, CaseIterable {
         case .notApproved: state == "CHANGES_REQUESTED" || state == "COMMENTED"
         }
     }
+
+    /// Also a push that dismissed my approval (GitHub's "dismiss stale approvals"): for the rule about approved pull requests it is
+    /// a push after my approval. GitHub keeps no verdict of a dismissed review; a push dismisses nothing but approvals.
+    func takes(_ event: PREvent, pr: TrackedPR) -> Bool { holds(pr.myReview?.state) || dismissedByPush(event, pr: pr) }
+    func dismissedByPush(_ event: PREvent, pr: TrackedPR) -> Bool {
+        self == .approved && event.kind == .newCommits && pr.myReview?.state == "DISMISSED"
+    }
 }
 /// Like phoneMine/phoneOthers: `mine` = pull requests and issues I opened (role .author).
 public enum AutomationScope: String, Codable, Sendable, CaseIterable { case any, mine, others }

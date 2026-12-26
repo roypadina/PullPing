@@ -1,0 +1,148 @@
+{
+  "baselinedAccounts": [
+    "11111111-2222-3333-4444-555555555555"
+  ],
+  "baselinedIssueAccounts": [
+    "11111111-2222-3333-4444-555555555555"
+  ],
+  "ignoredIDs": [],
+  "lastPollAt": [
+    "11111111-2222-3333-4444-555555555555",
+    "2027-01-15T08:00:00Z"
+  ],
+  "prs": {
+    "I_mine": {
+      "accountID": "11111111-2222-3333-4444-555555555555",
+      "assignees": [],
+      "authorLogin": "bob",
+      "checks": [],
+      "ci": "none",
+      "events": [],
+      "firstTrackedAt": "2027-01-15T08:00:00Z",
+      "headOID": "",
+      "hidden": false,
+      "id": "I_mine",
+      "isDraft": false,
+      "isIssue": true,
+      "lastReadAt": "2027-01-15T08:00:00Z",
+      "lastSeenAt": "2027-01-15T08:00:00Z",
+      "markedUnread": false,
+      "mergeState": "",
+      "muted": false,
+      "mutedByRepo": false,
+      "number": 4,
+      "repo": "dana/tools",
+      "requestedTeams": [],
+      "reviewers": [],
+      "roles": [],
+      "seenEventIDs": [],
+      "state": "open",
+      "title": "Issue 4",
+      "updatedAt": "2027-01-15T08:00:00Z",
+      "url": "https://github.com/dana/tools/issues/4",
+      "watched": true
+    },
+    "I_theirs": {
+      "accountID": "11111111-2222-3333-4444-555555555555",
+      "assignees": [],
+      "authorLogin": "bob",
+      "checks": [],
+      "ci": "none",
+      "events": [],
+      "firstTrackedAt": "2027-01-15T08:00:00Z",
+      "headOID": "",
+      "hidden": false,
+      "id": "I_theirs",
+      "isDraft": false,
+      "isIssue": true,
+      "lastReadAt": "2027-01-15T08:00:00Z",
+      "lastSeenAt": "2027-01-15T08:00:00Z",
+      "markedUnread": false,
+      "mergeState": "",
+      "muted": false,
+      "mutedByRepo": false,
+      "number": 3,
+      "repo": "dana/tools",
+      "requestedTeams": [],
+      "reviewers": [],
+      "roles": [],
+      "seenEventIDs": [],
+      "state": "open",
+      "title": "Issue 3",
+      "updatedAt": "2027-01-15T08:00:00Z",
+      "url": "https://github.com/dana/tools/issues/3",
+      "watched": true
+    },
+    "PR_2": {
+      "accountID": "11111111-2222-3333-4444-555555555555",
+      "assignees": [],
+      "authorLogin": "bob",
+      "autoMerge": false,
+      "checks": [],
+      "ci": "none",
+      "events": [
+        {
+          "actor": "bob",
+          "at": "2027-01-15T07:50:00Z",
+          "excerpt": "Ready?",
+          "id": "IC_1",
+          "isOwn": true,
+          "kind": "comment",
+          "prID": "PR_2",
+          "seeded": true,
+          "summary": "Ready?"
+        },
+        {
+          "actor": "bob",
+          "at": "2027-01-15T08:00:00Z",
+          "id": "rr:dana:2027-01-15T08:00:00Z",
+          "isOwn": false,
+          "kind": "reviewRequested",
+          "prID": "PR_2",
+          "summary": "",
+          "url": "https://github.com/octo-org/widgets/pull/2"
+        }
+      ],
+      "firstTrackedAt": "2027-01-15T08:00:00Z",
+      "headOID": "aaa1111",
+      "hidden": false,
+      "id": "PR_2",
+      "isDraft": false,
+      "isIssue": false,
+      "lastReadAt": "2027-01-15T08:00:00Z",
+      "lastSeenAt": "2027-01-15T08:00:00Z",
+      "markedUnread": false,
+      "mergeState": "CLEAN",
+      "muted": false,
+      "mutedByRepo": false,
+      "number": 2,
+      "repo": "octo-org/widgets",
+      "requestedTeams": [],
+      "reviewers": [
+        {
+          "login": "dana",
+          "requested": true,
+          "state": ""
+        }
+      ],
+      "roles": [
+        "reviewRequested"
+      ],
+      "seenEventIDs": [
+        "IC_1",
+        "rr:dana:2027-01-15T08:00:00Z"
+      ],
+      "state": "open",
+      "title": "PR 2",
+      "updatedAt": "2027-01-15T08:00:00Z",
+      "url": "https://github.com/octo-org/widgets/pull/2",
+      "watched": false
+    }
+  },
+  "watchedSince": [
+    "11111111-2222-3333-4444-555555555555",
+    {
+      "dana/*": "2027-01-15T08:00:00Z"
+    }
+  ]
+}

@@ -331,12 +331,12 @@ final class SettingsCatalogTests: SettingsCase {
 
     /// Commands and app saves side by side on a real (throwaway) preferences domain and lock file: no change is lost.
     func testConcurrentWritersLoseNothing() throws {
-        let domain = "com.example.pullping-tests.\(UUID().uuidString)", lock = dir.appendingPathComponent("settings.lock")
+        // A path as the domain: the preferences file is in the test's folder, not in ~/Library/Preferences.
+        let domain = dir.appendingPathComponent("com.example.pullping-tests.\(UUID().uuidString)").path, lock = dir.appendingPathComponent("settings.lock")
         defer {
             CFPreferencesSetMultiple(nil, CFPreferencesCopyKeyList(domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost), domain as CFString,
                                      kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
             CFPreferencesAppSynchronize(domain as CFString)
-            try? FileManager.default.removeItem(at: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences/\(domain).plist"))
         }
         let file = store.url!, home = dir.path, n = 12
         DispatchQueue.concurrentPerform(iterations: n * 3) { i in

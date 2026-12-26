@@ -58,7 +58,7 @@ public enum AutomationMatcher {
     public static func matches(_ a: Automation, pr: TrackedPR, event: PREvent, me: String, sessions: [SessionLink] = []) -> Bool {
         a.enabled && a.kinds.contains(event.kind) && fits(a, pr, sessions: sessions) && eligible(event, pr: pr, me: me)
             && (a.actors.isEmpty || a.actors.contains { $0.lowercased() == event.actor.lowercased() })
-            && (a.myReview?.holds(pr.myReview?.state) ?? true)
+            && (a.myReview?.takes(event, pr: pr) ?? true)
     }
 
     /// Why this run may not start, or nil. `manual` (Run menu, Run button, Try) skips the cooldown and the failure cap, never the duplicate check.
@@ -159,6 +159,15 @@ public enum AutomationMatcher {
                   !pr.muted, !pr.hidden, (pr.snoozedUntil ?? .distantPast) <= now else { return nil }
             return (pr, account)
         }
+        /// The push that dismissed my approval is not for the rule about approved pull requests when a new first review runs since
+        /// (it waits for that, like any push during a first review), or when a rule for pull requests without my review takes it.
+        func reviewing(_ a: Automation, _ pr: TrackedPR, _ event: PREvent) -> Bool {
+            guard a.myReview?.dismissedByPush(event, pr: pr) == true else { return false }
+            return FirstReview.run(on: pr, automations: automations, runs: runs, now: now) != nil || automations.contains {
+                $0.mode == .auto && $0.myReview == .notReviewed && Stacks.reviews($0)
+                    && matches($0, pr: pr, event: event, me: accounts.first { $0.id == pr.accountID }?.login ?? "", sessions: sessions)
+            }
+        }
         // Queued runs first (in queue order), each for its own automation only, so an ask rule is never offered twice.
         let delayed = RuleDelay.sort(queue.filter { $0.delay != nil }, events: events, prs: prs, automations: automations, runs: runs,
                                      accounts: accounts, sessions: sessions, now: now, refreshed: refreshed)
@@ -186,7 +195,7 @@ public enum AutomationMatcher {
         let fresh: [(PREvent, [Automation], Date?, QueuedRun.Delay?)] = events.sorted(by: { $0.at > $1.at }).map { ($0, automations, nil, nil) }
         for (event, candidates, until, waited) in earlier + fresh {
             guard let (pr, account) = live(event.prID) else { continue }
-            for a in candidates where matches(a, pr: pr, event: event, me: account.login, sessions: sessions) && (a.expiresAt ?? .distantFuture) > now {
+            for a in candidates where matches(a, pr: pr, event: event, me: account.login, sessions: sessions) && (a.expiresAt ?? .distantFuture) > now && !reviewing(a, pr, event) {
                 if let action = a.backgroundAction {
                     let done = action != .summarize && BackgroundQueue.handled(action, prID: pr.id, head: pr.headOID, runs: runs)
                     if let why = !background ? "Background Runs are off" : BackgroundQueue.eligible(action, pr: pr) ?? (done ? "already done in the background" : nil) {
@@ -267,7 +276,7 @@ public enum AutomationMatcher {
                   let rule = automations.first(where: { $0.id == first.automationID }),
                   case let again = FirstReview.reReviews(automations, pr: pr, push: event, me: account.login, sessions: sessions), !again.isEmpty,
                   // A rule that takes it anyway (any push, this comment) has it already.
-                  !automations.contains(where: { $0.mode == .auto && (!push || Stacks.reviews($0)) && matches($0, pr: pr, event: event, me: account.login, sessions: sessions) })
+                  !automations.contains(where: { $0.mode == .auto && (!push || Stacks.reviews($0)) && !reviewing($0, pr, event) && matches($0, pr: pr, event: event, me: account.login, sessions: sessions) })
             else { continue }
             let match = Match(automation: rule, pr: pr, event: event)
             if let why = FirstReview.unfit(pr) {

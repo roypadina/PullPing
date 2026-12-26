@@ -2,8 +2,11 @@
 > plan ID with no test and not DEFERRED, fails the run).
 > Release gate: qa.sh full green, every P0 GUARD passes, every open P0 XFAIL named in the release notes.
 
-# PullPing: Open & Show / Open Without Showing QA test plan
-- Baseline: branch `open-without-showing` (0.13.3 + Open & Show / Open Without Showing, unreleased). Evidence: forensics classes C1, C2, C3, S1–S5 of this QA run (run dir not committed), code read of `Sources/PullPingCore/{Automation,LaunchPlanner,AutomationCLI,HandlerMenu,AgentSetup}.swift`, `Sources/PullPing/{AgentLauncher,Store,NotificationPanel,MainView,SettingsViews,RunCLI,GuideContent}.swift`, `Tests/PullPingCoreTests/{OpenFocus,LaunchPlanner,AutomationCLI,Scenario,AgentSetup}Tests.swift`.
+# PullPing: app QA test plan
+- Covers the whole app. Two rounds so far: the focus choice (0.14; areas R, L, G, S, U, C, N; batches B1–B3) and the 0.15.0 release (everything since 0.14.1; areas V, A, K and new N scenarios; batches B4–B7).
+- 0.15.0 round. Baseline: unreleased main on top of 0.14.1. Evidence: classes C1, C2, S1, S2 of this round's field data, written "0.15 C1" here so they do not collide with the first round's C1–C3, and code read of `Sources/PullPingCore/{CatchUp,FirstReview,AutomationMatcher,Settings,Prefs,SettingsFile,ClaudeSessions,Delivery,DeliveryDesk}.swift`, `Sources/PullPing/{Store,Deliveries,Delayed}.swift`, `Scripts/package_app.sh`.
+- 0.15.0 upgrade promise under test: no rule starts by surprise, no burst of alerts on the first check, Waiting for My Reply may raise the menu-bar count once, only commits that arrive after the update are caught up.
+- First round (Open & Show / Open Without Showing). Baseline: branch `open-without-showing` (0.13.3 + Open & Show / Open Without Showing, unreleased). Evidence: forensics classes C1, C2, C3, S1–S5 of this QA run (run dir not committed), code read of `Sources/PullPingCore/{Automation,LaunchPlanner,AutomationCLI,HandlerMenu,AgentSetup}.swift`, `Sources/PullPing/{AgentLauncher,Store,NotificationPanel,MainView,SettingsViews,RunCLI,GuideContent}.swift`, `Tests/PullPingCoreTests/{OpenFocus,LaunchPlanner,AutomationCLI,Scenario,AgentSetup}Tests.swift`.
 - Scope: the change (behaviour lines 1–17 and the Intent's Must/Decision lines). Pre-existing classes only where they touch the change's code path.
 - No P0 XFAIL-C: the one confirmed class on the change's path (C1, automatic runs bring their new Ghostex session to the front) is fixed on this branch, so its scenarios are P0 GUARDs with a `Was:` line. C3 (pre-existing, same launcher code) is a P2 XFAIL-C; C2 (pre-existing, cause suspected) is not covered this round (see Not covered).
 
@@ -65,6 +68,20 @@ Words used below:
 - I3: a custom command target always plans Show and never offers a Keep surface.
 - I4: a missing or unknown `focus` / `autoFocus` value never makes the file, its rules or its links unreadable.
 
+**0.15.0 additions** (only what the V, A, N and K scenarios need)
+
+| State | Written by | Read by | Cleared by | Redirectable in tests |
+|---|---|---|---|---|
+| Settings and accounts blobs (preferences) | app (`Prefs.save`, merge by entry), `pullping settings|accounts` | app, CLI | — | yes: `Prefs.memory`, or a throwaway domain |
+| `state.json` (`TrackedState`) | poller | app, CLI | retention | yes: `StateStore(url:)` |
+| `automations.json` → `heads` (newest commit per open pull request: `oid`, `since`, `done`) | catch-up (`Store.catchUp`) | `CatchUp.missed` | a pull request that leaves tracking | yes (memory or sandbox file) |
+| `automations.json` → `queuedRuns`, `waitingRuns`, `stackRuns`, `deliveries`, `runs`, `sessions` | matcher, delivery, CLI | app, CLI | each when done | yes |
+| Live folder (registrations, inboxes) | plugin hooks and listener, app | app, CLI | process gone, sweep | yes: `PULLPING_LIVE_DIR` (H5) |
+| Claude session registry `<config>/sessions/<pid>.json` in `$CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.claude-*` | Claude Code | `ClaudeSessions.running` | process gone | yes: `env["HOME"]` = sandbox |
+
+- Catch-up: a commit becomes `done` (reviewed, run, or caught up once) or waits 30 minutes and is queued when an automatic review rule fits. The first check of all marks everything `done`.
+- Invariants: I5 an open conversation is never resumed; one event is delivered once. I6 a commit is caught up at most once, and only one that arrived after the update while a rule could take it. I7 nothing is posted to GitHub without a click; an export holds no token.
+
 ## 2. Scenario catalogue
 ### 2.0 Already covered (do not duplicate)
 | Existing test | Guards |
@@ -84,6 +101,26 @@ Words used below:
 | `ScreenshotRenderTests.test_renderOpenFocusReview` | renders Settings/rule editor/panels/menus to PNG only when `RENDER_REVIEW` is set; asserts nothing (used by U-04) |
 
 Not covered by any test today: everything in `AgentLauncher` (line 9), `Store.run/launch` focus (line 10), the pop-up quiet twins (line 11), the eye button rule (line 12), the menus' dispatch (lines 13–14), Settings (line 15), the keep-reuse CLI wording (line 16).
+**0.15.0: existing tests that cover the release's other behaviour lines and earlier escapes** (no new scenario; a fix must keep them green)
+
+| Existing test | Guards |
+|---|---|
+| `LimitNoticeTests.testARunHeldByTheCooldownSaysSoAndStartsOnce`, `S-10` | an event within 10 minutes of the last run waits and starts once |
+| `FirstReviewTests` (all), `LimitNoticeTests.testAPushDuringTheFirstReviewWaitsThirtyMinutes` | a push during a first review; re-run when no review was posted; 3 failed starts, their notice and new tries on a new commit |
+| `LimitNoticeTests.testTwoStoppedRunsGiveOneNoticeAndRunAnywayStartsOne`, `AutomationStoreTests.testPruneKeepsWhatTheRunLimitCounts` | run limit notice; runs per pull request survive the 500-run history cap |
+| `S-11`, `StoreDeliveryTests` | a re-review rule with no link starts and links a session; an open session gets the event, nothing starts |
+| `S-12`, `S-13`, `StacksTests` | one run per stack, resumed once, survives a restart |
+| `CatchUpTests`, `LimitNoticeTests.testAMissedRunIsCaughtUpOnce` | first check is a baseline; once per commit; limits apply to a caught-up run |
+| `RuleDelayTests`, `RuleDelayStoreTests` | rule delay: clock, newest commit, re-check, Run Now, Cancel |
+| `RemindersTests.testNoReminderWhileTheAuthorOwesAnAnswer`, `testAReviewOfTheHeadSlowsRemindersToOneADay` | no reminders on the author's turn; one a day after an automatic review |
+| `GitHubClientTests.testPermissionWarningAcrossRequests`, `testScopes`, `PollerTests.testMissingPermissionKeepsPartialData`; `GraphQLDecodingTests` | "Missing permission" for app and fine-grained tokens; CI status from the pull request |
+| `DiscussionTests`, `AppliesToTests`, `StoreAppliesToTests` | first discussion sync is silent; discussion 43 and issue 43 apart; rules and Handle with Agent stay off discussions until ticked; missing permission loses nothing |
+| `DiscussionDraftTests.testOnlyTheDraftWindowPosts`, `StoreDiscussionDraftTests` | a background draft posts nothing without a click |
+| `NotifyTests.testOnlyOutcomesOnMineAreNew`, `testUpdateRules`, `SettingsTests`, `LastWordTests` | Updates defaults and per-repository lists; Waiting for My Reply never alerts, bots do not count, a reply takes it off |
+| `StoreConfigTests`, `SettingsCatalogTests`, `SettingsImportTests` | app and command line both keep their change; every setting round-trips; all-or-nothing import; no secret in any output |
+| `AgentSetupTests` | source plugin version = app version; install, update, uninstall only on request; bundled plugin found |
+| `PromptDefaultsTests` | built-in prompts carry `{session_life_note}`, edited prompts stay, only the launcher knows Ghostex |
+| `LookTests`, `PopupStyleTests` | wording and layout rules of the new look |
 
 ### R — Focus resolution
 Which choice (Show or Keep) a run gets from the file, its links, its rule and the CLI defaults.
@@ -337,21 +374,21 @@ What `pullping` prints for the new choice, and the docs that tell agents about i
 - Evidence: check A F-1 TEST TOO NARROW (proposed C-NEW1).
 - Status when built: GUARD (lands with F-1).
 ### N — Live connection
-Pushing an event into an open session, resuming a closed one, and saying so when neither works. Batch not built yet as scenario tests.
+Pushing an event into an open session, resuming a closed one, and saying so when neither works. N-01 to N-04 and N-09 are scenario tests; N-10 waits for the lead's decision.
 
-#### N-01 | P0 | unit | DEFERRED | Every row of the routing table and of the after-push table picks one action
+#### N-01 | P0 | unit | GUARD | Every row of the routing table and of the after-push table picks one action
 - How: `DeliveryTests` fixtures: push, resume, wait, ring once more, take back, give up; the event id is stable and a second try differs.
 - Status when built: GUARD.
 
-#### N-02 | P0 | unit | DEFERRED | An open conversation is never resumed, and a closed one only after a second look
+#### N-02 | P0 | unit | GUARD | An open conversation is never resumed, and a closed one only after a second look
 - How: a session open without a registration waits; a session that is gone is looked at twice, 10 s apart; two events never start two resumes.
 - Status when built: GUARD.
 
-#### N-03 | P0 | unit | DEFERRED | The live folder delivers an event once, into the conversation it was written for
+#### N-03 | P0 | unit | GUARD | The live folder delivers an event once, into the conversation it was written for
 - How: `LiveTests`: push, take, take back, a dead process's registry removed, one listener per agent, an id like `../x` refused.
 - Status when built: GUARD.
 
-#### N-04 | P0 | unit | DEFERRED | The five hooks register, hand over at a turn end and protect an open question
+#### N-04 | P0 | unit | GUARD | The five hooks register, hand over at a turn end and protect an open question
 - How: `LiveHookTests`: hook JSON in, registry and output out; every hook exits 0.
 - Status when built: GUARD.
 
@@ -371,6 +408,195 @@ Pushing an event into an open session, resuming a closed one, and saying so when
 - How: steps on the owner's Mac.
 - Status when built: GUARD.
 
+#### N-09 | P0 | it | GUARD | A restart with an event on its way delivers it once
+- Given: a linked session that is closed; a delivery already `launched` (first fixture) and one already `pushed` into a connected session (second); `automations.json` saved.
+- When: a second Store loads the saved file (as after a restart) and follows the deliveries, 8 looks.
+- Then: first fixture: no new resume plan, the record ends when the session registers; second: the inbox holds the event once, no resume plan.
+- And: a record still `waiting` for the closed session resumes exactly once after the restart (setup proof that the second Store delivers at all).
+- Discriminates: `launched` / `pushed` against `waiting`: a Store that started over from the event would plan a second resume in the first two.
+- Evidence: behaviour "an event is delivered once", "a closed session is resumed only after a second look"; `Store.swift:start` clears only the notices; `Delivery.swift` (`follow`, `launched`).
+- Status when built: GUARD.
+
+#### N-10 | P0 | it | GUARD | Handle with Another Session never lets the old session run a second event beside the new one
+- Given: two events pending for one closed or unreachable session, its notice showing; a rule for the linked session.
+- When: Handle with Another Session is pressed on one; then the old session opens with a listener; then the pull request's link moves to the new session.
+- Then: one new-session plan with the take-over note; the old conversation's inbox receives nothing within the 15-minute take-over window; after the link moves the second event reaches the new conversation exactly once.
+- And: the same setup without the press delivers both events to the old session (setup proof).
+- Discriminates: two events, one pressed: an implementation that marks only the pressed record pushes the other to the old session.
+- Evidence: `Deliveries.swift` (`handleWithAnotherSession`), `Delivery.swift` `waiting` (`tookOverAt` across the pull request); behaviour "Handle with Another Session".
+- Status when built: GUARD.
+
+#### N-11 | P1 | it | GUARD | The packaged plugin takes the app's version
+- Given: a copy of `plugin/pullping/.claude-plugin/plugin.json` in the sandbox.
+- When: the `sed` line of `Scripts/package_app.sh` (read from the script, not retyped) runs on the copy with `PLUGIN_VERSION=9.9.9`, then with `9.9.9-dev.42`; no packaging run.
+- Then: the copy parses as JSON, `version` is the given one each time, every other key is unchanged.
+- And: the script takes `PLUGIN_VERSION` from `CFBundleShortVersionString` and adds `-dev.<build>` when `RELEASE` is empty.
+- Discriminates: `9.9.9` differs from the committed version, so a `sed` that matches nothing fails.
+- Evidence: `Scripts/package_app.sh` (the plugin block); behaviour "the plugin's version equals the app version"; the source side is `AgentSetupTests.testPluginVersionIsTheAppVersion`.
+- Status when built: GUARD.
+
+#### N-12 | P0 | it | GUARD | Without Ghostex, a closed session resumes in Terminal and an open one waits
+- Given: targets `[terminal]`, `installed` answers false for Ghostex, a linked session.
+- When: an automatic run is delivered with the session (1) closed, (2) open without a live connection.
+- Then: (1) one plan with launcher Terminal whose launch line holds no `ghostex`; (2) no plan, the event waits, the notice offers no Show Session and the window call is never made.
+- And: no file under `plugin/` contains `ghostex`.
+- Discriminates: closed against open; a Ghostex target in place of Terminal would show in the launch line.
+- Evidence: behaviour "no dependency on Ghostex or any other tool outside the launcher the user picked"; `DeliveryDesk.resumePlan`, `Deliveries.swift` (`showSession`).
+- Status when built: GUARD.
+
+#### N-13 | P0 | unit | GUARD | A session open under any Claude profile folder counts as open
+- Given: `env["HOME"]` = sandbox; a registry entry for session S in `.claude-work/sessions/<pid>.json` with this test's own pid; no `CLAUDE_CONFIG_DIR`, nothing in `.claude`.
+- When: a delivery for S is looked at twice, 10 s apart.
+- Then: no resume action.
+- And: the same entry moved to `.claudex/sessions/` (not a profile folder) resumes on the second look (setup proof).
+- Discriminates: the folder name: an implementation that looks only at `~/.claude` resumes a second copy in the first case.
+- Evidence: `ClaudeSessions.swift` (`configDirectories`), `DeliveryDesk.swift` (`running`); behaviour "PullPing sees open sessions under every `~/.claude*` folder"; no test names a `.claude-*` folder.
+- Status when built: GUARD.
+
+### V — Upgrade from 0.14.1
+Old settings, rules and state keep working: nothing lost, nothing starts, no alert storm. Fixtures are written in 0.14.1's shape with made-up values.
+
+#### V-01 | P0 | unit | GUARD | Every 0.14.1 setting keeps its value, and the count gains only Waiting for My Reply
+- Given: fixture `v0141-settings.json`: every stored key of 0.14.1's `AppSettings`, each with a value that is not the default (badge reasons a subset, `alertStyles`, `needStyles`, lists, `pausedUntil`).
+- When: this build decodes it, encodes it and decodes again.
+- Then: every old key has the fixture's value; `badgeReasons` = the fixture's plus `waitingReply`; `trackDiscussions`, `countBotIssues` off, `updateKinds` the default, `updateKindsByRepo` empty.
+- And: with `waitingReply` then switched off, save and load keeps it off.
+- Discriminates: every value differs from the default, so a fallback to default settings fails each assert.
+- Evidence: `Settings.swift:158-205`; upgrade promise; no existing test feeds a whole 0.14.1 blob.
+- Status when built: GUARD.
+
+#### V-02 | P0 | it | GUARD | The first check after the update starts nothing and shows nothing from a 0.14.1 rules file
+- Given: the Store with `v0141-automations.json` (working folders pointed into the sandbox), open pull requests that fit its automatic rules, no `heads`.
+- When: the first check runs with no events, then a second one 31 minutes later (heads backdated).
+- Then: no launch plan, no queued run, no failure or notice, every head `done`; the file keeps every rule.
+- And: one head set not done and backdated gives exactly one plan (proves these rules can start).
+- Discriminates: the backdated not-done head against the baseline heads.
+- Evidence: `CatchUp.swift:31`, `Store.swift:catchUp`; `LimitNoticeTests.testAMissedRunIsCaughtUpOnce` uses the same backdating; upgrade promise.
+- Status when built: GUARD.
+
+#### V-03 | P0 | unit | GUARD | A 0.14.1 state file replays no event, and Waiting for My Reply raises the count once without alerting
+- Given: fixture `v0141-state.json` (0.14.1 keys only: tracked items with read events, account baselined), one open issue in an own repository whose last comment is someone else's, one whose last comment is mine; a fake GitHub returning the same items.
+- When: two polls run.
+- Then: both report no events; after the first the count is the old count + 1 and that item's reason is `waitingReply` with a style that never alerts; after the second the count is unchanged; no `state.broken.json`.
+- Discriminates: last word theirs against mine (count +1 against +0); first poll against second.
+- Evidence: `Poller.swift` (first-sync gates), `LastWord.swift`, `Attention.swift:261`; upgrade promise "no alert storm".
+- Status when built: GUARD.
+
+#### V-04 | P0 | unit | GUARD | The first saves over a 0.14.1 blob keep what the app and the command line each changed
+- Given: `Prefs.memory` holding `v0141-settings.json`; the app's loaded copy of it.
+- When: `pullping settings set trackDiscussions true` runs, then the app changes `pollIntervalMinutes` and saves with its old copy as the base.
+- Then: the stored blob has both changes and every other fixture value.
+- Discriminates: the two changes are on different keys and both differ from the default.
+- Evidence: `Prefs.swift` (`save(_:was:)`, `mergedJSON`); key-by-key merge is covered for current data by `SettingsCatalogTests.testAnAppSaveKeepsAnOutsideChangeOfEveryKey`, not from an old blob.
+- Status when built: GUARD.
+
+#### V-05 | P0 | unit | GUARD | An export holds no token, and two exports of the same settings are identical
+- Given: a setup from the two 0.14.1 fixtures with rules on many event kinds and all three "applies to" values; a fake token put in the account's token service, the ntfy token and fallback-URL entries, the ntfy server's user info, a linked session and a hook.
+- When: `pullping settings export` runs twice.
+- Then: neither output nor the file contains the token or the ntfy topic.
+- And: (bug assert) every rule's `kinds` is in the command line's kind order and `appliesTo` in the declared order, and the two outputs are byte-identical.
+- Discriminates: more than 20 kinds in a rule: a set's own order cannot match the listed order by chance.
+- Evidence: `SettingsFile.swift` (`rule` encodes `Set` fields; `.sortedKeys` does not sort arrays), `Automation.swift:324,328`; behaviour "export never contains a token".
+- Today: the lists come out in set order, which changes between runs.
+- Status when built: XFAIL-S.
+
+#### V-06 | P0 | unit | GUARD | An export of an upgraded setup imported into a new one gives the same values
+- Given: the setup of V-05 and an empty one (default settings, no rules).
+- When: export from the first, import into the second, then `settings list --json` and the rules on both.
+- Then: every key except `ntfyTopic` and Open at Login is equal; the rules are equal field by field (lists in any order), with the linked-session rules still linked.
+- Discriminates: every setting differs from the default, so a key the import skipped shows.
+- Evidence: `SettingsFile.swift` (`export`, `apply`); `SettingsCatalogTests.testEveryKeyRoundTripsThroughGetExportResetAndImport` covers one key at a time, not a whole upgraded setup into an empty one.
+- Status when built: GUARD.
+
+### A — Automations
+When an automatic run starts, waits or is skipped: first reviews, missed commits, pause, and several holds at once.
+
+#### A-01 | P0 | unit | GUARD | After my review is dismissed, a push goes to the re-review rule on the linked session at once
+- Given: a first-review rule and re-review rules for the linked session; a link; my review posted after the first-review run (run less than a day old) and now `DISMISSED` by a push.
+- When: the plan runs for that push and the dismissal, then again 31 minutes later with the queue it returned.
+- Then: at once exactly one run, of a re-review rule, for the linked session; no first-review wait in the queue and no "waits for the first review" line; the first-review rule starts nothing, now or later.
+- And: (outside the wrapper) a run that started after the dismissed review still holds the push as a running first review.
+- Discriminates: review submitted after the run against before it: "dismissed always means a new first review" and "a finished run is still running" each fail one.
+- Evidence: field class 0.15 C1 (1 case: the push was held for 30 minutes, then a second new session started); `FirstReview.swift:20-30` (`isMissing` includes DISMISSED, any run younger than a day counts), `Automation.swift:180-183` (no re-review condition holds DISMISSED), `AutomationMatcher.swift:263-281`.
+- Today: the push waits "for the first review", then the first-review rule starts a new session beside the linked one.
+- PD: PD-4.
+
+#### A-02 | P0 | unit | GUARD | After my review is dismissed with no linked session, a push starts one re-review run at once
+- Given: A-01's rules and runs, no link.
+- When: the same two checks.
+- Then: at once exactly one run, of a re-review rule (it starts a new session and links it); no wait; no first-review run later; no second session.
+- Discriminates: no link against A-01's link; the 31-minute check catches the late duplicate.
+- Evidence: 0.15 C1; same code; `S-11` (a re-review rule with no link starts a session).
+- Today: held, then the first-review rule runs again.
+- PD: PD-4.
+
+#### A-03 | P0 | unit | GUARD | A pull request seen for the first time without an event of its own is a baseline, not a missed commit
+- Given: `heads` from an earlier check with pull request P1.
+- When: P2 and P3 appear with no event (an added or re-enabled account: its first sync is silent), P4 appears with a review request and no run for it, P1 gets a new commit; checks at once and 31 minutes later.
+- Then: (bug assert) P2 and P3 are never caught up.
+- And: (outside the wrapper) P4 and P1 are each caught up once.
+- Discriminates: with and without its own event; new pull request against a known one with a new commit: "every new one is a baseline" loses P4.
+- Evidence: `CatchUp.swift:31` (`done: known == nil` is true only on the very first check of all).
+- Today: P2 and P3 are queued 30 minutes after they appear.
+
+#### A-04 | P0 | unit | GUARD | A commit no rule could take when its 30 minutes were over starts nothing later
+- Given: `heads` from an earlier check; a new commit; and, one case each, the rule off, the repository outside the rule's list, the pull request muted, hidden, snoozed, its account disabled, a draft.
+- When: a check 31 minutes later, then the obstacle is removed, then checks at once and an hour later.
+- Then: (bug assert) no run in any case, and still none after a save and load of the file.
+- And: (outside the wrapper) a rule turned on 20 minutes after the commit, before the 30 are over, gives exactly one run at 31 and none after.
+- Discriminates: removed before or after the 30 minutes: "done on first sight" fails the late enable, "never done" fails the cases.
+- Evidence: 0.15 S1 (22 open pull requests kept a not-done head for hours, all excluded from every rule); `CatchUp.swift:36-48` (`done` only on a review, a run or a match).
+- Today: all of them are queued as "missed earlier" on the next check after the change.
+
+#### A-05 | P0 | it | GUARD | Turning Run Automations back on starts no backlog
+- Given: the Store with one automatic rule and a baseline check done; Run Automations off.
+- When: the pull request gets a new commit, a check runs, 31 minutes pass (heads backdated), a check runs; then Run Automations on, a check, 31 more minutes, a check.
+- Then: (bug assert) no launch plan.
+- And: (outside the wrapper) a commit that arrives after it is on again, unhandled for 31 minutes, gives one plan.
+- Discriminates: a commit from the off time against one from after it.
+- Evidence: `Store.swift:catchUp` returns before `CatchUp.missed` when automations are off, so `heads` keeps the old commit and the new one counts as new at re-enable.
+- Today: every commit that arrived while off is queued 30 minutes after turning on.
+
+#### A-06 | P1 | it | DECISION | What arrives while PullPing is paused is caught up after the pause
+- Given: as A-05, but Pause instead of Run Automations off.
+- When: the same steps.
+- Then: no plan while paused; after the pause, exactly one plan for the commit, and no second one.
+- Discriminates: Pause against Run Automations off (A-05 expects none).
+- Evidence: `Store.swift:catchUp` (`!isPaused`), `AutomationMatcher.plan` drops events while paused; CHANGELOG "Missed runs are caught up".
+- PD: PD-5.
+
+#### A-07 | P1 | unit | GUARD | A delayed stack, a cooldown wait and a first-review wait survive a restart and each starts once
+- Given: one rules file with a 30-minute delayed rule on a stack of two, a re-review held by the 10-minute cooldown on a third pull request, and a push waiting for a first review on a fourth.
+- When: simulated checks every few minutes for 90 minutes, with the file encoded and decoded between checks and the first review posted at minute 20.
+- Then: exactly one run for the stack covering both, one for the third after its cooldown, one re-review for the fourth after minute 20; queue and held lists end empty.
+- Discriminates: three different holds in one file: a key that mixes them drops or doubles one.
+- Evidence: `AutomationMatcher.plan`, `Stacks.release`, `RuleDelay`; each hold has its own test, none has all three across a restart.
+
+#### A-08 | P0 | unit | GUARD | A push that dismissed my approval starts one run when a first-review rule listens to pushes too
+- Given: a rule for pull requests without my review that listens to new commits, the rule for approved ones, an approval dismissed by a push.
+- When: the plan runs for that push.
+- Then: only the first-review rule runs, as in 0.14.1; with the approved rule alone, that one runs.
+- Discriminates: the two rules together against the approved one alone, in both orders.
+- Evidence: fix review of F-1.
+
+#### A-09 | P0 | unit | GUARD | A request that arrives during a pause on a new pull request is caught up once
+- Given: PullPing paused; a pull request it has not seen arrives with a review request.
+- When: checks while paused, then after the pause.
+- Then: nothing while paused, one run after it, never a second.
+- Discriminates: first seen during the pause against first seen after it without an event (A-03).
+- Evidence: fix review of F-2.
+
+### K — New look
+The redrawn panel and notifications, judged from off-screen pictures.
+
+#### K-01 | P1 | agent | DEFERRED | The panel and notifications read correctly in light and dark in every state
+- Given: the existing `LookRenderTests` (sample data, off-screen window that is never ordered front).
+- When: `RENDER_LOOK=<evidence folder>` `swift test --filter ScreenshotRenderTests/test_renderLook`, started from a clean environment as for the baseline.
+- Then: (the agent judges the PNGs) no clipped or overlapping text in full, long, scrolled, empty, first-load and error panels and each notification style; the headline count and the ring agree with the rows; both appearances are readable.
+- Evidence: behaviour "A new look"; `LookRenderTests.swift`.
+- Why agent: clipping and legibility are judgements; no on-screen window is needed and no test file changes.
+- Status when built: GUARD.
+
 ## 3. Harness
 Smallest first. Every seam keeps production behaviour unchanged: the production call sites pass today's values.
 
@@ -386,11 +612,22 @@ Smallest first. Every seam keeps production behaviour unchanged: the production 
 - **Fixtures.** `Fixtures.sampleStore()` (memory, `persist: false`) plus `mutateAutomationFile`; `repoFolders.roots = []` (the default `~/Code` makes `Store.index` scan the real home); the handler, the rules and every link use agent codex (a Claude "New Session" would set a new Claude link, and the next resume's `file.resolved` reads the real `~/.claude/projects`, `Store.swift:1296-1311`); Run Automations on (`file.enabled`, else `Store.run` returns silently) and the handler on where used; each case on a fresh store or its own tracked pull request (a manual event id has 1 s resolution and `AutomationMatcher.blocked` refuses a second run on the same event or past `maxRunsPerPR`, `AutomationMatcher.swift:61-62`); working directories are sandbox folders; no `{repo_dir}` placeholders.
 - Never drive `Store.handle`, `Store.show`, `NotificationPanels.shared.show` or `Store.runFailed` without H3: they open panels and play sounds on the real screen.
 
+**0.15.0 additions.** No production seam is needed; all use what the Store and core already take.
+
+- **H5 qa.sh environment (B4).** `run_tests` also exports `PULLPING_LIVE_DIR=$QA_SANDBOX/live` and `PULLPING_REQUESTS=$QA_SANDBOX/requests` (the scrub removes them and nothing sets them again).
+- **H6 Old-shape fixtures (B4).** `Tests/PullPingCoreTests/Fixtures/v0141-settings.json` and `v0141-state.json`, made from the 0.14.1 tag's types (`git show v0.14.1:Sources/PullPingCore/{Settings,Models}.swift`) with made-up values; `v0141-automations.json` exists. The settings fixture must list every key of 0.14.1's `AppSettings`.
+- **H7 Preferences clean-up (B4).** `SettingsCatalogTests.testConcurrentWritersLoseNothing` leaves one empty `com.example.pullping-tests.<uuid>.plist` in the user's `~/Library/Preferences` per run. Use a domain that is a path inside the test's temp folder, or remove the file after the preferences daemon has written; check that the count of such files does not grow over one run. Delete only files of that name pattern made by the run.
+- **H8 Store restart (B6).** A second `makeStore` that loads the first one's `automations.json` after an encode and decode, with the same live folder. A scenario test must be a `QACase` method: N-09 and N-10 go into `StoreDeliveryTests` (already one); the classes that take N-01 to N-04 (`DeliveryTests`, `LiveTests`, `LiveHookTests`) become `QACase` subclasses.
+- **Backdating.** The catch-up clock is moved by rewriting `heads[…].since` (as `LimitNoticeTests` does); no clock seam.
+- Scenarios that drive `store.handle` pass reports with no events, so no panel can open.
+
 ## 4. Product decisions
 | PD | Question | Options | Recommended default (tests assert this) | Scenarios |
 |----|----------|---------|------------------------------------------|-----------|
 | PD-1 | How do automatic runs open when neither their session, rule nor hook chose? | A Open & Show (before this change) / B Open Without Showing (`autoFocus` default keep) | B: field data shows the change cures a real failure: 127 Ghostex launch records since 0.7.0 (131 in all), each a create-session that the code followed with `ghostex focus` (34 automatic runs on the busiest day, 12-16), 5 of 5 installed rules are auto + Ghostex (forensics C1). Caveat: no record measured the window coming forward; the evidence is the code plus the reported complaint. Common case: clicks still Show. | R-01 |
 | PD-3 | How does `pullping session resume` open when neither `--focus` nor the link chose? | A Open & Show (before this change) / B `link.focus ?? autoFocus`, i.e. Keep by default (branch) | B (lead decision): agents call `session resume` mostly from runs nobody clicked (the handler prompt's hand-off), the same chain PD-1's data covers (forensics C1: 127 launches, 5 of 5 rules auto + Ghostex); a click never goes through this command. Open question to the owner: A if an agent's hand-off should come to the front. | R-04 |
+| PD-4 | Which re-review rule takes a push when my review was dismissed after the first review? | A none: only the first-review wait, then the first-review rule again (today) / B the automatic re-review rule for approved pull requests takes it at once, on the linked session when there is one | B (lead decision): field class 0.15 C1, 1 case: a 30-minute hold and a second new session beside the linked one. No review condition holds a dismissed review today, so removing the hold alone would leave the push with no rule; the fix must say which conditions take it. Common case unchanged: a first review still running keeps the hold. A push dismisses approvals and nothing else, so the rule for approved pull requests takes it; other conditions stay as they are. | A-01, A-02 |
+| PD-5 | Are commits that arrived while PullPing was paused caught up after the pause? | A yes (today) / B no, a baseline, as for Run Automations off | A: today; no field data (no "missed earlier" line yet), and a pause mutes, it does not turn rules off. | A-06 |
 
 ## 5. Batches
 Each batch is one implementer run and one local commit; `qa.sh` is green after each (DEFERRED IDs flipped to their "Status when built" in that batch's commit).
@@ -404,9 +641,30 @@ Each batch is one implementer run and one local commit; `qa.sh` is green after e
 | Later | S-10, S-11, S-12, S-13 | `Tests/PullPingScreenshotTests/StoreFocusQATests.swift` | H2, H3 |
 | Connection (not built) | N-01, N-02, N-03, N-04, N-05, N-06, N-07, N-08 | `Tests/PullPingCoreTests/{Delivery,Live,LiveHook}Tests.swift` (exist, without scenario IDs), `Tests/e2e/` | temporary live folder |
 
-Counts: 37 scenarios; priority: P0 23, P1 12, P2 2. Labels: CONTRACT 2, DECISION 2, DEFERRED 8, GUARD 25. Layers: agent 1, it 12, live 2, manual 5, unit 17.
+Counts: 58 scenarios; priority: P0 40, P1 16, P2 2. Labels: CONTRACT 2, DECISION 3, DEFERRED 5, GUARD 48. Layers: agent 2, it 19, live 2, manual 5, unit 30.
+
+**0.15.0 round.** The first round's rows above are history: its S-10 to S-13 are built, N-01 to N-06 move into B6 and the run outside batches, and there is no S-09 (the number was never used, so no row is missing). Headers of the IDs below are `DEFERRED` until their batch is built.
+
+| Batch | IDs | Files | Harness |
+|---|---|---|---|
+| B4 upgrade and settings | V-01, V-02, V-03, V-04, V-05, V-06 | `Scripts/qa.sh` (CONFIG), `Tests/PullPingCoreTests/UpgradeQATests.swift` (new), `Fixtures/v0141-{settings,state}.json`, `Tests/PullPingScreenshotTests/StoreUpgradeQATests.swift` (V-02, new), `SettingsCatalogTests.swift` (clean-up only); fix if V-05 confirms: sort the lists in `SettingsFile.swift` | H5, H6, H7 |
+| B5 automations | A-01, A-02, A-03, A-04, A-05, A-06, A-07, A-08, A-09 (the P0s first) | `Tests/PullPingCoreTests/AutomationsQATests.swift` (new), `Tests/PullPingScreenshotTests/StoreUpgradeQATests.swift` or a new Store file (A-05, A-06); code under test: `FirstReview.swift`, `AutomationMatcher.swift`, `CatchUp.swift`, `Store.swift` | none new |
+| B6 live connection | N-01, N-02, N-03, N-04, N-09, N-10 | `DeliveryTests.swift` (N-01 on `testStateTable`, N-02 on `testAnOpenConversationIsNeverResumed`), `LiveTests.swift` (N-03 on `testAnIdIsDeliveredOnceAlsoToAnotherAgent`, extended to the steps of its body), `LiveHookTests.swift` (N-04), `StoreDeliveryTests.swift` (N-09, N-10): rename the named test to the scenario's name, do not copy it | H8 |
+| B7 seams and look | N-11, N-12, N-13, K-01 | `Tests/PullPingCoreTests/ConnectionQATests.swift` (N-11, N-13, new), `StoreDeliveryTests.swift` (N-12); K-01 runs `LookRenderTests` as it is, no file of the new look is edited | none new |
+| Outside batches | N-05, N-06 (`live`, `Tests/e2e/run.sh`: starts real Claude sessions, the lead decides), N-07, N-08 (`manual`) | — | run by the lead or the owner |
+
+0.15.0 counts: 25 scenarios (19 new, N-01 to N-06 adopted). New: P0 15, P1 4; expected labels: XFAIL-C 2, XFAIL-S 4, DECISION 1, GUARD 12. Whole plan: see the headers. Built in B6: N-09 (GUARD), and N-01 to N-04 of the adopted six. B7: N-11, N-12, N-13 (GUARD).
 
 ## Not covered
 - **C2 (pre-existing): `create-session` refused when PullPing launches from inside an agent session** ("Only your own devices can supply a raw launch plan…"; 4 run records 12-12..12-15). Cause suspected only: `LaunchPlanner.launchEnvironment` (`LaunchPlanner.swift:150-153`) keeps `GHOSTEX_*` / `ZMX_*`; removing them is an open owner decision. It matters more now because `session resume` may default to Keep (PD-3), but it needs a real Ghostex to reproduce. Next round: a PD on the allowlist plus a `unit` check of `launchEnvironment`.
 - **S4: Keep on a not-running Ghostty, Terminal, iTerm2 or Ghostex may still bring the app forward** (Ghostty keep only drops `activate`, `LaunchPlanner.swift:233-235`). Field: Ghostty 2 runs, Terminal/iTerm2 0. Launch strings are covered by `testOpenWithoutShowingLaunchLines`.
 - **Queued and waiting runs start as automatic** (`Store.swift:465,537` → `run(…, auto: true)` → `launch(focus: nil)`). Checked by code reading; driving them needs `Store.handle`, which shows panels.
+
+**0.15.0 round**
+- **0.15 C2: an automatic new session closed, or dying, within seconds counts as a done run** (1 field case). The launch's exit file is read only for deliveries. Same as 0.14.1; a user who closes the window must not get it reopened.
+- **0.15 S2: a window closed in the first 20 s of a resume gives the "agent ended at once" notice** and counts a failed start. Wording only.
+- **Downgrade to 0.14.1** resets the settings (its decode is strict about the new badge reason) and drops "applies to"; rules, links and accounts stay. Accepted, a line in the release notes; checked by hand with the 0.14.1 binary on copies, no test.
+- **PullPing never installs the plugin by itself:** read from the code (the install is called only by the Settings button and `setup install`); no test.
+- **No text promises a per-repository "Everything" level or watching all pull requests:** checked when the release notes and pages are written.
+- **Catch-up after an account was disabled and enabled again:** covered only as "first seen without an event" (A-03) and "account disabled at the 30 minutes" (A-04); the poll that re-reads it is not driven.
+

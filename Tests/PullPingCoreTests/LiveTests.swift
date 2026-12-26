@@ -2,16 +2,15 @@ import XCTest
 @testable import PullPingCore
 
 /// A temporary live folder and real child processes (`sleep`) in the role of the agent.
-class LiveCase: XCTestCase {
+class LiveCase: QACase {
     var dir: URL!
     private var children: [Process] = []
     var env: [String: String] { ["PULLPING_LIVE_DIR": dir.appendingPathComponent("live").path, "PULLPING_AUTOMATIONS": dir.appendingPathComponent("automations.json").path,
-                                 "HOME": dir.path, "CLAUDE_CONFIG_DIR": dir.appendingPathComponent("config").path, "PATH": "/usr/bin:/bin"] }
+                                 "PULLPING_REQUESTS": dir.appendingPathComponent("requests").path, "HOME": dir.path, "CLAUDE_CONFIG_DIR": dir.appendingPathComponent("config").path, "PATH": "/usr/bin:/bin"] }
     var live: URL { Live.directory(env: env) }
 
     override func setUpWithError() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        dir = sandbox.resolvingSymlinksInPath()
     }
 
     override func tearDownWithError() throws {
@@ -157,13 +156,36 @@ final class LiveTests: LiveCase {
         XCTAssertEqual(Live.state(of: e.id, agentPid: a.pid, in: live), .read)
     }
 
-    func testAnIdIsDeliveredOnceAlsoToAnotherAgent() throws {
+    func test_N03_theLiveFolderDeliversAnEventOnceIntoTheConversationItWasWrittenFor() throws {
         let a = try agent(), b = try agent(), e = event(1)
         try Live.push(e, to: a, in: live)
         try Live.push(e, to: b, in: live)
         XCTAssertNotNil(Live.take(e, by: "listener", for: a, now: t0, in: live))
         XCTAssertNil(Live.take(e, by: "listener", for: b, now: t0, in: live))
         XCTAssertEqual(Live.inbox(of: b.pid, in: live), [])
+        // Taken back before anyone read it: nobody gets it.
+        try Live.push(event(2), to: a, in: live)
+        XCTAssertTrue(Live.withdraw(event(2).id, agentPid: a.pid, in: live))
+        XCTAssertNil(Live.take(event(2), by: "listener", for: a, now: t0, in: live))
+        // An id is never a path.
+        var bad = event(3)
+        bad.id = "../x"
+        XCTAssertThrowsError(try Live.push(bad, to: a, in: live))
+        // One listener per agent, and only its own conversation's event.
+        let (first, _) = try listen(a.pid)
+        eventually("connected") { Live.connected(a, in: live) }
+        let (second, _) = try listen(a.pid)
+        eventually("the second listener gave up") { second.ended }
+        XCTAssertFalse(first.ended)
+        try Live.push(event(4, "conv-other"), to: a, in: live)
+        try Live.push(event(5), to: a, in: live)
+        eventually("its own event") { !first.all.isEmpty }
+        XCTAssertEqual(first.all + second.all, ["PullPing (r): event 5"])
+        // A dead process is removed from the registry.
+        end(b.pid)
+        XCTAssertEqual(Live.agents(in: live).map(\.pid), [a.pid])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Live.registry(b.pid, in: live).path))
+        evidence("then-listener.txt", "printed: \(first.all)\nfiles: \((FileManager.default.subpaths(atPath: live.path) ?? []).sorted())")
     }
 
     func testWithdrawWinsWithoutAReaderAndLosesAgainstOne() throws {

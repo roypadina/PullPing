@@ -560,11 +560,17 @@ final class Store {
 
     /// Runs an automatic review rule missed (`CatchUp`), for this check's queue. Saved before anything starts: once per commit.
     private func catchUp(_ events: [PREvent], started: [AutomationMatcher.Match]) -> [QueuedRun] {
-        guard automationFile.enabled, !isPaused else { return [] }
+        guard automationFile.enabled else {
+            if automationFile.heads != nil {  // turned on again: what arrived meanwhile is no backlog
+                automationStore.mutate { $0.heads = nil }
+                automationFile.heads = nil
+            }
+            return []
+        }
         let busy = automationFile.queuedRuns.map(\.event.prID) + (automationFile.waitingRuns + automationFile.stackRuns).map(\.event.prID) + started.map(\.pr.id)
         var heads = automationFile.heads
         let missed = CatchUp.missed(heads: &heads, prs: tracked.prs, automations: automationFile.automations, runs: automationFile.runs, busy: Set(busy),
-                                    events: events, accounts: accounts, sessions: automationFile.sessions, now: now)
+                                    events: events, accounts: accounts, sessions: automationFile.sessions, now: now, paused: isPaused)
         if heads != automationFile.heads {
             automationStore.mutate { $0.heads = heads }
             automationFile.heads = heads

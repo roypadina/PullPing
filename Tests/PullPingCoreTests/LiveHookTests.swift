@@ -166,18 +166,45 @@ final class LiveHookTests: LiveCase {
                 process.terminationStatus, process.terminationReason)
     }
 
-    func testTheRealHookIsHarmless() throws {
+    func test_N04_theFiveHooksRegisterHandOverAtATurnEndAndProtectAnOpenQuestion() throws {
+        let p = try process()
+        XCTAssertEqual(hook("session-start", p), "")
+        let a = try XCTUnwrap(registered(p), "session-start registers")
+        try Live.push(event(1), to: a, in: live)
+        let refused = try object(hook("ask-open", p), "hookSpecificOutput")
+        XCTAssertEqual(refused["permissionDecision"] as? String, "deny", "no question while an event waits")
+        XCTAssertEqual(registered(p)?.asking, false)
+        try Live.markRead(event(1).id, in: live)
+        XCTAssertEqual(hook("ask-open", p), "")
+        XCTAssertEqual(registered(p)?.asking, true)
+        XCTAssertEqual(hook("ask-closed", p), "")
+        XCTAssertEqual(registered(p)?.asking, false)
+        try Live.push(event(2), to: a, in: live)
+        let block = try object(hook("stop", p))
+        XCTAssertEqual([block["decision"] as? String, block["reason"] as? String], ["block", "PullPing (r): event 2"], "handed over at the turn end")
+        XCTAssertEqual(hook("stop", p), "", "once")
+        XCTAssertEqual(hook("session-end", p), "")
+        XCTAssertNil(registered(p))
+        evidence("then-hooks.txt", "ask-open while waiting: \(refused)\nstop: \(block)")
+
+        // The real command exits 0 and says nothing, whatever it gets.
         let good = Data(#"{"session_id":"conv-h","cwd":"/work"}"#.utf8)
-        for (args, input) in [(["stop"], Data()), (["stop"], Data("{".utf8)), (["nope"], good), ([], good), (["session-start"], good), (["stop"], good)] {
+        var exits: [String] = []
+        for (args, input) in [(["stop"], Data()), (["stop"], Data("{".utf8)), (["nope"], good), ([], good), (["session-start"], good), (["stop"], good),
+                              (["ask-open"], good), (["ask-closed"], good)] {
             let result = try run(["live", "hook"] + args, input: input)
             XCTAssertEqual([result.output, result.error, "\(result.status)"], ["", "", "0"], "\(args)")
             XCTAssertEqual(result.reason, .exit)
+            exits.append("\(args): \(result.status)")
         }
         XCTAssertEqual(Live.agent(holding: "conv-h", in: live)?.pid, getpid())
+        XCTAssertEqual(try run(["live", "hook", "session-end"], input: good).status, 0)
+        XCTAssertNil(Live.agent(holding: "conv-h", in: live))
         let started = Date(), hung = try run(["live", "hook", "stop"], input: nil)  // standard input never closes
         XCTAssertEqual([hung.output, hung.error, "\(hung.status)"], ["", "", "0"])
         XCTAssertEqual(hung.reason, .exit)
         XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+        evidence("then-real-command.txt", exits.joined(separator: "\n"))
     }
 
     /// An agent started inside another agent's shell: this test process is the outer one, `awk` the inner one.

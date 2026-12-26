@@ -75,6 +75,11 @@ struct SettingsFile {
         var result = Dictionary(uniqueKeysWithValues: ruleKeys.map { ($0, stored[$0] ?? NSNull()) })
         if !a.usesLinkedSession { result["sessionID"] = NSNull() }
         result["delayMinutes"] = a.delayMinutes  // the stored file leaves a 0 out, and null is not 0
+        // Sets, stored in no order: always the same one here, so two exports can be compared.
+        for (key, order) in [("kinds", AutomationCLI.kinds.map(\.rawValue)), ("appliesTo", AutomationTarget.allCases.map(\.rawValue))] {
+            let values = (stored[key] as? [String] ?? []).sorted()
+            result[key] = order.filter(values.contains) + values.filter { !order.contains($0) }
+        }
         return result
     }
 

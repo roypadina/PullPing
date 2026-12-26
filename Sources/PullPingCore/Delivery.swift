@@ -264,7 +264,9 @@ public enum Delivery {
                 guard let receiver else { return again(&r) }
                 return now < at + 5 ? [] : [.push(receiver)]
             case .inbox:
-                if receiver == nil || linkMoved(r) || now >= r.createdAt + giveUpAfter { return [.withdraw(pid: pid)] }
+                // A new session takes over this pull request: its other events are not for this one either.
+                let tookOver = others.contains { $0.conversation == r.conversation && $0.prID == r.prID && ($0.tookOverAt.map { now < $0 + takeOverLimit } ?? false) }
+                if receiver == nil || tookOver || linkMoved(r) || now >= r.createdAt + giveUpAfter { return [.withdraw(pid: pid)] }
                 if now >= at + 60 { return show(.noConnection, &r) }
                 return f.connected && now < at + 15 ? [] : [.wait(.noConnection, until: at + 60)]
             case .taken(_, let last):

@@ -19,6 +19,7 @@ CALLER_TEST_DIR=   # optional: another SwiftPM package of the repo whose scenari
 run_tests() {   # $1 = tier, $2 = filter (may be empty); output goes to the log. Exclude a GUI/app-hosted target: add `--skip <Target>`.
     local rc=0
     PULLPING_AUTOMATIONS="$QA_SANDBOX/automations.json" PULLPING_STATE="$QA_SANDBOX/state.json" PULLPING_ACTIVITY="$QA_SANDBOX/activity.jsonl" \
+    PULLPING_LIVE_DIR="$QA_SANDBOX/live" PULLPING_REQUESTS="$QA_SANDBOX/requests" \
         swift test --parallel --num-workers "${QA_WORKERS:-4}" ${2:+--filter "$2"} || rc=1
     # The caller package runs only its scenario tests, also in an unfiltered run (its own suite is not this app's).
     [ -z "$CALLER_TEST_DIR" ] || (cd "$CALLER_TEST_DIR" && swift test --parallel --num-workers "${QA_WORKERS:-4}" --filter "${2:-test_[A-Z]+[0-9]+[a-z]?_}") || rc=1
