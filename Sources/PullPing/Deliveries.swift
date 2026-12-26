@@ -22,6 +22,7 @@ extension Store {
             } while followMore
             following = false
             reload()
+            clickedDeliveries.formIntersection(automationFile.deliveries.map(\.key))
             dropOldNotes()
             guard automationFile.deliveries.contains(where: Self.moves) else { return }
             followSoon = Task {
@@ -50,7 +51,7 @@ extension Store {
             return nil
         }
         // What an event started by itself holds while PullPing is paused, and goes once its pull request is muted; a click still counts.
-        if case .waiting = seen.state, !retry, seen.event != nil, seen.ruleID != Automation.handlerID, clickedRuns[seen.prID]?.key != seen.key {
+        if case .waiting = seen.state, !retry, seen.event != nil, seen.ruleID != Automation.handlerID, !clickedDeliveries.contains(seen.key) {
             if isPaused { return nil }
             if tracked.prs[seen.prID]?.muted == true {
                 automationStore.mutate { $0.deliveries.removeAll { $0.key == seen.key } }

@@ -143,6 +143,10 @@ final class ClickedRunTests: StoreQACase {
         XCTAssertFalse(run.goesOn, "a click sends it on")
         XCTAssertTrue(run.look(.working, now: t + 40))
         XCTAssertEqual(run.phase, .running)
+        XCTAssertTrue(run.look(.unknown, now: t + 600), "one unclear look, long after the start")
+        XCTAssertTrue(run.look(.working, now: t + 605))
+        XCTAssertTrue(run.look(.unknown, now: t + 700))
+        XCTAssertFalse(run.look(.unknown, now: t + 800), "nothing is known any more")
         XCTAssertTrue(run.look(.gone, now: t + 50))
         XCTAssertTrue(run.look(.gone, now: t + 55))
         XCTAssertEqual(run.phase, .finished(at: t + 50))
@@ -180,6 +184,34 @@ final class ClickedRunTests: StoreQACase {
         XCTAssertEqual(words(store), "Agent running")
     }
 
+    /// The second click's run is the one the card shows; the first one's is still neither held (paused) nor dropped (muted).
+    func test_aSecondClickLeavesTheFirstOnesRunAlone() async {
+        for paused in [true, false] {
+            let store = linked(), rules = [rule("One", target: "t", linked: true), rule("Two", target: "t", linked: true)]
+            store.mutateAutomationFile { file in
+                file.automations = rules
+                file.queuedRuns = rules.map { QueuedRun(automationID: $0.id, event: self.event("rr1"), delay: .init(since: Date(), rule: $0.name, item: self.pr(store).ref)) }
+            }
+            if paused { store.settings.pausedUntil = Date().addingTimeInterval(3600) } else { store.setTracked { $0.prs[Self.prID]?.muted = true } }
+            for id in store.delayed(Self.prID).map(\.id) { store.runDelayed(id) }
+            await settle(store)
+            let first = store.automationStore.load().deliveries
+            XCTAssertEqual(first.map(\.ruleName).sorted(), ["One", "Two"], "paused \(paused)")
+            XCTAssertTrue(first.allSatisfy { $0.notRunningSince != nil }, "both were looked at, paused \(paused)")
+            XCTAssertEqual(store.clickedDeliveries, Set(first.map(\.key)))
+            store.mutateAutomationFile { $0.deliveries = [] }
+        }
+        assertNoFailures()
+    }
+
+    func test_tryRunsAgainWhileTheFirstOneRuns() async throws {
+        let store = makeStore(targets: [Self.target("t", .terminal)]), r = rule("One", target: "t")
+        _ = await capture(store) { store.run(r, prID: Self.prID, event: nil, trying: true) }
+        try await Task.sleep(for: .seconds(1.1))
+        let again = await capture(store) { store.run(r, prID: Self.prID, event: nil, trying: true) }
+        XCTAssertEqual(again.count, 1, "maybe with another prompt")
+    }
+
     func test_startingNeverStays() async {
         let store = linked(), t = Date()
         store.clickedRuns[Self.prID] = ClickedRun(name: "x", place: Self.target("t", .terminal), agent: .codex, session: nil, at: t)
@@ -199,7 +231,7 @@ final class ClickedRunTests: StoreQACase {
         await settle(store)
         await store.lookAtClicked(now: t + 50)
         XCTAssertEqual(words(store), "Agent running")
-        await store.lookAtClicked(now: t + 120)
+        await store.lookAtClicked(now: t + 145)
         XCTAssertNil(words(store))
         XCTAssertNotNil(store.agentStep(pr(store))?.run)
     }

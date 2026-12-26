@@ -218,6 +218,8 @@ final class Store {
     /// The runs the user clicked, by pull request, until a while after they ended (`ClickedRuns.swift`).
     var clickedRuns: [String: ClickedRun] = [:]
     @ObservationIgnored var clickedSoon: Task<Void, Never>?
+    /// The deliveries a click started (`PendingDelivery.key`), while they are in the list: a pause or a mute does not hold them.
+    @ObservationIgnored var clickedDeliveries: Set<String> = []
     /// Test seams (QA harness H2/H3): the launcher and the installed-apps check a run uses, and where a failed run's note goes
     /// instead of a beep and a panel. Production leaves the defaults.
     @ObservationIgnored var launcher: (LaunchPlan) async -> (error: String?, note: String) = { await AgentLauncher.launch($0) }
@@ -1560,9 +1562,9 @@ final class Store {
     /// Event runs (Run buttons, automatic) launch the automation as saved now, and not at all once it is off, removed or expired.
     /// `auto`: started on its own; it shows its session as its settings say
     /// (`AutomationFile.focus`). A click: `focus`, Open & Show unless the button says otherwise.
-    /// `pastLimit`: the limit notice's Run Anyway, one run past the max-runs cap.
+    /// `pastLimit`: the limit notice's Run Anyway, one run past the max-runs cap. `trying`: the rule editor's Try, perhaps with a new prompt.
     func run(_ automation: Automation, prID: String, event: PREvent?, auto: Bool = false, focus: OpenFocus = .show,
-             also: [AutomationMatcher.Match] = [], pastLimit: Bool = false) {
+             also: [AutomationMatcher.Match] = [], pastLimit: Bool = false, trying: Bool = false) {
         let t = Date()
         guard let pr = tracked.prs[prID], let account = account(pr.accountID) else { return }
         let file = automationStore.load()
@@ -1579,7 +1581,7 @@ final class Store {
         if let reason = automation.refusal(on: pr) { return runFailed("\(automation.name) didn't run", reason, id: automation.id, prID: prID) }
         let eventID = event?.id ?? "manual:\(t.ISO8601Format())"
         let key = "\(automation.id)|\(prID)|\(eventID)"
-        if launching.contains(key) || !auto && alreadyClicked(prID, rule: automation.id, event: event, show: focus == .show) { return }
+        if launching.contains(key) || !auto && !trying && alreadyClicked(prID, rule: automation.id, event: event, show: focus == .show) { return }
         if let reason = AutomationMatcher.blocked(pastLimit ? AutomationMatcher.unlimited(automation) : automation, prID: prID, eventID: eventID,
                                                   runs: file.runs, now: t, manual: true) {
             AgentLauncher.log.info("run skipped: \(reason, privacy: .public)")
@@ -1643,6 +1645,7 @@ final class Store {
                 NotificationPanels.shared.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"))
             }
             self.launching.remove(key)
+            if !auto, let delivery { self.clickedDeliveries.insert(delivery.key) }
             if !auto, var run = self.clickedRuns[pr.id], run.key == "\(automation.id)|\(pr.id)|\(eventID)" {
                 run.agent = a.agent
                 run.session = delivery?.conversation ?? link?.sessionID ?? newSession ?? a.sessionID.flatMap { $0.isEmpty ? nil : $0 }

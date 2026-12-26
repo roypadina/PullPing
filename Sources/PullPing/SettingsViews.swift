@@ -1516,7 +1516,7 @@ struct RuleEditorSheet: View {
             HStack {
                 Button("Try with Latest Pull Request") {
                     guard let pr = latest else { return }
-                    if handler { store.runHandler(prID: pr.id, mode: .new, event: nil, edited: edited) } else { store.run(edited, prID: pr.id, event: nil) }
+                    if handler { store.runHandler(prID: pr.id, mode: .new, event: nil, edited: edited) } else { store.run(edited, prID: pr.id, event: nil, trying: true) }
                 }
                 .disabled(latest == nil || !valid || blocked != nil)
                 .help(latest.map { "Runs this \(handler ? "in a new session" : "rule") now on \($0.ref.words)" } ?? "No pull requests yet")

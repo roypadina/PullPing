@@ -32,7 +32,7 @@ struct ClickedRun: Equatable {
     private var runningSince: Date?
     /// Since when it looks over: one look may fall between two turns, or into a wrapper's restart.
     private var quietSince: Date?
-    private var goneSince: Date?
+    private var goneSince: Date?, unknownSince: Date?
 
     init(name: String, rule: UUID = Automation.handlerID, event: String? = nil, key: String = "", place: LaunchTarget, agent: AgentKind, session: String?, at: Date) {
         (self.name, self.rule, self.event, self.key) = (name, rule, event, key)
@@ -52,20 +52,20 @@ struct ClickedRun: Equatable {
         case .starting, .running: break
         }
         if case .finished = phase { return true }
-        let inTime = now < (runningSince ?? at) + Self.startLimit
         switch sight {
         case .unknown:  // open, and maybe done long ago: the button comes back
-            (seen, goneSince, phase) = (true, nil, .running)
-            return inTime
+            let since = unknownSince ?? now
+            (seen, goneSince, unknownSince, phase) = (true, nil, since, .running)
+            return now < since + Self.startLimit
         case .working:
-            (seen, quietSince, goneSince, phase) = (true, nil, nil, .running)
+            (seen, quietSince, goneSince, unknownSince, phase) = (true, nil, nil, nil, .running)
         case .open:
             let since = quietSince ?? now
-            (seen, quietSince, goneSince) = (true, since, nil)
+            (seen, quietSince, goneSince, unknownSince) = (true, since, nil, nil)
             if case .idle = phase { return true }
             phase = now >= since + 9 ? .idle(since: since) : .running
         case .gone:
-            guard seen else { return inTime }
+            guard seen else { return now < (runningSince ?? at) + Self.startLimit }
             let since = goneSince ?? now
             goneSince = since
             if now >= since + 4 { phase = .finished(at: since) }
