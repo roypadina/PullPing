@@ -77,6 +77,10 @@ private func dismissButtonCenter(_ img: CGImage) -> CGPoint {
 @MainActor private func makeStore(arrived: Bool) -> Store {
     let store = Fixtures.sampleStore()
     let keep: Set<String> = arrived ? ["PR_2", "PR_1", "I_1", "PR_3", "PR_11"] : ["PR_2", "PR_1", "I_1", "PR_11"]
+    store.mutateAutomationFile { file in  // Handle with Agent on: its button leads the cards and the notification
+        (file.enabled, file.findSessions, file.handler.enabled) = (true, false, true)
+        file.targets = [LaunchTarget(id: "terminal", name: "Terminal", launcher: .terminal)]
+    }
     let now = Date()  // only ever compared with Store.now a few ms later: "just now" / "now" come out the same on every render
     store.setTracked { state in
         state.prs = state.prs.filter { keep.contains($0.key) }
@@ -129,7 +133,8 @@ private let glyphSize: CGFloat = 18  // menubar.png is 18x18 pt; NSStatusBarButt
     // default for the Review requested reason, stays until acted on) and the account label.
     let pr3 = busy.tracked.prs["PR_3"]!
     let alert = busy.settings.needStyle(.toReview) == .alert
-    let model = PanelModel(pr: pr3, events: pr3.events, alert: alert, account: busy.login(for: pr3))
+    let model = PanelModel(pr: pr3, events: pr3.events, alert: alert, account: busy.login(for: pr3),
+                           actions: busy.handlerActions(pr3, event: pr3.events.last, scenario: nil))
     // The Island draws its own card, shadow and transparent inset: capture the panel's whole frame (`AlertStyle.panelSize`).
     let note = capture(NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }),
                        size: model.style.panelSize)

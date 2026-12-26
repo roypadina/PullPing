@@ -23,7 +23,7 @@ final class ScreenshotRenderTests: XCTestCase {
             func save(_ name: String, _ view: some View, _ size: NSSize) throws {
                 try render(view, size: size, dark: dark, to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(suffix).png"))
             }
-            try save("status-panel", StatusPanelView(store: store), Self.panelSize)
+            try save("status-panel", StatusPanelView(store: Fixtures.agentStore()), Self.panelSize)
             // Light only: offscreen, the dark sidebar's vibrant text renders black on near-black.
             if !dark { try save("main-window", MainView(store: store), NSSize(width: 1100, height: 680)) }
             try save("notification-banner", panel(PanelModel(pr: pr("PR_1"), events: Array(pr("PR_1").events.suffix(1)), alert: false, account: "@dana"), height: 200),
