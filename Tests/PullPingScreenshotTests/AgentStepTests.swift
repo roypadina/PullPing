@@ -171,6 +171,51 @@ final class AgentStepTests: XCTestCase {
         for button in buttons { XCTAssertFalse(button.label.isEmpty && button.role != "AXMenuButton" || button.help.isEmpty, "\(place): \(button)", line: line) }
     }
 
+    /// Every button a pop-up can have at once: a linked session, a rule's offer with a long name, a long login.
+    private func crowded(_ offer: String? = nil) -> PanelModel {
+        let store = Fixtures.agentStore()
+        let pr = store.tracked.prs[offer == nil ? "PR_2" : "PR_1"]!
+        store.mutateAutomationFile { $0.setLink(SessionLink(pr: pr.ref, agent: .claude, sessionID: "11111111-2222-4333-8444-555555555555", cwd: "/tmp", setAt: Date(), source: "qa", by: "")) }
+        let run = offer.map { [PanelAction(id: UUID(), title: $0, run: {}, quiet: {})] } ?? []
+        let model = PanelModel(pr: pr, events: Array(pr.events.suffix(1)), alert: false, account: "@aleksandra-wisniewska-kowalczyk", actions: run + store.handlerActions(pr, event: nil, scenario: nil))
+        return model
+    }
+
+    /// The agent's button is never cut: first the ones the chevron's menu has too go, then the rest takes a second line.
+    func test_crowdedRowsKeepTheAgentWhole() {
+        typealias L = PopupBlockLayout
+        func row(_ model: PanelModel) -> PopupContent {
+            NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).content
+        }
+        let linked = row(crowded())
+        XCTAssertEqual(linked.actions.filter(\.inMenu).map(\.title), ["Resume Session Without Showing", "New Session"])
+        XCTAssertLessThanOrEqual(L.width(L.rowButtons(linked)), L.textWidth)
+        XCTAssertEqual(L.rowButtons(linked).first?.title, "Resume Session")
+        XCTAssertTrue(L.rowButtons(linked).contains { $0.title == "More agent options" }, "the menu has what went")
+        XCTAssertEqual(L.buttons(linked), 26, "one line")
+        let offer = row(crowded("Run Review every payment change"))
+        XCTAssertEqual(L.rowButtons(offer).first?.title, "Run Review every payment change")
+        XCTAssertEqual(L.buttons(offer), 58, "two lines")
+        XCTAssertLessThan(L.width([L.rowButtons(offer)[0]]), L.textWidth, "whole on the first")
+        XCTAssertEqual(L.titleLines(linked), 2, "the title wraps beside the chevron and the ✕")
+        XCTAssertEqual(L.cut(linked.title!, shown: 1, width: L.titleWidth), linked.title, "a cut title says itself in a tooltip")
+        XCTAssertNil(L.cut("Short", shown: 1, width: L.titleWidth))
+    }
+
+    /// What the checks and reviews say, where the item is open.
+    func test_checksInWords() {
+        let store = Fixtures.agentStore()
+        func checks(_ id: String) -> [String] {
+            let pr = store.tracked.prs[id]!
+            return NotificationContent(model: PanelModel(pr: pr, events: Array(pr.events.suffix(1)), alert: false, account: nil), onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).content.checks.map(\.text)
+        }
+        XCTAssertEqual(checks("PR_2"), ["1 of 2 checks failed"])
+        XCTAssertEqual(checks("PR_1"), [], "ready to merge: its sentence says both")
+        XCTAssertEqual(checks("PR_10"), ["Checks passed"])
+        XCTAssertEqual(checks("PR_3"), ["Checks running"])
+        XCTAssertEqual(checks("I_1"), [], "an issue has none")
+    }
+
     /// The main window's detail: each button of an item with a linked session, a waiting run or a background run.
     func test_mainWindowButtonsSayWhatTheyDo() {
         let store = Fixtures.agentStore()
@@ -237,6 +282,16 @@ final class AgentStepTests: XCTestCase {
                 return PanelModel(pr: pr, events: Array(pr.events.suffix(1)), alert: true, account: "@dana", actions: agent ? store.handlerActions(pr, event: nil, scenario: nil) : [])
             }
             for style in AlertStyle.perCase { try notice("n-\(style.rawValue)", model("PR_2"), style) }
+            for style in AlertStyle.perCase {
+                try notice("n-crowded-\(style.rawValue)", crowded(), style)
+                try notice("n-crowded-offer-\(style.rawValue)", crowded("Run Review every payment change"), style, height: 330)
+            }
+            let full = PanelModel.sampleDigest(2)
+            full.style = .digest
+            full.rows = [crowded(), crowded("Run Review every payment change")]
+            full.block.always = true
+            full.block.room = full.block.height(NotificationContent(model: full, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).content.rows)
+            try notice("n-crowded-group", full, .digest, height: full.block.room + 24)
             try notice("n-new", model("PR_3"), .island)
             try notice("n-capsule-closed", model("PR_3"), .capsule, open: false, height: 130)
             try notice("n-issue", model("I_1", agent: false), .island)

@@ -101,7 +101,7 @@ final class NotificationPanels {
         var autoHide: Int
         /// The pointer is on it: the hide timer waits for it to leave (a row dropped or joined mid-read restarts nothing).
         var hovering = false
-        /// Where the pointer is: the pop-up, or its detail card or menu (`PopupFloatPanels`); `hovering` is either.
+        /// Where the pointer is: the pop-up, or its menu (`PopupFloatPanels`); `hovering` is either.
         var onPopup = false, onChild = false
         var hide: Task<Void, Never>?
         /// Changes that arrived while the pointer was on it: they would move or resize what it points at, so they wait for it
@@ -123,7 +123,7 @@ final class NotificationPanels {
     /// Run lines by pull request, for a pop-up that comes after its run started (an automatic run starts before its pop-up shows).
     private var runs: [String: RunLine] = [:]
     static let runDismissSeconds = 5
-    /// Tooltips, the detail card and the Snooze menu of the pop-up on screen.
+    /// Tooltips and the Snooze menu of the pop-up on screen.
     private let floats = PopupFloatPanels()
     private static let margin: CGFloat = 12
     private static let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
@@ -509,7 +509,7 @@ final class NotificationPanels {
         announce(model)
     }
 
-    /// The pointer moved onto or off the pop-up (`popup`) or its detail card or menu (`child`): on either, the hide timer and
+    /// The pointer moved onto or off the pop-up (`popup`) or its menu (`child`): on either, the hide timer and
     /// changes wait (`held`); off both, what arrived meanwhile comes, in order, and the timer restarts.
     private func hover(_ entry: Entry, popup: Bool? = nil, child: Bool? = nil) {
         guard current === entry else { return }
@@ -524,7 +524,7 @@ final class NotificationPanels {
     }
 
     private func attachFloats(_ entry: Entry) {
-        floats.attach(entry.panel, inset: entry.model.style.inset) { [weak self, weak entry] inside in
+        floats.attach(entry.panel) { [weak self, weak entry] inside in
             guard let self, let entry else { return }
             self.hover(entry, child: inside)
         }
@@ -728,6 +728,8 @@ struct NotificationContent: View {
         var actions: [PopupAction] = []
         let runs = model.actions.filter { $0.menu == nil }
         for (index, action) in runs.prefix(2).enumerated() {
+            // New Session and Open Without Showing are in the chevron's menu too.
+            let inMenu = [Automation.handlerID, Automation.handlerResumeActionID].contains(action.id) && model.actions.contains { $0.menu != nil }
             func answer(_ run: @escaping @MainActor () -> Void) -> () -> Void {
                 {
                     Analytics.ran(pr.id, action.id)
@@ -740,12 +742,12 @@ struct NotificationContent: View {
             actions.append(PopupAction(title: action.title, symbol: index == 0 ? "play.fill" : "plus.circle", display: index == 0 ? .titleAndIcon : .icon,
                                        prominent: index == 0, padding: index == 0 ? 10 : 7, priority: 1,
                                        help: action.help ?? Self.runHelp(action.title), run: answer(action.run),
-                                       short: index == 0 ? action.title.components(separatedBy: " ").first : nil))
+                                       short: index == 0 ? action.title.components(separatedBy: " ").first : nil, inMenu: index > 0 && inMenu))
             // Open Without Showing, for the main run only: the same run, its session opened without bringing its app forward.
             if index == 0, let quiet = action.quiet {
                 actions.append(PopupAction(title: "\(action.title) Without Showing", symbol: "eye.slash", display: .icon, padding: 7, priority: 1,
                                            help: "Open Without Showing: \(action.title.lowercased()), without bringing its app forward",
-                                           run: answer(quiet)))
+                                           run: answer(quiet), inMenu: inMenu))
             }
         }
         if runs.count > 2 {
@@ -781,16 +783,18 @@ struct NotificationContent: View {
         let context = sentence == nil && said != nil ? event.flatMap { PopupText.context($0, pr: pr) } : nil
         let state = lead.map { asked?.panelTitle ?? PopupText.kindTitle($0.event, pr: pr) } ?? "Update"
         let others = model.events.reversed().filter { $0.id != event?.id }.map(Self.shortLine)
-        var chips = event.map { ["\(Self.ago($0.at, now: now)) ago"] } ?? []
-        if pr.isPullRequest {
-            let checks = pr.checks.filter { $0.state == .success }.count
+        var checks: [(text: String, symbol: String)] = []
+        if pr.isPullRequest, lead?.reason != .readyToMerge {  // that sentence has both
+            let failed = pr.checks.filter { $0.state == .failure }.count, all = pr.checks.count
             switch pr.ci {
-            case .success, .failure: chips.append(pr.ci == .success ? "CI ✓ \(checks)/\(pr.checks.count)" : "CI ✕ \(pr.checks.count - checks)/\(pr.checks.count)")
-            case .pending: chips.append("CI running")
+            case _ where all == 0 && [.ciPassed, .ciFailed].contains(event?.kind): break  // no count to add to the title
+            case .success: checks.append((all == 0 ? "Checks passed" : all == 1 ? "The check passed" : "All \(all) checks passed", "checkmark.seal"))
+            case .failure: checks.append((failed == 0 ? "A check failed" : "\(failed) of \(all) \(all == 1 ? "check" : "checks") failed", "xmark.octagon"))
+            case .pending: checks.append(("Checks running", "circle.dotted"))
             case .none: break
             }
             let approvals = pr.reviewers.filter { $0.state == "APPROVED" }.count
-            if approvals > 0 { chips.append("\(approvals) approval\(approvals == 1 ? "" : "s")") }
+            if approvals > 0 { checks.append(("\(approvals) approval\(approvals == 1 ? "" : "s")", "checkmark.circle")) }
         }
         return PopupContent(
             // A green check alone is news, not "ready to merge": that colour stays with what can be merged.
@@ -812,8 +816,7 @@ struct NotificationContent: View {
             next: model.starts != nil ? nil : (model.run == nil ? model.waiting : nil) ?? event.flatMap { PopupText.next($0, reason: lead?.reason, pr: pr) }.flatMap { Self.plainSteps.contains($0) ? nil : $0 },
             highlight: model.me.map { "@" + $0 },
             others: others,
-            author: pr.roles.contains(.author) ? "you" : pr.authorLogin.nilIfEmpty,
-            chips: chips,
+            checks: checks,
             badge: compact ? nil : model.account.map { ($0, "person.crop.circle") },
             primary: agent ?? open,
             actions: actions,

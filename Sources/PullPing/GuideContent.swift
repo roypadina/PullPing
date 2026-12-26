@@ -46,7 +46,7 @@ enum GuideApp {
                   picture: "A notification panel: a review request.", art: .notifications),
         GuidePage(tour: "pop-up-style", introduced: "0.9.0", updated: "0.11.0", changed: "Every case is an Island now, with the repository, branch and what was said.",
                   title: "Choose how notifications look",
-                  text: "Every notification is an Island: a card with the repository, branch and what was said. Point at it for a detail card; two or more at once share one card. Pick Hairline or Capsule per case in Settings › Pop-ups.",
+                  text: "Every notification is an Island: a card with the repository, branch, what was said and the checks. Two or more at once share one card. Pick Hairline or Capsule per case in Settings › Pop-ups.",
                   picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and Updates in a group set to Click to expand.", art: .popupLadder),
         GuidePage(tour: "window", introduced: "0.8.0",
                   title: "Every list in one window",

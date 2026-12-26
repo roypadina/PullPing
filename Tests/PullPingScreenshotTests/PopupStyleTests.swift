@@ -124,16 +124,10 @@ final class PopupStyleTests: XCTestCase {
         XCTAssertEqual(dismissed, model.rows.map(\.pr.id).enumerated().filter { $0.offset != 2 }.map(\.element))
     }
 
-    /// The detail card sits left of the pop-up, level with what is hovered, inside the screen; a tooltip or menu under its
-    /// button, above it when there is no room below.
+    /// A tooltip or menu sits under its button, above it when there is no room below.
     func test_floatPlacement() {
         typealias F = PopupFloatPanels
         let visible = NSRect(x: 0, y: 0, width: 1470, height: 919)
-        let popup = NSRect(x: 1026, y: 600, width: 420, height: 300)
-        let card = F.beside(CGSize(width: 350, height: 200), popup, top: 880, in: visible)
-        XCTAssertEqual(card.maxX, popup.minX - 8)
-        XCTAssertEqual(card.maxY, 880)
-        XCTAssertEqual(F.beside(CGSize(width: 350, height: 200), popup, top: 100, in: visible).minY, 8, "kept on screen")
         let button = NSRect(x: 1400, y: 620, width: 60, height: 26)
         let tip = F.below(CGSize(width: 200, height: 24), button, in: visible)
         XCTAssertEqual(tip.maxY, button.minY - 6)
@@ -339,8 +333,7 @@ extension ScreenshotRenderTests {
         }
         sections.append(("Default ladder", "Each case in its default style, as it first appears (an offer starts open; notes are always open).", ladder))
 
-        // Pop-up text: one Island per kind of text, open; the group block of seven with one row open; the hover card left of a
-        // pop-up, a tooltip and the Snooze menu (each a child panel live; composed here).
+        // Pop-up text: one Island per kind of text, open; the group block of seven with one row open; a tooltip and the Snooze menu (each a child panel live; composed here).
         var text: [String] = []
         let scenarios = PanelModel.textScenarios()
         for (name, model) in scenarios {
@@ -355,12 +348,6 @@ extension ScreenshotRenderTests {
         text.append("text-group-7")
         let hovered = try XCTUnwrap(scenarios.first { $0.name == "mention-review" }?.model)
         let hoveredContent = content(hovered, open: true).content
-        try render(HStack(alignment: .top, spacing: 8 - 24) {
-                       PopupCardView(content: hoveredContent).padding(.top, 0)
-                       content(hovered, open: true)
-                   }.padding(16).background(Self.backdrop(true)),
-                   size: NSSize(width: PopupCardView.width + AlertStyle.island.panelSize.width + 16, height: 360), dark: true, to: file("text-hover-card"))
-        text.append("text-hover-card")
         let snooze = try XCTUnwrap(hoveredContent.actions.first { $0.menu != nil })
         try render(VStack(alignment: .leading, spacing: 6) {
                        content(hovered, open: true).frame(height: 230, alignment: .top)
@@ -371,7 +358,7 @@ extension ScreenshotRenderTests {
                    }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Self.backdrop(true)),
                    size: NSSize(width: 720, height: 520), dark: true, to: file("text-tip-and-snooze-menu"))
         text.append("text-tip-and-snooze-menu")
-        sections.insert(("Pop-up text", "The Island (the default for every case), open: who · age on the state line, repository and branch under the title, who said it where, the quote (markdown cleaned, your @login highlighted), \"+N more\". Then the group block of seven with one row opened by a click, the hover detail card left of a pop-up, and the Snooze tooltip and menu.", text), at: 0)
+        sections.insert(("Pop-up text", "The Island (the default for every case), open: who · age on the state line, repository and branch under the title, who said it where, the quote (markdown cleaned, your @login highlighted), \"+N more\". Then the group block of seven with one row opened by a click, and the Snooze tooltip and menu.", text), at: 0)
 
         // Every theme × style × case, collapsed (c) and open (x): a new theme or shape is rendered here without edits.
         for theme in PopupTheme.all {

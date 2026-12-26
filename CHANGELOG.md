@@ -44,6 +44,7 @@ Going back to 0.14 resets the settings to their defaults, because 0.14 can't rea
 ### Removed
 - PullPing no longer sends text to a session through Ghostex; Ghostex is only used to open a session and bring its window to the front. The **Go to Session** offer for an open session is gone with it.
 - The **Focus the session if it is already running** switch of a Ghostex entry under Open With. `pullping targets --reuse` is still accepted and ignored.
+- The **detail card** that opened beside a notification under the pointer: it repeated the notification. What only it had, the checks' result and the approvals, is in the open notification.
 
 ### Fixed
 - A push, review request or comment within 10 minutes of a rule's last run on the same pull request no longer gets lost. The run waits and starts once, on the first check after the 10 minutes, for the newest commit; several events in that time become one run. Activity says until when it waits. It is dropped, with a line in Activity, if the pull request was closed, merged or muted, the rule no longer matches, or a run already covered that commit. Your own comments and reviews never queue a run.

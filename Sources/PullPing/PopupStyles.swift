@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Pop-up kit, part 2 of 3: shapes (part 3, PopupFloats.swift: tooltips, the hover card and menus). App-neutral: it knows `PopupContent`, `PopupTheme` and the app's style enum under the name
+// Pop-up kit, part 2 of 3: shapes (part 3, PopupFloats.swift: tooltips and menus). App-neutral: it knows `PopupContent`, `PopupTheme` and the app's style enum under the name
 // `PopupShape` (the app declares `typealias PopupShape = <its style enum>`). A new shape is one enum case, its geometry entry
 // below, one view (a `…Card` property) and one line in `PopupView.body`'s switch. The Digest is the one group shape (the group
 // block): it draws `content.rows`, one line each, that open in place on a click (`PopupBlockState`, `PopupBlockLayout`).
@@ -25,6 +25,8 @@ struct PopupAction {
     var menu: [PopupMenuItem]?
     /// The word on a closed Capsule or group row ("Handle"). Set for an agent's main button: it shows there too, without opening.
     var short: String?
+    /// It is in the menu of the chevron beside it too, so it goes first when the row has no room.
+    var inMenu = false
 }
 
 /// What a pop-up shows; every shape draws the same content.
@@ -66,11 +68,10 @@ struct PopupContent {
     var next: String?
     /// Drawn in the needs-you hue inside `detail` (the user's "@login").
     var highlight: String?
-    /// The panel's other updates, newest first ("CI passed", "riley pushed 4e1d0aa"): "+2 more: …", the hover card's "Also: …".
+    /// The panel's other updates, newest first ("CI passed", "riley pushed 4e1d0aa"): "+2 more: …".
     var others: [String] = []
-    /// The hover card's extra lines: the author ("you", a login) and its chips ("6 min ago", "CI ✓ 9/9", "1 approval").
-    var author: String?
-    var chips: [String] = []
+    /// What the checks and reviews say, in quiet pills where the item is open: "9 of 9 checks passed", "1 approval".
+    var checks: [(text: String, symbol: String)] = []
     /// Trailing label, e.g. the account.
     var badge: (text: String, symbol: String)?
     /// The main action: the Capsule keeps it in its top row, so it never moves when the pill opens.
@@ -101,9 +102,9 @@ struct PopupContent {
 extension PopupShape {
     var expandedHeight: CGFloat {
         switch self {
-        case .hairline: 310
-        case .capsule: 300
-        case .island: 310
+        case .hairline: 345
+        case .capsule: 335
+        case .island: 345
         case .digest: PopupBlockLayout.maxHeight
         }
     }
@@ -187,15 +188,17 @@ struct PopupView: View {
             }
             .padding(.top, 9)
             ViewThatFits(in: .horizontal) {  // level with the text while the buttons have room there, else from the card's edge
-                actionRow(includePrimary: true, plain: plain, badge: true).padding(.leading, 56)
-                actionRow(includePrimary: true, plain: plain, badge: true)
+                actionRow(includePrimary: true, plain: plain).padding(.leading, 56)
+                actionRow(includePrimary: true, plain: plain)
+                actionRow(includePrimary: true, plain: plain, fit: .fewer).padding(.leading, 56)
+                actionRow(includePrimary: true, plain: plain, fit: .fewer)
+                actionRow(includePrimary: true, plain: plain, fit: .lines)
             }
             .padding(.top, 11)
         }
         .padding(.leading, 14).padding(.trailing, 12).padding(.top, 10).padding(.bottom, 13)
         .frame(width: width, alignment: .topLeading)
         .modifier(card(shapeView))
-        .hoverCard(content, floats: floats)
     }
 
     /// What every shape is drawn on: its surface, its edge and shadow, its hover and click area.
@@ -231,6 +234,7 @@ struct PopupView: View {
                             Text(verbatim: content.headline ?? content.state).font(theme.titleFont).foregroundStyle(theme.ink)
                             if let line = content.title ?? content.detail {
                                 Text(verbatim: line).font(theme.metaFont).foregroundStyle(theme.secondaryInk)
+                                    .tip(PopupBlockLayout.cut(line, shown: 1, width: width - 96 - (content.primary.map { PopupBlockLayout.width([$0]) } ?? 0), font: PopupBlockLayout.rounded(12, .medium)))
                             }
                         }
                         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
@@ -244,7 +248,7 @@ struct PopupView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     itemLines(content, titleFont: theme.rowTitleFont, titleLines: 0)
                     quoteBlock(content, lines: min(content.detailLines, 2), context: false).padding(.top, 6)
-                    actionRow(includePrimary: false, plain: false, badge: true).padding(.top, 10)
+                    ViewThatFits(in: .horizontal) { ForEach(Fit.allCases, id: \.self) { actionRow(includePrimary: false, plain: false, fit: $0) } }.padding(.top, 10)
                 }
                 .padding(.leading, 56).padding(.bottom, 14)
             }
@@ -252,7 +256,6 @@ struct PopupView: View {
         .padding(.leading, 16).padding(.trailing, 14)
         .frame(width: width, height: open ? nil : shape.collapsedHeight, alignment: .topLeading)
         .modifier(card(RoundedRectangle(cornerRadius: theme.capsuleRadius, style: .continuous)))
-        .hoverCard(content, floats: floats)
         .animation(openAnimation, value: open)
     }
 
@@ -313,17 +316,9 @@ struct PopupView: View {
     /// Open, the title takes two lines and the row adds the branch, who said it where, the quote (≤ 5 lines), "+N more" and every button,
     /// the main one (Resume Session, Handle with Agent) first and filled; without an agent the footer holds the card's one filled button.
     /// Closed, an agent's main button is a small one beside the repository.
-    /// `toggle` nil: Always expanded, no chevron. A click on the row's top runs `toggle`; hovering it shows its detail card.
+    /// `toggle` nil: Always expanded, no chevron. A click on the row's top runs `toggle`.
     func digestRow(_ row: PopupContent, open: Bool, toggle: (() -> Void)?) -> some View {
-        let all = [row.primary].compactMap { $0 } + row.actions
-        let mainIndex = all.firstIndex { $0.prominent } ?? (row.primary == nil ? nil : 0)
-        let ordered = (mainIndex.map { [all[$0]] } ?? []) + all.enumerated().filter { $0.offset != mainIndex }.map(\.element)
-        let buttons = ordered.enumerated().map { i, action in
-            var a = action
-            a.prominent = i == 0 && a.short != nil
-            if i > 0 || mainIndex == nil, a.symbol != nil { (a.display, a.padding) = (.icon, 7) }
-            return a
-        }
+        let buttons = PopupBlockLayout.rowButtons(row)
         let agent = open || row.run != nil ? nil : row.primary.flatMap { $0.short == nil ? nil : $0 }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
@@ -336,7 +331,7 @@ struct PopupView: View {
                     }
                     .lineLimit(1)
                     .frame(height: 18)
-                    itemLines(row, titleFont: theme.rowTitleFont, titleLines: open ? PopupBlockLayout.titleLines(row) : 1, branch: open, metaRoom: agent == nil ? 0 : 36)
+                    itemLines(row, titleFont: theme.rowTitleFont, titleLines: open ? PopupBlockLayout.titleLines(row) : 1, branch: open, metaRoom: agent == nil ? 0 : 36, titleWidth: PopupBlockLayout.titleWidth)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 4)
@@ -366,19 +361,17 @@ struct PopupView: View {
                     quoteBlock(row, lines: PopupBlockLayout.quoteLines(row), context: true)
                     Group {
                         if row.run?.phase == .waiting {
-                            waitingRow(row, lines: 1) { HStack(spacing: 6) { ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in button(action, plain: false) } } }
+                            waitingRow(row, lines: 1) { rowOf(buttons) }
                         } else if let run = row.run {
                             HStack(spacing: 6) {
                                 runLine(run, lines: run.phase == .failed ? 2 : 1)
                                 Spacer(minLength: 4)
                             }
                         } else {
-                            HStack(spacing: 6) {
-                                ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in button(action, plain: false) }
-                            }
+                            rowOf(buttons)
                         }
                     }
-                    .frame(height: PopupBlockLayout.buttons(row)).padding(.top, 8)
+                    .frame(height: PopupBlockLayout.buttons(row), alignment: .top).padding(.top, 8)
                 }
                 .padding(.leading, PopupBlockLayout.indent)
                 .frame(height: PopupBlockLayout.openHeight(row) - PopupBlockLayout.top(row, open: true), alignment: .top)
@@ -390,9 +383,13 @@ struct PopupView: View {
             card.fill(theme.surface).overlay(card.strokeBorder(contrast == .increased ? theme.ink : theme.stroke))
                 .padding(.horizontal, -7).padding(.vertical, 2)
         }
-        .hoverCard(row, floats: floats)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(row.accessibilityLabel + (toggle == nil ? "" : open ? ", open" : ", closed"))
+    }
+
+    /// A group row's buttons, on one line or two.
+    private func rowOf(_ buttons: [PopupAction]) -> some View {
+        LookFlow(spacing: 6) { ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in button(action, plain: false) } }
     }
 
     // MARK: Shared parts
@@ -422,11 +419,13 @@ struct PopupView: View {
     }
 
     /// The title (`titleLines`; 0: none, the Capsule has it in its top row), the repository and, with `branch`, the branch (or `subMeta`).
-    func itemLines(_ c: PopupContent, titleFont: Font, titleLines: Int, branch: Bool = true, metaRoom: CGFloat = 0) -> some View {
+    /// `titleWidth`: what the title wraps in (default: a lone card's).
+    func itemLines(_ c: PopupContent, titleFont: Font, titleLines: Int, branch: Bool = true, metaRoom: CGFloat = 0, titleWidth: CGFloat = 338) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if titleLines > 0, let title = c.title {
                 Text(verbatim: title).font(titleFont).foregroundStyle(theme.ink).lineLimit(titleLines)
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 1)
+                    .tip(PopupBlockLayout.cut(title, shown: titleLines, width: titleWidth))
             }
             Group {
                 if let meta = c.meta { Text(verbatim: meta).font(theme.metaFont).foregroundStyle(theme.secondaryInk).padding(.trailing, metaRoom) }
@@ -435,7 +434,7 @@ struct PopupView: View {
                 } else if let branch = c.branch {
                     (Text(Image(systemName: "arrow.triangle.branch")) + Text(verbatim: " " + branch))
                         .font(theme.monoFont).foregroundStyle(theme.hue(.merged))
-                        .accessibilityLabel("Branch \(branch)")
+                        .popupTip(branch, floats: floats, pointer: false).accessibilityLabel("Branch \(branch)")
                 } else if let sub = c.subMeta {
                     Text(verbatim: sub).font(theme.metaFont).foregroundStyle(theme.secondaryInk)
                 }
@@ -454,11 +453,20 @@ struct PopupView: View {
         .font(theme.smallFont).foregroundStyle(theme.secondaryInk).lineLimit(1).fixedSize()
     }
 
-    /// The button row; `badge`: the trailing label after a spacer.
-    @ViewBuilder func actionRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
+    /// How the buttons take less room, in this order: no button is ever cut, the agent's least of all.
+    enum Fit: CaseIterable {
+        case all
+        /// Without those the chevron's menu has too.
+        case fewer
+        /// And on as many lines as they need.
+        case lines
+    }
+
+    /// The button row, then the account.
+    @ViewBuilder func actionRow(includePrimary: Bool, plain: Bool, fit: Fit = .all) -> some View {
         if content.run?.phase == .waiting {
-            waitingRow(content, lines: 2) { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
-        } else if let run = content.run { runLine(run, lines: 3) } else { buttonRow(includePrimary: includePrimary, plain: plain, badge: badge) }
+            waitingRow(content, lines: 2) { buttonRow(includePrimary: includePrimary, plain: plain, fit: fit) }
+        } else if let run = content.run { runLine(run, lines: 3) } else { buttonRow(includePrimary: includePrimary, plain: plain, fit: fit) }
     }
 
     /// What a run on the item is doing, in place of its buttons: a spinner while it starts, the agent's symbol once it runs, a
@@ -478,17 +486,22 @@ struct PopupView: View {
         .accessibilityElement(children: .combine)
     }
 
-    func buttonRow(includePrimary: Bool, plain: Bool, badge: Bool) -> some View {
-        let buttons = HStack(spacing: 6) {
-            if includePrimary, let primary = content.primary { button(primary, plain: plain) }
-            ForEach(Array(content.actions.enumerated()), id: \.offset) { _, action in button(action, plain: plain) }
-        }
-        return HStack(spacing: 6) {
-            // At their full width while they fit: beside a spacer a stack offers each only its share, and cut "Snooze" with room to spare.
-            ViewThatFits(in: .horizontal) { buttons.fixedSize(); buttons }.layoutPriority(1)
-            if badge, let value = content.badge {
-                Spacer(minLength: 4)
-                badgeView(value)
+    @ViewBuilder func buttonRow(includePrimary: Bool, plain: Bool, fit: Fit) -> some View {
+        let actions = ((includePrimary ? [content.primary].compactMap { $0 } : []) + content.actions).filter { fit == .all || !$0.inMenu }
+        let buttons = ForEach(Array(actions.enumerated()), id: \.offset) { _, action in button(action, plain: plain) }
+        if fit == .lines {
+            LookFlow(spacing: 6) {
+                buttons
+                if let badge = content.badge { badgeView(badge).frame(height: 26) }
+            }
+        } else {
+            HStack(spacing: 6) {
+                // At their full width: beside a spacer a stack offers each only its share, and cut "Snooze" with room to spare.
+                HStack(spacing: 6) { buttons }.fixedSize()
+                if let badge = content.badge {
+                    Spacer(minLength: 4)
+                    badgeView(badge)
+                }
             }
         }
     }
@@ -511,7 +524,7 @@ struct PopupView: View {
             .accessibilityHint(action.help ?? "")
             .layoutPriority(action.priority)
         } else {
-            Text(verbatim: action.title).font(theme.buttonFont).foregroundStyle(theme.secondaryInk).fixedSize()
+            Text(verbatim: action.title).font(theme.buttonFont).foregroundStyle(theme.secondaryInk).fixedSize().frame(height: 26)
                 .popupTip(action.help ?? action.title, floats: floats, pointer: false)
                 .accessibilityLabel(action.help ?? action.title)
         }
@@ -602,6 +615,8 @@ enum PopupBlockLayout {
     /// The branch (or the issue's own line), open rows only.
     static let branchLine: CGFloat = 16
     static let titleLine: CGFloat = 17
+    /// The quiet pills (checks, approvals) and their gap, open rows only.
+    static let checksLine: CGFloat = 25
     static let line: CGFloat = 15
     static let maxQuoteLines = 5
     static let footer: CGFloat = 44
@@ -609,7 +624,7 @@ enum PopupBlockLayout {
     static var width: CGFloat = 420
     /// Five open rows with every part at its most: the block's panel never needs more.
     static var maxHeight: CGFloat {
-        height(Array(repeating: row + branchLine + titleLine + 18 + CGFloat(maxQuoteLines) * line + 2 * quotePadding.height + 18 + 19 + 44, count: maxRows), shown: maxRows)
+        height(Array(repeating: row + branchLine + titleLine + 18 + CGFloat(maxQuoteLines) * line + 2 * quotePadding.height + 18 + 19 + checksLine + 44, count: maxRows), shown: maxRows)
     }
 
     /// Left of a row's text: its circle and the gap.
@@ -624,8 +639,13 @@ enum PopupBlockLayout {
 
     /// An open row's title takes up to two lines.
     static func titleLines(_ row: PopupContent) -> Int {
-        lines(row.title, font: rounded(13, .semibold), width: width - 25 - indent - 4 - 22 - 30, max: 2)  // 30: the row's ✕ and its gap
+        lines(row.title, font: rounded(13, .semibold), width: titleWidth, max: 2)
     }
+    /// Beside the chevron and the ✕, with the gaps around them.
+    static var titleWidth: CGFloat { textWidth - 10 - 4 - 10 - 22 - 10 - 22 }
+
+    /// The title when `shown` lines of `width` cut it: its tooltip.
+    static func cut(_ title: String, shown: Int, width: CGFloat, font: NSFont = rounded(13, .semibold)) -> String? { lines(title, font: font, width: width, max: 9) > shown ? title : nil }
     static func quoteLines(_ row: PopupContent) -> Int {
         lines(row.detail, font: rounded(12, .medium), width: width - 25 - indent - 2 * quotePadding.width, max: maxQuoteLines)
     }
@@ -640,11 +660,42 @@ enum PopupBlockLayout {
     static func openHeight(_ r: PopupContent) -> CGFloat {
         let quote = quoteLines(r)
         return top(r, open: true) + (r.context == nil ? 0 : 18) + (quote == 0 ? 0 : CGFloat(quote) * line + 2 * quotePadding.height) + (r.next == nil ? 0 : 18) + (r.others.isEmpty ? 0 : 19)
-            + 8 + buttons(r) + 10
+            + (r.checks.isEmpty ? 0 : checksLine) + 8 + buttons(r) + 10
     }
 
     /// The buttons' row, or the run line in its place (a failure's reason takes two lines).
-    static func buttons(_ r: PopupContent) -> CGFloat { r.run?.phase == .waiting ? 58 : r.run?.phase == .failed ? 40 : 26 }
+    static func buttons(_ r: PopupContent) -> CGFloat {
+        if r.run?.phase == .failed { return 40 }
+        if let run = r.run, run.phase != .waiting { return 26 }
+        return (r.run == nil ? 26 : 58) + (width(rowButtons(r)) > textWidth ? 32 : 0)  // a waiting run's line is above them
+    }
+
+    /// Beside a row's circle.
+    static var textWidth: CGFloat { width - 25 - indent }
+
+    /// A row's buttons in order: the main one (Resume Session, Handle with Agent) first, filled when it is an agent's, the rest as icons;
+    /// where they don't fit one line, without those the chevron's menu has too.
+    static func rowButtons(_ row: PopupContent) -> [PopupAction] {
+        let all = [row.primary].compactMap { $0 } + row.actions
+        let main = all.firstIndex { $0.prominent } ?? (row.primary == nil ? nil : 0)
+        let ordered = (main.map { [all[$0]] } ?? []) + all.enumerated().filter { $0.offset != main }.map(\.element)
+        let buttons = ordered.enumerated().map { i, action in
+            var a = action
+            a.prominent = i == 0 && a.short != nil
+            if i > 0 || main == nil, a.symbol != nil { (a.display, a.padding) = (.icon, 7) }
+            return a
+        }
+        return width(buttons) > textWidth ? buttons.filter { !$0.inMenu } : buttons
+    }
+
+    /// At least what the buttons take on one line (a symbol counts as the widest one).
+    static func width(_ buttons: [PopupAction]) -> CGFloat {
+        buttons.reduce(CGFloat(buttons.count - 1) * 6) { sum, a in
+            let words = a.display == .icon && a.symbol != nil ? 0 : (a.title as NSString).size(withAttributes: [.font: rounded(12, .bold)]).width
+            let symbol: CGFloat = a.symbol == nil || a.display == .title ? 0 : 18
+            return sum + 2 * a.padding + words.rounded(.up) + symbol + (words > 0 && symbol > 0 ? 5 : 0) + (a.menu == nil ? 0 : 13)
+        }
+    }
 
     /// Lines `text` wraps to at `width` (at least 1, at most `max`); 0 for no text.
     static func lines(_ text: String?, font: NSFont, width: CGFloat, max: Int) -> Int {

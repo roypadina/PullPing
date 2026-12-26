@@ -2,10 +2,9 @@ import AppKit
 import SwiftUI
 
 // Pop-up kit, part 3 of 3: what floats beside a pop-up. The panel is never key, so neither `.help` tooltips nor a SwiftUI `Menu`
-// work in it; the pop-up draws its own, in the look's plain card, each in a child panel that
-// never takes the keyboard: a tooltip under a button (0.5 s), a detail card left of the pop-up (0.4 s on a card or a group
-// row) and a button's menu (Snooze ⌄). App-neutral: views report hover and frames through `popupFloats`; `PopupFloatPanels`
-// shows them.
+// work in it; the pop-up draws its own, in the look's plain card, each in a child panel that never takes the keyboard: a tooltip under
+// a button (0.5 s) and a button's menu (Snooze ⌄). App-neutral: views report hover and frames through `popupFloats`;
+// `PopupFloatPanels` shows them.
 
 /// A row of a pop-up button's menu: a header, a divider, or an item that runs.
 struct PopupMenuItem {
@@ -20,8 +19,6 @@ struct PopupMenuItem {
 struct PopupFloats {
     /// A tooltip for a button (nil: hide).
     var tip: @MainActor (String?, CGRect) -> Void = { _, _ in }
-    /// The pointer is on a card or a group row (nil: it left).
-    var card: @MainActor (PopupContent?, CGRect) -> Void = { _, _ in }
     /// A button's menu opens below it.
     var menu: @MainActor ([PopupMenuItem], CGRect) -> Void = { _, _ in }
 }
@@ -47,8 +44,6 @@ extension View {
     func popupTip(_ text: String, floats: PopupFloats, pointer: Bool = true) -> some View {
         modifier(PopupTip(text: text, floats: floats)).pointingHand(pointer)
     }
-    /// The detail card left of the pop-up while the pointer is on it.
-    func hoverCard(_ content: PopupContent, floats: PopupFloats) -> some View { modifier(HoverCard(content: content, floats: floats)) }
 }
 
 /// Where a view is in its window. Not view state: a list scrolls without redrawing its rows.
@@ -115,16 +110,6 @@ private struct PopupTip: ViewModifier {
     }
 }
 
-private struct HoverCard: ViewModifier {
-    let content: PopupContent
-    let floats: PopupFloats
-    @State private var box = FrameBox()
-
-    func body(content view: Content) -> some View {
-        view.background(FrameReader(box: box)).onHover { inside in floats.card(inside ? content : nil, box.frame) }
-    }
-}
-
 /// A pop-up button: runs its action, or opens its menu below itself.
 struct PopupMenuButton<Label: View>: View {
     let action: PopupAction
@@ -144,18 +129,18 @@ struct PopupMenuButton<Label: View>: View {
 }
 
 /// Who said it where (`context`; a lone pop-up's sentence has said it, and then a quote that only repeats it goes too), the quote
-/// on a soft panel (the user's @login in the needs-you hue) and the other updates ("+2 more: …", or the card's "Also: …").
+/// on a soft panel (the user's @login in the needs-you hue) the other updates ("+2 more: …"),
+/// and what the checks and reviews say, in quiet pills.
 struct PopupQuote: View {
     let content: PopupContent
     let lines: Int
     var context = true
-    var also = false
     @Environment(\.popupTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if context, let context = content.context {
-                Text(verbatim: context + ":").font(theme.metaFont).foregroundStyle(theme.ink).lineLimit(also ? 2 : 1).truncationMode(.middle)
+                Text(verbatim: context + ":").font(theme.metaFont).foregroundStyle(theme.ink).lineLimit(1).truncationMode(.middle)
             }
             if let detail = content.detail, !detail.isEmpty, lines > 0, context || detail != content.headline {
                 Text(highlighted(detail)).font(theme.metaFont).foregroundStyle(theme.ink).lineLimit(lines)
@@ -166,11 +151,14 @@ struct PopupQuote: View {
             }
             if let next = content.next {
                 (Text("Next: ").fontWeight(.semibold) + Text(verbatim: next)).font(theme.metaFont).foregroundStyle(theme.ink)
-                    .lineLimit(also ? 2 : 1).padding(.top, 1)
+                    .lineLimit(1).padding(.top, 1)
             }
             if !content.others.isEmpty {
-                Text(verbatim: (also ? "Also: " : "+\(content.others.count) more: ") + content.others.joined(separator: " · "))
-                    .font(theme.smallFont).foregroundStyle(theme.secondaryInk).lineLimit(also ? 2 : 1).padding(.top, 2)
+                Text(verbatim: "+\(content.others.count) more: " + content.others.joined(separator: " · "))
+                    .font(theme.smallFont).foregroundStyle(theme.secondaryInk).lineLimit(1).padding(.top, 2)
+            }
+            if !content.checks.isEmpty {
+                HStack(spacing: 5) { ForEach(content.checks, id: \.text) { LookPill(text: $0.text, symbol: $0.symbol, level: .neutral) } }.padding(.top, 3)
             }
         }
     }
@@ -202,58 +190,6 @@ struct PopupTipView: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.surface))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.stroke))
             .accessibilityHidden(true)  // the button's hint says it
-    }
-}
-
-/// The detail card: the item at full length (title, repository, branch, author, who said it where, a 10-line quote, the other
-/// updates) and chips (age, CI, approvals).
-struct PopupCardView: View {
-    let content: PopupContent
-    var onHover: (Bool) -> Void = { _ in }
-    @Environment(\.popupTheme) private var theme
-    static let width: CGFloat = 350
-
-    var body: some View {
-        let issue = content.branch == nil && content.subMeta != nil
-        VStack(alignment: .leading, spacing: 0) {
-            LookPill(text: [content.state, content.stateDetail].compactMap { $0 }.joined(separator: " · "), symbol: content.symbol, level: content.level)
-            if let title = content.title {
-                Text(verbatim: title).font(theme.titleFont).foregroundStyle(theme.ink).lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
-            }
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
-                if let meta = content.meta { row("Repo", Text(verbatim: meta)) }
-                if let branch = content.branch {
-                    row("Branch", Text(verbatim: branch).font(theme.monoFont).foregroundStyle(theme.hue(.merged)))
-                }
-                if let author = content.author { row(issue ? "Opened by" : "Author", Text(verbatim: author)) }
-            }
-            .font(theme.metaFont).padding(.vertical, 8)
-            PopupQuote(content: content, lines: 10, also: true)
-            if !content.chips.isEmpty {
-                HStack(spacing: 4) {
-                    ForEach(content.chips, id: \.self) { chip in
-                        Text(verbatim: chip).font(theme.smallFont).foregroundStyle(theme.ink).lineLimit(1)
-                            .padding(.horizontal, 8).padding(.vertical, 2)
-                            .background(Capsule().fill(theme.soft))
-                    }
-                }
-                .padding(.top, 8)
-            }
-        }
-        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
-        .frame(width: Self.width, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous).fill(theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous).strokeBorder(theme.stroke))
-        .onHover(perform: onHover)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func row(_ label: String, _ value: Text) -> some View {
-        GridRow {
-            Text(verbatim: label).foregroundStyle(theme.secondaryInk)
-            value.foregroundStyle(theme.ink).lineLimit(2)
-        }
     }
 }
 
@@ -301,24 +237,18 @@ struct PopupMenuView: View {
 /// (one pop-up is on screen); `hideAll` when the pop-up closes.
 @MainActor
 final class PopupFloatPanels {
-    /// The pop-up's panel (or the open pop-up's window: only tooltips there) and the transparent inset around its card.
+    /// The pop-up's panel (or the open pop-up's window: only tooltips there).
     private weak var owner: NSWindow?
-    private var inset: CGFloat = 0
-    /// The pointer is on the card or the menu: the pop-up counts as hovered (its hide timer and held changes wait).
+    /// The pointer is on the menu: the pop-up counts as hovered (its hide timer and held changes wait).
     private var onChildHover: (Bool) -> Void = { _ in }
     private var tipPanel: NSPanel?
-    private var cardPanel: NSPanel?
     private var menuPanel: NSPanel?
-    private var cardID: String?
-    private var cardWait: Task<Void, Never>?
-    private var cardHide: Task<Void, Never>?
-    private var onCard = false
     private var monitors: [Any] = []
     private var tipEnd: Any?
 
-    func attach(_ panel: NSWindow, inset: CGFloat = 0, onChildHover: @escaping (Bool) -> Void = { _ in }) {
+    func attach(_ panel: NSWindow, onChildHover: @escaping (Bool) -> Void = { _ in }) {
         hideAll()
-        (owner, self.inset, self.onChildHover) = (panel, inset, onChildHover)
+        (owner, self.onChildHover) = (panel, onChildHover)
     }
 
     /// The panel closes or steps aside: its floating parts go with it.
@@ -329,16 +259,13 @@ final class PopupFloatPanels {
     }
 
     var floats: PopupFloats {
-        PopupFloats(tip: { [weak self] in self?.tip($0, $1) }, card: { [weak self] in self?.card($0, $1) },
-                    menu: { [weak self] in self?.menu($0, $1) })
+        PopupFloats(tip: { [weak self] in self?.tip($0, $1) }, menu: { [weak self] in self?.menu($0, $1) })
     }
 
     func hideAll() {
-        cardWait?.cancel()
-        cardHide?.cancel()
         tip(nil, .zero)
-        for panel in [tipPanel, cardPanel, menuPanel] { close(panel) }
-        (tipPanel, cardPanel, menuPanel, cardID, onCard) = (nil, nil, nil, nil, false)
+        close(menuPanel)
+        menuPanel = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
     }
@@ -357,37 +284,6 @@ final class PopupFloatPanels {
             MainActor.assumeIsolated { self?.tip(nil, .zero) }
             return event
         }
-    }
-
-    private func card(_ content: PopupContent?, _ frame: CGRect) {
-        cardWait?.cancel()
-        guard let content, content.meta != nil, menuPanel == nil else {
-            cardHide = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(250))  // time to reach the card
-                guard !Task.isCancelled, let self, !self.onCard else { return }
-                self.close(self.cardPanel)
-                (self.cardPanel, self.cardID) = (nil, nil)
-            }
-            return
-        }
-        cardHide?.cancel()
-        guard cardID != content.id || cardPanel == nil else { return }
-        cardWait = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled, let self, let owner = self.owner, let anchor = self.screenRect(frame) else { return }
-            self.close(self.cardPanel)
-            let card = owner.frame.insetBy(dx: self.inset, dy: 0)
-            self.cardID = content.id
-            self.cardPanel = self.show(PopupCardView(content: content) { [weak self] inside in self?.cardHover(inside) }, mouse: true) {
-                Self.beside($0, card, top: anchor.maxY, in: $1)
-            }
-        }
-    }
-
-    private func cardHover(_ inside: Bool) {
-        onCard = inside
-        onChildHover(inside)
-        if !inside { card(nil, .zero) }
     }
 
     private func menu(_ items: [PopupMenuItem], _ frame: CGRect) {
@@ -461,13 +357,6 @@ final class PopupFloatPanels {
     }
 
     // MARK: Geometry (pure)
-
-    /// The detail card: left of the pop-up's card, its top level with the hovered part, inside the visible frame.
-    static func beside(_ size: CGSize, _ popup: NSRect, top: CGFloat, in visible: NSRect) -> NSRect {
-        let x = max(visible.minX + 8, popup.minX - 8 - size.width)
-        let y = max(visible.minY + 8, min(top, visible.maxY - 8) - size.height)
-        return NSRect(x: x, y: y, width: size.width, height: size.height)
-    }
 
     /// A tooltip or menu: under its button, left edges level, inside the visible frame; above it when there is no room below.
     static func below(_ size: CGSize, _ anchor: NSRect, in visible: NSRect, gap: CGFloat = 6) -> NSRect {
