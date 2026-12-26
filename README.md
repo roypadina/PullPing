@@ -270,7 +270,7 @@ your version; it never turns on automatic runs or the search through your agent 
 - **Rules**, in **Settings → Automations → Add Rule…**: the kinds of event (comment, CI failed, review approved, …),
   which pull requests (Any, Mine, Others, optionally only some repositories `owner/name` or `owner/*`, `!owner/name` or
   `!owner/*` to leave some out, only events by some logins, and **My review**: only while your own review is none,
-  changes requested, approved (also for the push that dismissed your approval), commented, or changes requested or commented), a prompt, a working directory (default `{repo_dir}`, below), the agent and where it opens (the
+  changes requested, approved (also for a push after your review was dismissed: GitHub keeps no verdict of a dismissed one), commented, or changes requested or commented), a prompt, a working directory (default `{repo_dir}`, below), the agent and where it opens (the
   default under Open With, below, or another one). A rule runs at most 3 times per pull request unless you change it
   (1 to 50). When that limit stops an automatic run, a notification says so once per pull request and rule, with
   **Run Anyway** (one more run); every stopped run has a line in Activity. Raise the limit in the rule's settings or with
@@ -282,7 +282,8 @@ your version; it never turns on automatic runs or the search through your agent 
   A run that was missed is caught up: when an automatic review or re-review rule fits a pull request, and for 30 minutes its
   newest commit has had no review of yours, no run and nothing waiting, one run is queued, at most once per commit. The limits,
   the cooldown and stacks apply. What was there before starts nothing: before the update, before you added an account, or while
-  no rule fitted or Run Automations was off. Your own pushes and rules with **Only from** are never caught up.
+  no rule fitted or Run Automations was off. Your own pushes and rules with **Only from** are never
+  caught up. What arrives during a pause is, after it. While a review request is open and you have not reviewed, a later push counts as missed too.
   **Try with Latest Pull Request** runs it right away so you can check the prompt.
 - **Agent hooks**, added from the command line for one pull request or issue, usually by the agent that opened it:
   "resume this session when the pull request is approved or commented on". A hook runs once and is then removed;
@@ -646,7 +647,7 @@ An automation lets an event on GitHub start a process on your Mac, so PullPing k
   follows the one item it was made for.
 - **Agents' automations show.** Automations written by agents are marked CLI in Settings, and the first time one is
   set to run automatically PullPing tells you.
-- **The usual switches apply.** Pause, mute (a muted repository too), snooze, hide and turning an account off stop automations too. An automatic
+- **The usual switches apply.** Pause, mute (a muted repository too), snooze, hide and turning an account off stop automations too. (A review run missed during a pause starts after it.) An automatic
   rule with no logins in "Only from" runs for anyone who can comment on the repository; add logins to narrow it.
 
 #### What a background agent can and cannot do
