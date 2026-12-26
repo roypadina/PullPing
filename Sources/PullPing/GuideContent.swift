@@ -137,7 +137,7 @@ struct GuidePicture: View {
         case .window: window
         case .remindMe: remindMe
         case .agents: agents
-        case .openWithoutShowing: panel(Self.fix, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])
+        case .openWithoutShowing: panel(Self.review, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])
         case .discussion: panel(Self.question)
         case .merged: panel(Self.mergedByOther)
         case .ruleDelay: panel(Self.review, starts: (RunLine(phase: .waiting, text: "Starts at 14:30 · Review for me"), [
@@ -510,7 +510,7 @@ struct GuidePicture: View {
             .frame(width: Theme.panelWidth)
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-            panel(Self.fix, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])  // one target: no chevron
+            panel(Self.review, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])  // one target: no chevron
         }
     }
 }

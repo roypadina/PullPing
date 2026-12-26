@@ -29,8 +29,8 @@ final class ScreenshotRenderTests: XCTestCase {
             try save("notification-banner", panel(PanelModel(pr: pr("PR_1"), events: Array(pr("PR_1").events.suffix(1)), alert: false, account: "@dana"), height: 200),
                      NSSize(width: Theme.panelWidth + 48 + 40, height: 200 + 40))
             try save("notification-alert", panel(PanelModel(pr: pr("PR_2"), events: pr("PR_2").events.filter { $0.kind == .reviewChangesRequested }, alert: true,
-                                                        account: "@dana"), height: 200),
-                     NSSize(width: Theme.panelWidth + 48 + 40, height: 200 + 40))
+                                                        account: "@dana"), height: 240),
+                     NSSize(width: Theme.panelWidth + 48 + 40, height: 240 + 40))
             try save("notification-issue", panel(PanelModel(pr: pr("I_1"), events: pr("I_1").events, alert: false, account: "@dana"), height: 225),
                      NSSize(width: Theme.panelWidth + 48 + 40, height: 225 + 40))
             try save("settings-accounts", AccountsTab(store: store), NSSize(width: 650, height: AccountsTab.height))
@@ -173,11 +173,11 @@ final class ScreenshotRenderTests: XCTestCase {
                                           PanelAction(id: Automation.handlerMenuActionID, title: "More agent options", run: {}, menu: { NSMenu() })])
         let panels = VStack(spacing: 10) {
             // Each card, not its panel's empty room below.
-            NotificationContent(model: resume, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).frame(height: 210, alignment: .top)
-            NotificationContent(model: handle, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).frame(height: 190, alignment: .top)
+            NotificationContent(model: resume, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).frame(height: 240, alignment: .top)
+            NotificationContent(model: handle, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in }).frame(height: 230, alignment: .top)
         }
         .padding(20)
-        try save("notification-agent", panels, NSSize(width: Theme.panelWidth + 48 + 40, height: 210 + 190 + 50))
+        try save("notification-agent", panels, NSSize(width: Theme.panelWidth + 48 + 40, height: 240 + 230 + 50))
     }
 
     /// Main window › Activity, light only: the list column with its day sections and badges.
@@ -409,7 +409,7 @@ final class ScreenshotRenderTests: XCTestCase {
                                             PanelAction(id: UUID(), title: "Open Session", run: {}, symbol: "terminal"),
                                             PanelAction(id: UUID(), title: "Discard", run: {}, symbol: "trash")])
             note.note = ("Review draft ready", "octo-org/gadgets #57 · Bump build tools to 2.4\nSuggests: request changes. \(draft.summary)")
-            try save("notification-draft-ready", panel(note), NSSize(width: Theme.panelWidth + 40, height: Theme.panelHeight + 40))
+            try save("notification-draft-ready", panel(note, height: 180), NSSize(width: Theme.panelWidth + 40, height: 180 + 40))
         }
     }
 
