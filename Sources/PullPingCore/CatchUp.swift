@@ -21,23 +21,29 @@ public enum CatchUp {
                               events: [PREvent], accounts: [Account], sessions: [SessionLink], now: Date, paused: Bool = false) -> [QueuedRun] {
         let known = heads
         let reviews = Set(automations.filter(Stacks.reviews).map(\.id)).union([Automation.handlerID])
+        // A push that starts nothing (mine, my agent's, a quiet bot's) is no missed one.
+        let own = Set(events.filter { $0.isOwn && $0.seeded != true && $0.kind == .newCommits }.map(\.prID))
         let news = Set(events.filter { !$0.isOwn && asks.contains($0.kind) }.map(\.prID))
         var next: [String: SeenHead] = [:], missed: [QueuedRun] = []
         for pr in prs.values.sorted(by: { $0.id < $1.id }) where pr.state == .open && pr.isPullRequest && !pr.headOID.isEmpty && !pr.roles.contains(.author) {
             var head = known?[pr.id].flatMap { $0.oid == pr.headOID ? $0 : nil } ?? SeenHead(oid: pr.headOID, since: now, done: known?[pr.id] == nil)
             defer { next[pr.id] = head }
             if known != nil, news.contains(pr.id) { (head.since, head.done) = (now, false); continue }  // asked for now, also on an older commit
+            if own.contains(pr.id), known?[pr.id]?.oid != pr.headOID { head.done = true }
             guard !head.done else { continue }
-            if busy.contains(pr.id) { head.since = now; continue }
             if pr.myReview?.commitOID == pr.headOID || runs.contains(where: { $0.ok && $0.prID == pr.id && $0.head == pr.headOID && reviews.contains($0.automationID) }) {
                 head.done = true
                 continue
             }
+            // A first review that started moments ago is still at it (`FirstReview.patience`).
+            let reviewing = FirstReview.run(on: pr, automations: automations, runs: runs, now: now).map { now.timeIntervalSince($0.at) < FirstReview.patience } ?? false
+            if busy.contains(pr.id) || reviewing { head.since = now; continue }
             guard !paused, now.timeIntervalSince(head.since) >= after else { continue }  // paused: noted, decided after the pause
             head.done = true
             guard !pr.isDraft, !pr.muted, !pr.hidden, (pr.snoozedUntil ?? .distantPast) <= now,
                   let account = accounts.first(where: { $0.id == pr.accountID }), account.enabled else { continue }
-            for a in automations where a.mode == .auto && !a.isHook && Stacks.reviews(a) && (a.expiresAt ?? .distantFuture) > now {
+            // Who pushed or asked is not known here, so a rule for some people's events (Only from) is left out.
+            for a in automations where a.mode == .auto && !a.isHook && a.actors.isEmpty && Stacks.reviews(a) && (a.expiresAt ?? .distantFuture) > now {
                 guard let event = event(for: a, pr: pr, now: now), AutomationMatcher.matches(a, pr: pr, event: event, me: account.login, sessions: sessions) else { continue }
                 missed.append(QueuedRun(automationID: a.id, event: event))
                 break

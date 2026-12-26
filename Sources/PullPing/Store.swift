@@ -567,7 +567,7 @@ final class Store {
             }
             return []
         }
-        let busy = automationFile.queuedRuns.map(\.event.prID) + (automationFile.waitingRuns + automationFile.stackRuns).map(\.event.prID) + started.map(\.pr.id)
+        let busy = automationFile.queuedRuns.map(\.event.prID) + automationFile.deliveries.map(\.prID) + (automationFile.waitingRuns + automationFile.stackRuns).map(\.event.prID) + started.map(\.pr.id)
         var heads = automationFile.heads
         let missed = CatchUp.missed(heads: &heads, prs: tracked.prs, automations: automationFile.automations, runs: automationFile.runs, busy: Set(busy),
                                     events: events, accounts: accounts, sessions: automationFile.sessions, now: now, paused: isPaused)

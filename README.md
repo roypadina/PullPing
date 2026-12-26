@@ -282,7 +282,7 @@ your version; it never turns on automatic runs or the search through your agent 
   A run that was missed is caught up: when an automatic review or re-review rule fits a pull request, and for 30 minutes its
   newest commit has had no review of yours, no run and nothing waiting, one run is queued, at most once per commit. The limits,
   the cooldown and stacks apply. What was there before starts nothing: before the update, before you added an account, or while
-  no rule fitted or Run Automations was off.
+  no rule fitted or Run Automations was off. Your own pushes and rules with **Only from** are never caught up.
   **Try with Latest Pull Request** runs it right away so you can check the prompt.
 - **Agent hooks**, added from the command line for one pull request or issue, usually by the agent that opened it:
   "resume this session when the pull request is approved or commented on". A hook runs once and is then removed;

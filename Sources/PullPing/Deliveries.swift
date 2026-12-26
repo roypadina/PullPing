@@ -49,6 +49,15 @@ extension Store {
             note(seen, "not delivered: \(seen.ruleName) was turned off")
             return nil
         }
+        // What an event started by itself holds while PullPing is paused, and goes once its pull request is muted; a click still counts.
+        if case .waiting = seen.state, !retry, seen.event != nil, seen.ruleID != Automation.handlerID {
+            if isPaused { return nil }
+            if tracked.prs[seen.prID]?.muted == true {
+                automationStore.mutate { $0.deliveries.removeAll { $0.key == seen.key } }
+                note(seen, "not delivered: it is muted")
+                return nil
+            }
+        }
         let desk = desk, error: String? = seen.runID.flatMap { launchErrors[$0] }, at = deliveryClock()
         guard let (r, actions) = await Task.detached(operation: { desk.look(seen, retry: retry, launchError: error, now: at) }).value else { return nil }
         for action in actions { await perform(action, r) }

@@ -304,6 +304,27 @@ final class StoreDeliveryTests: StoreQACase {
         evidence("then-after-link.txt", "new inbox \(Live.inbox(of: process.pid, in: live).map(\.id)); \(states(store))")
     }
 
+    func test_N14_aWaitingEventHoldsDuringAPauseAndGoesWhenItsPullRequestIsMuted() async throws {
+        let (store, r) = linkedStore()
+        try open(connected: false)
+        await start(store, r, "rr1")
+        XCTAssertEqual(store.automationStore.load().deliveries.count, 1, "HARNESS: one waits")
+        try FileManager.default.removeItem(at: live)  // its session closes
+        store.settings.pausedUntil = Date(timeIntervalSinceNow: 3600)
+        await settle(store, looks: 4)
+        XCTAssertTrue(captured.plans.isEmpty, "nothing opens while paused")
+        XCTAssertEqual(store.automationStore.load().deliveries.count, 1, "and it is kept")
+
+        store.settings.pausedUntil = nil
+        store.setMuted([Self.prID], true)
+        for _ in 0..<100 where store.tracked.prs[Self.prID]?.muted != true { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.tracked.prs[Self.prID]?.muted, true, "HARNESS: muted")
+        await settle(store, looks: 4)
+        XCTAssertTrue(captured.plans.isEmpty && store.automationStore.load().deliveries.isEmpty, "muted: dropped")
+        let said = await lines(store)
+        XCTAssertTrue(said.contains { $0.contains("it is muted") }, "\(said)")
+    }
+
     func testATakeOverThatDoesNotStartGivesTheEventBack() async throws {
         let (store, r) = linkedStore()
         try open(connected: false)

@@ -22,7 +22,8 @@ enum FirstReview {
     /// I reviewed it.
     static func run(on pr: TrackedPR, automations: [Automation], runs: [RunRecord], now: Date) -> RunRecord? {
         guard !pr.isDiscussion, MyReviewCondition.notReviewed.holds(pr.myReview?.state), !pr.roles.contains(.author) else { return nil }
-        let rules = Set(automations.filter { !$0.isHook && Stacks.reviews($0) && ($0.myReview ?? .notReviewed) == .notReviewed }.map(\.id))
+        // After a dismissed review only a rule for pull requests without my review starts a first review again.
+        let rules = Set(automations.filter { !$0.isHook && Stacks.reviews($0) && ($0.myReview == .notReviewed || $0.myReview == nil && pr.myReview == nil) }.map(\.id))
         return runs.last { $0.ok && $0.prID == pr.id && rules.contains($0.automationID) && now.timeIntervalSince($0.at) < AutomationMatcher.waitLimit && isMissing(pr, since: $0.at) }
     }
 

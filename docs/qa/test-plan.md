@@ -453,6 +453,13 @@ Pushing an event into an open session, resuming a closed one, and saying so when
 - Evidence: `ClaudeSessions.swift` (`configDirectories`), `DeliveryDesk.swift` (`running`); behaviour "PullPing sees open sessions under every `~/.claude*` folder"; no test names a `.claude-*` folder.
 - Status when built: GUARD.
 
+#### N-14 | P1 | it | GUARD | A waiting event holds during a pause and goes when its pull request is muted
+- Given: an event waits for a session that is open without a connection.
+- When: the session closes while PullPing is paused; later the pull request is muted.
+- Then: nothing opens while paused and the event stays; muted, it is dropped with a line in Activity.
+- Discriminates: paused keeps, muted drops.
+- Evidence: independent check.
+
 ### V — Upgrade from 0.14.1
 Old settings, rules and state keep working: nothing lost, nothing starts, no alert storm. Fixtures are written in 0.14.1's shape with made-up values.
 
@@ -586,6 +593,27 @@ When an automatic run starts, waits or is skipped: first reviews, missed commits
 - Discriminates: first seen during the pause against first seen after it without an event (A-03).
 - Evidence: fix review of F-2.
 
+#### A-10 | P0 | unit | GUARD | A rule for some people's events is never caught up
+- Given: an automatic review rule with Only from; a new commit nobody handled.
+- When: checks 30 and 90 minutes later.
+- Then: no run; the same rule without Only from gets one.
+- Discriminates: with and without Only from.
+- Evidence: independent check: the catch-up event named the author as the actor.
+
+#### A-11 | P0 | unit | GUARD | My own push is no missed run
+- Given: a review rule; the new commit is mine or my agent's.
+- When: checks 30 and 90 minutes later.
+- Then: no run; a push without an event of mine gets one.
+- Discriminates: own push against an unknown one.
+- Evidence: independent check.
+
+#### A-12 | P0 | unit | GUARD | A push right after a first review started waits for that review
+- Given: only a review-request rule; its run started, no review posted; the author pushes.
+- When: checks up to two hours later.
+- Then: nothing in the review's first 30 minutes nor in the 30 after them, then one run.
+- Discriminates: with the running review and without a run.
+- Evidence: independent check.
+
 ### K — New look
 The redrawn panel and notifications, judged from off-screen pictures.
 
@@ -641,16 +669,16 @@ Each batch is one implementer run and one local commit; `qa.sh` is green after e
 | Later | S-10, S-11, S-12, S-13 | `Tests/PullPingScreenshotTests/StoreFocusQATests.swift` | H2, H3 |
 | Connection (not built) | N-01, N-02, N-03, N-04, N-05, N-06, N-07, N-08 | `Tests/PullPingCoreTests/{Delivery,Live,LiveHook}Tests.swift` (exist, without scenario IDs), `Tests/e2e/` | temporary live folder |
 
-Counts: 58 scenarios; priority: P0 40, P1 16, P2 2. Labels: CONTRACT 2, DECISION 3, DEFERRED 5, GUARD 48. Layers: agent 2, it 19, live 2, manual 5, unit 30.
+Counts: 62 scenarios; priority: P0 43, P1 17, P2 2. Labels: CONTRACT 2, DECISION 3, DEFERRED 5, GUARD 52. Layers: agent 2, it 20, live 2, manual 5, unit 33.
 
 **0.15.0 round.** The first round's rows above are history: its S-10 to S-13 are built, N-01 to N-06 move into B6 and the run outside batches, and there is no S-09 (the number was never used, so no row is missing). Headers of the IDs below are `DEFERRED` until their batch is built.
 
 | Batch | IDs | Files | Harness |
 |---|---|---|---|
 | B4 upgrade and settings | V-01, V-02, V-03, V-04, V-05, V-06 | `Scripts/qa.sh` (CONFIG), `Tests/PullPingCoreTests/UpgradeQATests.swift` (new), `Fixtures/v0141-{settings,state}.json`, `Tests/PullPingScreenshotTests/StoreUpgradeQATests.swift` (V-02, new), `SettingsCatalogTests.swift` (clean-up only); fix if V-05 confirms: sort the lists in `SettingsFile.swift` | H5, H6, H7 |
-| B5 automations | A-01, A-02, A-03, A-04, A-05, A-06, A-07, A-08, A-09 (the P0s first) | `Tests/PullPingCoreTests/AutomationsQATests.swift` (new), `Tests/PullPingScreenshotTests/StoreUpgradeQATests.swift` or a new Store file (A-05, A-06); code under test: `FirstReview.swift`, `AutomationMatcher.swift`, `CatchUp.swift`, `Store.swift` | none new |
+| B5 automations | A-01, A-02, A-03, A-04, A-05, A-06, A-07, A-08, A-09, A-10, A-11, A-12 (the P0s first) | `Tests/PullPingCoreTests/AutomationsQATests.swift` (new), `Tests/PullPingScreenshotTests/StoreUpgradeQATests.swift` or a new Store file (A-05, A-06); code under test: `FirstReview.swift`, `AutomationMatcher.swift`, `CatchUp.swift`, `Store.swift` | none new |
 | B6 live connection | N-01, N-02, N-03, N-04, N-09, N-10 | `DeliveryTests.swift` (N-01 on `testStateTable`, N-02 on `testAnOpenConversationIsNeverResumed`), `LiveTests.swift` (N-03 on `testAnIdIsDeliveredOnceAlsoToAnotherAgent`, extended to the steps of its body), `LiveHookTests.swift` (N-04), `StoreDeliveryTests.swift` (N-09, N-10): rename the named test to the scenario's name, do not copy it | H8 |
-| B7 seams and look | N-11, N-12, N-13, K-01 | `Tests/PullPingCoreTests/ConnectionQATests.swift` (N-11, N-13, new), `StoreDeliveryTests.swift` (N-12); K-01 runs `LookRenderTests` as it is, no file of the new look is edited | none new |
+| B7 seams and look | N-11, N-12, N-13, N-14, K-01 | `Tests/PullPingCoreTests/ConnectionQATests.swift` (N-11, N-13, new), `StoreDeliveryTests.swift` (N-12); K-01 runs `LookRenderTests` as it is, no file of the new look is edited | none new |
 | Outside batches | N-05, N-06 (`live`, `Tests/e2e/run.sh`: starts real Claude sessions, the lead decides), N-07, N-08 (`manual`) | — | run by the lead or the owner |
 
 0.15.0 counts: 25 scenarios (19 new, N-01 to N-06 adopted). New: P0 15, P1 4; expected labels: XFAIL-C 2, XFAIL-S 4, DECISION 1, GUARD 12. Whole plan: see the headers. Built in B6: N-09 (GUARD), and N-01 to N-04 of the adopted six. B7: N-11, N-12, N-13 (GUARD).

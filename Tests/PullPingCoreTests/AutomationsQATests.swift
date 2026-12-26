@@ -110,6 +110,35 @@ final class AutomationsQATests: QACase {
         XCTAssertEqual(check(120, paused: false), [], "once")
     }
 
+    /// Catch-up over a known pull request that got a new commit at minute 1: how many runs each check queues.
+    private func after(_ rules: [Automation], _ checks: [Double], runs: [RunRecord] = [], events: [PREvent] = [], roles: Set<Role> = [.reviewRequested]) -> [Int] {
+        var heads: [String: SeenHead]? = ["PR_1": SeenHead(oid: "a1", since: t0, done: true)]
+        return checks.map { n in
+            CatchUp.missed(heads: &heads, prs: byID([pr("b2", roles: roles)]), automations: rules, runs: runs, busy: [], events: n == checks[0] ? events : [],
+                           accounts: [account], sessions: [], now: minutes(n)).count
+        }
+    }
+
+    func test_A10_aRuleForSomePeoplesEventsIsNeverCaughtUp() {
+        var some = first
+        some.actors = ["alice"]
+        XCTAssertEqual(after([some], [1, 32, 90]), [0, 0, 0], "who pushed is not known, and the rule asks")
+        XCTAssertEqual(after([first], [1, 32, 90]), [0, 1, 0], "the same rule for everyone")
+    }
+
+    func test_A11_myOwnPushIsNoMissedRun() {
+        var push = event(.newCommits, at: minutes(1))
+        push.isOwn = true
+        XCTAssertEqual(after([first], [1, 32, 90], events: [push]), [0, 0, 0])
+        XCTAssertEqual(after([first], [1, 32, 90]), [0, 1, 0], "a push nobody told about")
+    }
+
+    func test_A12_aPushRightAfterAFirstReviewStartedWaitsForThatReview() {
+        let running = [record(first, at: minutes(0.5))]
+        XCTAssertEqual(after([first], [1, 29, 32, 58, 60, 120], runs: running), [0, 0, 0, 0, 1, 0], "30 minutes for the review, then 30 for the push")
+        XCTAssertEqual(after([first], [1, 29, 32]), [0, 0, 1], "without a run, 30 minutes after the push")
+    }
+
     // MARK: A-03, A-04
 
     private func catchUp(_ heads: inout [String: SeenHead]?, _ prs: [TrackedPR], _ rules: [Automation], at now: Date,
