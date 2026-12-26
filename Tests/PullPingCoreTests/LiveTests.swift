@@ -416,6 +416,20 @@ final class LiveTests: LiveCase {
         XCTAssertFalse(hostile.error.contains("\n"))
     }
 
+    /// In an agent's sandbox that lets it write in the live folder only, as docs/agent-setup.md says to set it.
+    func testShowWorksInsideASandbox() throws {
+        let me = try agent(process: LiveProcess(getpid())), id = event(1).id, out = Pipe(), err = Pipe()
+        try Live.push(event(1), to: me, in: live)
+        _ = Live.take(event(1), by: "listener", for: me, now: t0, in: live)
+        let real = try XCTUnwrap(realpath(live.path, nil)); defer { free(real) }  // /private/var: a sandbox profile knows no symlinks
+        let profile = "(version 1)(allow default)(deny file-write*)(allow file-write* (subpath \"\(String(cString: real))\"))"
+        let show = try child("/usr/bin/sandbox-exec", ["-p", profile, binary(), "live", "show", id], output: out, error: err)
+        show.waitUntilExit()
+        XCTAssertEqual(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .newlines), "Do it.",
+                       String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+        XCTAssertEqual(Live.state(of: id, agentPid: me.pid, in: live), .read)
+    }
+
     func testStatus() throws {
         let a = try agent()
         AutomationStore(url: dir.appendingPathComponent("automations.json")).mutate {

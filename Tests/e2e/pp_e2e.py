@@ -373,10 +373,11 @@ def s_fetch(w, s):
 
 
 def s_sandbox(w, s):
-    """The agent's shell is sandboxed: the first `live show` can't write its receipt, so the agent runs it again outside."""
+    """The agent's shell is sandboxed, with the live folder allowed as docs/agent-setup.md says: `live show` works inside it."""
     plain = w.flags
-    w.flags = lambda plugin=True: [x.replace("{", '{"sandbox":{"enabled":true},', 1) if x.startswith("{") else x for x in plain(plugin)]
-    return s_fetch(w, s)
+    settings = '{"sandbox":{"enabled":true,"filesystem":{"allowWrite":[%s]}},' % json.dumps(w.live)
+    w.flags = lambda plugin=True: [x.replace("{", settings, 1) if x.startswith("{") else x for x in plain(plugin)]
+    return s_fetch(w, s) and "write the read receipt" not in open(s.tpath()).read()
 
 
 def s_monkill(w, s):

@@ -325,11 +325,22 @@ public enum Live {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 
-    /// Whole files only: a temporary file (0600), then a rename.
+    /// Whole files only: a temporary file (0600), then a rename. `open`, not `FileManager.createFile`: that writes outside the folder too,
+    /// so an agent's sandbox refuses it even where the folder is allowed.
     static func write(_ data: Data, to file: URL) throws {
         try makeFolder(of: file)
         let temp = file.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString)").path
-        guard FileManager.default.createFile(atPath: temp, contents: data, attributes: [.posixPermissions: 0o600]), rename(temp, file.path) == 0 else {
+        let fd = open(temp, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        do {
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+            defer { close(fd) }
+            try handle.write(contentsOf: data)
+        } catch {
+            unlink(temp)
+            throw error
+        }
+        guard rename(temp, file.path) == 0 else {
             unlink(temp)
             throw CocoaError(.fileWriteUnknown)
         }

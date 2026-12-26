@@ -156,8 +156,9 @@ resume) one that does not.
 
 Then ask: "Let Claude Code run `pullping live` commands without asking you each time? (default: no)". Only on a yes,
 add `Bash(pullping live:*)` to `permissions.allow` in `~/.claude/settings.json` with your own file tools. With Claude Code's
-sandbox in strict mode, `pullping live show` also needs `~/Library/Application Support/PullPing/live` in
-`sandbox.filesystem.allowWrite`.
+sandbox on, also offer to add `~/Library/Application Support/PullPing/live` to `sandbox.filesystem.allowWrite` there:
+`pullping live show` notes in that folder that the event was read. Without it the agent has to run the command again outside
+the sandbox; strict mode forbids that, and some agents rightly won't. The event then stays unread, and PullPing says so.
 
 In a session that has the plugin, check the connection:
 
