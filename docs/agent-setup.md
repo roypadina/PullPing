@@ -104,7 +104,7 @@ Check: `pullping automations folders list` ends with `repos scanned: N`. When N 
 
 Ask: "Turn on the Handle with Agent button on notifications? (default: yes)". Then ask: "On which notifications?
 (default: comments, mentions, review requests, reviews, assignments, CI failed, ready for review, reopened, new
-issues)".
+issues, new discussions)".
 `pullping kinds` lists the names.
 
 ```bash

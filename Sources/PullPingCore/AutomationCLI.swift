@@ -374,7 +374,8 @@ public enum AutomationCLI {
         Options for set (only the given ones change; "" clears --command and --custom-command):
           --on <kind,…|all>                   the notifications that show the buttons (pullping kinds; reviewRequested
                                               covers its reminders); default all but ciPassed, newCommits,
-                                              convertedToDraft, merged, closed, retitled, labeled, answered
+                                              conflicts, readyToMerge, convertedToDraft, merged,
+                                              closed, retitled, labeled, answered
           --applies-to <involved,issues,discussions>
                                               the kinds of item that get the buttons and the menu item; default
                                               involved,issues (discussions only once you add them)

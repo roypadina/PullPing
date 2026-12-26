@@ -36,13 +36,13 @@ enum GuideApp {
                   title: "Add your GitHub accounts",
                   text: "In Settings › Accounts, click Add Account… and choose Sign in with GitHub or Personal Access Token. Add a work account too and give each one a label. Tokens are stored in your login keychain.",
                   picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts),
-        GuidePage(tour: "needs-me", introduced: "0.8.0", updated: "NEXT", changed: "New: Waiting for My Reply. These issues and discussions count in the menu bar number too.",
+        GuidePage(tour: "needs-me", introduced: "0.8.0", updated: "0.15.0", changed: "New: Waiting for My Reply. These issues and discussions count in the menu bar number too.",
                   title: "Needs Me shows whose turn it is",
                   text: "Needs Me lists what waits on you: reviews asked of you, your pull requests to fix or merge, mentions, assignments, and issues in your repositories waiting for your reply. A dot marks what you haven't opened yet.",
                   picture: "Needs Me: a review request, a pull request with changes requested and one ready to merge.", art: .needsMe),
-        GuidePage(tour: "notifications", introduced: "0.8.0", updated: "NEXT", changed: "Updates tell you when someone else merges, closes or reopens your pull request or issue.",
+        GuidePage(tour: "notifications", introduced: "0.8.0", updated: "0.15.0", changed: "Updates tell you when someone else merges, closes or reopens your pull request or issue.",
                   title: "A notification means it needs you",
-                  text: "A panel appears at the top right when something needs you, and its Next line says what to do. Updates, such as someone merging your pull request, are banners. Settings › Notifications sets Off, Banner or Alert for each.",
+                  text: "A panel appears at the top right when something needs you and says what happened and what to do. Updates, such as someone merging your pull request, are banners. Settings › Notifications sets Off, Banner or Alert for each.",
                   picture: "A notification panel: a review request.", art: .notifications),
         GuidePage(tour: "pop-up-style", introduced: "0.9.0", updated: "0.11.0", changed: "Every case is an Island now, with the repository, branch and what was said.",
                   title: "Choose how notifications look",
@@ -65,10 +65,14 @@ enum GuideApp {
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
     /// standard page that points existing users at the tour.
     static let news: [GuidePage] = [
-        GuidePage(news: "guide", introduced: "0.8.0",
-                  title: "New: the PullPing Guide",
-                  text: "A short guide walks through the panel, accounts, notifications, the window, reminders and agents. Open it any time from PullPing Guide in the icon's menu, the Help menu, About or Settings › General.",
-                  picture: "The first page of the PullPing Guide: the menu bar icon and its panel.", art: .menuBar, guide: "menu-bar"),
+        GuidePage(news: "new-look", introduced: "0.15.0",
+                  title: "A new look for the panel and pop-ups",
+                  text: "The panel says in one sentence what needs you, and its first item says what to do next. Each circle's colour says whose turn it is, its icon what kind of item it is. Click an item for its details and buttons.",
+                  picture: "The menu bar icon with 3 waiting, and its panel with a review request and a pull request to fix.", art: .menuBar, guide: "menu-bar"),
+        GuidePage(news: "waiting-reply", introduced: "0.15.0",
+                  title: "See what waits for your reply",
+                  text: "Needs Me now lists open issues and discussions in your repositories where someone else wrote last, until you reply. The menu bar number can go up once with this update. Settings › Menu Bar can turn them off.",
+                  picture: "Needs Me: an issue waiting for a reply.", art: .waitingReply, guide: "needs-me"),
         GuidePage(news: "pop-up-styles", introduced: "0.9.0",
                   title: "New pop-up styles",
                   text: "Notifications come in three styles: Hairline is a plain card, Capsule a one-line pill and Island a card in PullPing's sky colours. Point at a Capsule to open it, or pin it open. Two or more at once share one card, newest first.",
@@ -89,19 +93,19 @@ enum GuideApp {
                   text: "Snooze ⌄ on a pop-up hides it and shows the same pop-up again in 15 minutes, an hour, three hours or tomorrow at 9:00. When it changes waits for the next update; Mute this PR… silences it.",
                   picture: "A notification panel: a review request, with Open, Snooze and Mute PR.", art: .notifications,
                   guide: "remind-me"),
-        GuidePage(news: "discussions", introduced: "NEXT",
+        GuidePage(news: "discussions", introduced: "0.15.0",
                   title: "Discussions have a list of their own",
                   text: "Turn on Track discussions in Settings › Notifications to follow the discussions in the repositories you watch. New ones are a banner; replies notify where you take part. Your agent can draft a reply, and only you post it.",
                   picture: "A notification: a reply to a discussion, with Open, Snooze and Mute Discussion.", art: .discussion, guide: "notifications"),
-        GuidePage(news: "updates", introduced: "NEXT",
+        GuidePage(news: "updates", introduced: "0.15.0",
                   title: "Know when someone merges or closes it",
                   text: "Someone else merging, closing or reopening your pull request or issue now shows a banner. Settings › Notifications › Updates picks the events, such as pushes and CI results, or turns them off.",
                   picture: "A notification: a pull request merged by someone else, with Nothing to do as its next step.", art: .merged, guide: "notifications"),
-        GuidePage(news: "rule-delay", introduced: "NEXT",
+        GuidePage(news: "rule-delay", introduced: "0.15.0",
                   title: "A rule can wait before it starts",
                   text: "Wait before starting, in the rule editor, holds an automatic run for minutes, hours or up to 7 days. Then it starts only if the pull request still asks for it. Run Now and Cancel are on its pop-up and in its details.",
                   picture: "A review request whose pop-up says when its automation starts, with Run Now and Cancel.", art: .ruleDelay, guide: "agents"),
-        GuidePage(news: "rules-wait", introduced: "0.14.0", updated: "NEXT", changed: "New events now go into the session that is already open.",
+        GuidePage(news: "rules-wait", introduced: "0.14.0", updated: "0.15.0", changed: "New events now go into the session that is already open.",
                   title: "Events reach your open session",
                   text: "A new event goes straight into the open session for its pull request; a closed one is resumed. A notice says when a question is open there or it cannot be reached, with Retry or Handle with Another Session. Needs the plugin.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents),
@@ -109,7 +113,7 @@ enum GuideApp {
                   title: "Open without showing",
                   text: "Automatic runs open their session without bringing its app forward. The eye button on a pop-up and Open Without Showing in the menus do the same for a click. Settings › Automations › Automatic runs can show it instead.",
                   picture: "A notification with Handle with Agent and, next to it, the eye button that opens the session without showing it.", art: .openWithoutShowing),
-        GuidePage(news: "fixes", introduced: "0.13.2", updated: "NEXT", changed: "Lists the fixes in this update",
+        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.15.0", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
                   text: "A push soon after a run, or during a first review, is no longer lost. A rule that stops after failed starts or at its run limit says so. Missing GitHub permissions are named as such.",
                   picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
@@ -117,7 +121,7 @@ enum GuideApp {
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupStyles, popupLadder, popupDigest, openWithoutShowing, discussion, merged, ruleDelay }
+enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupStyles, popupLadder, popupDigest, openWithoutShowing, discussion, merged, ruleDelay, waitingReply }
 
 /// One page's picture: PullPing's own rows and notification panels with made-up pull requests, or a drawn copy of a
 /// menu, the sidebar or a form with the app's real labels. Never the user's accounts or pull requests, inert, fits 512 × 250.
@@ -139,6 +143,7 @@ struct GuidePicture: View {
         case .ruleDelay: panel(Self.review, starts: (RunLine(phase: .waiting, text: "Starts at 14:30 · Review for me"), [
             PanelAction(id: Automation.handlerID, title: "Run Now", run: {}, symbol: "play.fill"), PanelAction(id: Automation.handlerID, title: "Cancel", run: {}),
         ]))
+        case .waitingReply: waitingReply
         case .popupStyles: popupStyles
         case .popupLadder: popupLadder
         case .popupDigest: popup(.review, .digest, scale: 0.35, rows: 4, open: 0)
@@ -147,7 +152,7 @@ struct GuidePicture: View {
 
     // MARK: made-up data
 
-    private static let now = Date(timeIntervalSince1970: 1_796_000_000)
+    private static let now = Date()  // the pop-ups count their ages from the real clock
     private static let account = UUID(uuidString: "00000000-0000-4000-8000-0000000000a1")!
 
     private static func pr(_ id: String, _ repo: String, _ number: Int, _ title: String, author: String, roles: Set<Role>,
@@ -198,6 +203,14 @@ struct GuidePicture: View {
     private static let question = pr("G4", "acme/api", 57, "How do I raise the export limit?", author: "alex", roles: [.author]) {
         ($0.isDiscussion, $0.category) = (true, "Q&A")
         $0.events = [event("reply:G4a", "G4", .comment, "riley", minutesAgo: 6, "Set EXPORT_LIMIT, then restart the worker.")]
+    }
+
+    /// An issue in your repository where someone else wrote last, already read.
+    private static let unanswered = pr("G6", "acme/web-app", 88, "Export button does nothing in Safari", author: "riley", roles: []) {
+        ($0.isIssue, $0.watched, $0.ci) = (true, true, .none)
+        $0.lastWord = LastWord(login: "riley", at: now.addingTimeInterval(-3 * 3600), waits: true, seen: now)
+        $0.events = [event("G6a", "G6", .comment, "riley", minutesAgo: 180, "Any news on this?")]
+        $0.lastReadAt = now
     }
 
     private static let mergedByOther = pr("G5", "acme/web-app", 471, "Remove the old theme switch", author: "alex", roles: [.author]) {
@@ -309,6 +322,17 @@ struct GuidePicture: View {
                 header("Your Pull Requests", 2)
                 row(Self.fix)
                 row(Self.merge)
+            }
+            .padding(10)
+        }
+        .frame(width: 440)
+    }
+
+    private var waitingReply: some View {
+        card {
+            VStack(alignment: .leading, spacing: 4) {
+                header("Waiting for My Reply", 1)
+                row(Self.unanswered)
             }
             .padding(10)
         }

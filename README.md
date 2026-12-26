@@ -48,12 +48,12 @@ brew install --cask roypadina/tap/pullping
 - **Sorted by whose turn it is.** **Needs Me** lists what waits on you, oldest first: reviews and re-reviews asked of you, your pull requests to fix (changes requested, CI failed, conflicts) or to merge, mentions, assignments and new comments. **My Pull Requests** splits into Your Turn, Waiting on Others (reviewers, CI, auto-merge) and Drafts; **Reviews** into Needs Your Review, Team Requests and Reviewed; then **Issues**, **Watching**, **Closed** and **Muted & Hidden**. Each row has one status chip that says why it is there ("Re-review · 2 pushes since your review", "Changes requested by @carol", "Approved · Ready to merge", "Waiting on @alice, @bob"), plus CI, an unread dot and the latest activity.
 - **Re-reviews you would miss.** A pull request you reviewed comes back to Needs Me when you are asked again, or when you requested changes and the author pushed since, even if they forgot to ask.
 - **Menu-bar panel.** Needs Me by default, with what waits on others and what you reviewed one click away; the filter picks any other row. Switch between All accounts and each account. Right-click the icon for Refresh, Mark All as Read, Pause Notifications, Settings and Quit.
-- **A count that means something.** By default the menu-bar number is the Needs Me list: review and re-review requests, unread assignments and mentions, your own pull requests with changes requested, failed CI, conflicts, new comments, or ready to merge, new issues in your repositories, and new comments on issues you opened, are assigned to or that are in your repositories. The panel header spells it out ("2 to review · 1 ready to merge"). Settings → Menu Bar → Count in the Menu Bar picks which of these count (team review requests have their own switch), or count everything unread, or show no number.
-- **Numbers and dots.** Every account, filter and sidebar row shows how many items need you (a number) and whether something there happened that you haven't opened yet (a dot), and so does the menu-bar icon. Opening an item clears its dot; opening the panel doesn't.
+- **A count that means something.** By default the menu-bar number is the Needs Me list: review and re-review requests, unread assignments and mentions, your own pull requests with changes requested, failed CI, conflicts, new comments, or ready to merge, new issues in your repositories, and new comments on issues you opened, are assigned to or that are in your repositories. The panel's header says it in one sentence ("10 of 20 need you") and splits it ("1 to fix · 8 your turn · 1 ready"). Settings → Menu Bar → Count in the Menu Bar picks which of these count (team review requests have their own switch), or count everything unread, or show no number.
+- **Numbers and dots.** Every account and sidebar row shows how many items need you (a number) and whether something there happened that you haven't opened yet (a dot), and so does the menu-bar icon. The panel's filters show how many items each list holds. Opening an item clears its dot; opening the panel doesn't.
 - **Main window.** Mail-style sidebar: the same rows for All Accounts and for each account, with counts of what is your turn and a dot for new activity, search across every row, and a detail view with whose turn it is, reviewers (and the commit each reviewed), checks and the recent activity of the selected pull request. Prefer one inbox per account? Settings → General → Inbox → Per account.
 - **Phone notifications** through [ntfy](https://ntfy.sh), chosen per kind of event, separately from the desktop panels.
 - **Agent automations.** Start Claude Code or Codex in a terminal when a pull request event arrives: rules you write in Settings, or hooks an agent attaches from the command line ("resume this session when the pull request is approved"). Asks first by default. With the Claude Code plugin, new activity reaches the open session that handles the pull request.
-- **Background reviews, posted only by you.** Optionally, your agent reviews or summarizes a pull request (or triages a new issue) without a terminal, with read-only tools, and hands you a draft: you edit it and click Post (comment, request changes or approve; a comment on an issue). Nothing reaches GitHub without that click.
+- **Background reviews, posted only by you.** Optionally, your agent reviews or summarizes a pull request (or triages a new issue) without a terminal, with read-only tools, and hands you a draft: you edit it and click Post (comment, request changes or approve; a comment on an issue or discussion). Nothing reaches GitHub without that click.
 - **Notifications only when something needs you.** A small panel appears at the top right when a review is asked of you, your pull request needs a fix or is ready to merge, or you are mentioned or assigned. It never takes keyboard focus and is grouped per pull request. Merges, passing CI, new commits and the rest go to Activity without a notification. Pick Off, Banner (hides itself) or Alert (stays) for each reason. Panels come in three pop-up styles (Hairline, Capsule, Island) chosen per kind of notification, and two or more at once arrive as one group: a single card, click a row to open it.
 - **Activity.** Everything PullPing saw and did, in one list: every event, whether it notified you or went to your phone, plus every automation run. Filter it, and see what is new since your last look.
 - **Review reminders.** While a review or re-review waits on you, PullPing nudges you again every so often until you review, the request is removed, or the pull request is merged or closed.
@@ -186,7 +186,7 @@ app is never interrupted. Everything else is listed in [Activity](#activity) wit
 - **Updates:** the checklist in **Settings → Notifications** is one list for every repository. A repository can have its own: `pullping settings set updateKindsByRepo '{"octo-org/widgets":["merged","closed"]}' --merge` (`owner/*` works too; the repository's own list wins). An update never puts an item in Needs Me.
 - **The panel's title says what is asked of you:** "Review requested", "Re-review needed", "Changes requested", "CI failed", "Ready to merge"…
 - **One panel per pull request.** Several events on the same pull request merge into one panel.
-- **Pop-up styles:** **Island** (a card in PullPing's sky colours, the default for every kind of notification), **Hairline** (the same card, plain) or **Capsule** (a one-line pill that opens when you point at it), chosen per kind of notification in **Settings → Pop-ups**, with Preview and Restore Defaults. Each pop-up says who did what and where: the repository, branch, who said it and what (your @login highlighted), then a **Next:** line with what it needs from you (or "Nothing to do"), with a detail card when you point at it and a **Snooze ⌄** menu that brings it back later. State is always a symbol and a word, never colour alone.
+- **Pop-up styles:** **Island** (a card in PullPing's sky colours, the default for every kind of notification), **Hairline** (the same card, plain) or **Capsule** (a one-line pill that opens when you point at it), chosen per kind of notification in **Settings → Pop-ups**, with Preview and Restore Defaults. Each pop-up says who did what and where: the repository, branch, who said it and what (your @login highlighted), then a **Next:** line when what to do is not plain from the title (or "Nothing to do"), with a detail card when you point at it and a **Snooze ⌄** menu that brings it back later. State is always a symbol and a word, never colour alone.
 - **Group:** when two or more notifications are on screen together, they share one card that never moves other windows: newest first, one row per pull request, issue or PullPing message, up to five rows plus "+N more" and **Open PullPing**. A closed row shows the title, repository and branch; click it to open it in place and see what was said and its buttons (**Open** or **Run**, **Snooze ⌄**, **Mute**); changes requested, CI failures, conflicts, Run offers and PullPing's own messages start open. **Settings → Pop-ups → Updates in a group**: **Click to expand** (default) or **Always expanded**. The header has **Dismiss All** (clears every update, also those under "+N more") and each row has its own ✕. A single notification keeps its own style.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/notification-digest-dark.png"><img src="docs/screenshots/notification-digest.png" width="460" alt="A group of five pull request updates, newest first: each row with its state, repository and title; the changes-requested and Run Deploy Preview rows open with their buttons; Open PullPing at the bottom"></picture></p>
@@ -205,7 +205,7 @@ app is never interrupted. Everything else is listed in [Activity](#activity) wit
 
 ### Discussions
 
-**Settings → Notifications → Track discussions** (off by default) follows the open discussions in your watched
+**Settings → Notifications → Track discussions in watched repositories** (off by default) follows the open discussions in your watched
 repositories, the same list as the watched issues (**Settings → Repositories**). They get a list of their own: Started by
 Me, Taking Part and In Watched Repositories. A new discussion by a person is a banner; comments and replies notify where
 you started it or wrote in it, mentions always; the rest of a discussion you only watch shows as a dot and in Activity.
@@ -222,7 +222,7 @@ What was open before you turned it on is listed quietly.
 A section of Needs Me with the open issues and discussions in repositories you own where someone else wrote last. Reading
 one doesn't take it off; your reply, closing it, or Mute does. Bots don't count, unless you turn on **Settings →
 Notifications → Count issues opened by bots**: then an issue a bot opened and nobody answered is listed too, such as a bug
-report an app filed. It never notifies, and **Settings → Menu Bar** leaves it out of the count.
+report an app filed. It never notifies. **Settings → Menu Bar** has a switch that takes the section out of Needs Me and out of the count.
 
 ### Activity
 
@@ -256,8 +256,9 @@ Codex: it reads PullPing's own setup guide and asks you one question at a time.
 ```
 Set up PullPing agent automations with me. Run `pullping setup guide` (the app itself:
 /Applications/PullPing.app/Contents/MacOS/PullPing setup guide), read all of it, then follow it step by step:
-ask me each question, apply my answers with the pullping commands it lists, and verify at the end. Do not turn on
-anything that runs automatically, reads my agent history or posts to GitHub unless I say yes to that exact question.
+ask me each question, apply my answers with the pullping commands it lists, and verify at the end. It includes the
+Claude Code plugin that keeps a live connection to PullPing. Do not turn on anything that runs automatically, reads
+my agent history or posts to GitHub unless I say yes to that exact question.
 ```
 
 The guide is also on GitHub: [`docs/agent-setup.md`](docs/agent-setup.md). **Settings → Automations → Copy Setup
@@ -269,7 +270,7 @@ your version; it never turns on automatic runs or the search through your agent 
 - **Rules**, in **Settings → Automations → Add Rule…**: the kinds of event (comment, CI failed, review approved, …),
   which pull requests (Any, Mine, Others, optionally only some repositories `owner/name` or `owner/*`, `!owner/name` or
   `!owner/*` to leave some out, only events by some logins, and **My review**: only while your own review is none,
-  changes requested, approved, commented, or changes requested or commented), a prompt, a working directory (default `{repo_dir}`, below), the agent and where it opens (the
+  changes requested, approved (also for the push that dismissed your approval), commented, or changes requested or commented), a prompt, a working directory (default `{repo_dir}`, below), the agent and where it opens (the
   default under Open With, below, or another one). A rule runs at most 3 times per pull request unless you change it
   (1 to 50). When that limit stops an automatic run, a notification says so once per pull request and rule, with
   **Run Anyway** (one more run); every stopped run has a line in Activity. Raise the limit in the rule's settings or with
@@ -280,7 +281,8 @@ your version; it never turns on automatic runs or the search through your agent 
   runs again, once.
   A run that was missed is caught up: when an automatic review or re-review rule fits a pull request, and for 30 minutes its
   newest commit has had no review of yours, no run and nothing waiting, one run is queued, at most once per commit. The limits,
-  the cooldown and stacks apply. Commits from before this feature are left alone.
+  the cooldown and stacks apply. What was there before starts nothing: before the update, before you added an account, or while
+  no rule fitted or Run Automations was off.
   **Try with Latest Pull Request** runs it right away so you can check the prompt.
 - **Agent hooks**, added from the command line for one pull request or issue, usually by the agent that opened it:
   "resume this session when the pull request is approved or commented on". A hook runs once and is then removed;
@@ -302,7 +304,7 @@ its scenario, [below](#prompts): explain and propose, then wait for your OK; a n
 request and, when a round ends, does what the `sessionLife` prompt text says). Once a run starts (a click, or a rule on its own), the pop-up stops asking:
 its buttons give way to a status line ("Starting…", then "Agent running · … in Ghostex") and it goes about 5 seconds
 later; a run that can't start shows its error there instead and stays until you close it. **Edit…** picks those notifications
-(`pullping handler set --on <kind,…|all>`; by default all but CI passed, new commits, merged, closed, draft, title and
+(`pullping handler set --on <kind,…|all>`; by default all but CI passed, new commits, conflicts, ready to merge, an answer marked, merged, closed, draft, title and
 label changes), the agent, an optional wrapper command and the working directory (`{repo_dir}`). When the pull request
 has a linked session (below), the button becomes **Resume Session** and **New Session**. The buttons open with the
 default under Open With; the chevron next to them, the pull request's **Handle with Agent ▸** menu (right-click a row,
@@ -680,7 +682,7 @@ Rules, hooks, Handle with Agent and linked sessions (session ids and their folde
 ## Permissions
 
 None. (On GitHub, PullPing only reads, except what you post from a background run's draft window: one review, or one
-comment on an issue, per click, with the account's own token.) PullPing asks macOS for no permission: no Accessibility, no notification
+comment on an issue or discussion, per click, with the account's own token.) PullPing asks macOS for no permission: no Accessibility, no notification
 authorization (the panels are PullPing's own), no Full Disk Access. Tokens are stored in your login keychain
 through macOS's `security` tool, which does not prompt either. Launch at login is optional, and
 only through the toggle you turn on yourself.

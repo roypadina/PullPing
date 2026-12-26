@@ -43,35 +43,12 @@ private func context(_ w: Int, _ h: Int) -> CGContext {
     return c
 }
 
-/// cacheDisplay paints the table's backing (one flat grey, the most common opaque colour) where a real popover shows its glass through.
-/// Make exactly that colour transparent, so the kit's glass material is the popover's background from header to footer.
-private func unflattened(_ img: CGImage) -> CGImage {
-    let c = context(img.width, img.height)
-    c.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
-    let p = c.data!.assumingMemoryBound(to: UInt8.self), bpr = c.bytesPerRow
-    var counts: [UInt32: Int] = [:]
-    for y in stride(from: 0, to: img.height, by: 3) {
-        for x in stride(from: 0, to: img.width, by: 3) {
-            let o = y * bpr + x * 4
-            if p[o + 3] == 255 { counts[UInt32(p[o]) << 16 | UInt32(p[o + 1]) << 8 | UInt32(p[o + 2]), default: 0] += 1 }
-        }
-    }
-    guard let flat = counts.max(by: { $0.value < $1.value })?.key else { return img }
-    let (fr, fg, fb) = (Int(flat >> 16), Int(flat >> 8 & 0xFF), Int(flat & 0xFF))
-    for y in 0..<img.height {
-        for x in 0..<img.width {
-            let o = y * bpr + x * 4
-            if p[o + 3] == 255, abs(Int(p[o]) - fr) <= 1, abs(Int(p[o + 1]) - fg) <= 1, abs(Int(p[o + 2]) - fb) <= 1 {
-                p[o] = 0; p[o + 1] = 0; p[o + 2] = 0; p[o + 3] = 0
-            }
-        }
-    }
-    return c.makeImage()!
-}
-
-private func scaled(_ img: CGImage, by k: CGFloat) -> CGImage {
+/// The panel is opaque: its corners are cut here, as the popover cuts them.
+private func scaled(_ img: CGImage, by k: CGFloat, radius: CGFloat) -> CGImage {
     let c = context(Int((CGFloat(img.width) * k).rounded()), Int((CGFloat(img.height) * k).rounded()))
-    c.draw(img, in: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+    let all = CGRect(x: 0, y: 0, width: c.width, height: c.height), r = radius * Demo.scale
+    c.addPath(CGPath(roundedRect: all, cornerWidth: r, cornerHeight: r, transform: nil)); c.clip()
+    c.draw(img, in: all)
     return c.makeImage()!
 }
 
@@ -144,6 +121,7 @@ private let glyphSize: CGFloat = 18  // menubar.png is 18x18 pt; NSStatusBarButt
 // MARK: - scenes
 
 @MainActor func pullPingScenes() -> [Scene] {
+    PopupSourceTag.iconOverride = NSImage(contentsOfFile: ProcessInfo.processInfo.environment["PULLPING_ASSETS"]! + "/AppIcon.icns")  // this binary has no app icon
     let calm = makeStore(arrived: false), busy = makeStore(arrived: true)
     let before = calm.badgeCount, after = busy.badgeCount  // Store.badgeCount: what needs me (review requests, changes requested, new comments...)
 
@@ -160,25 +138,24 @@ private let glyphSize: CGFloat = 18  // menubar.png is 18x18 pt; NSStatusBarButt
     let dismiss = dismissButtonCenter(note)
     let dismissAt = CGPoint(x: noteOrigin.x + dismiss.x, y: noteOrigin.y + dismiss.y)
 
-    // The status item popover (StatusPanelView, 380 x 520 pt), once per scope. @AppStorage reads the panel's saved account: register it in memory only.
+    // The status item popover (StatusPanelView.size, 430 x 680 pt), once per scope. @AppStorage reads the panel's saved account: register it in memory only.
     let panelKey = DefaultsKey.panelAccount
     UserDefaults.standard.register(defaults: [panelKey: ""])
-    let allImage = unflattened(capture(StatusPanelView(store: busy), size: CGSize(width: 380, height: 520)))
+    let allImage = capture(StatusPanelView(store: busy), size: StatusPanelView.size)
     UserDefaults.standard.register(defaults: [panelKey: Fixtures.work.id.uuidString])
-    let workImage = unflattened(capture(StatusPanelView(store: busy), size: CGSize(width: 380, height: 520)))
+    let workImage = capture(StatusPanelView(store: busy), size: StatusPanelView.size)
     UserDefaults.standard.register(defaults: [panelKey: ""])
 
-    // 380 x 520 pt is 87 % of the 600 pt canvas and would sit under the caption pill: draw it at 0.9 (the canvas is a scaled-down desktop anyway).
-    let k: CGFloat = 0.9
-    let popAll = scaled(allImage, by: k), popWork = scaled(workImage, by: k)
+    // 680 pt is taller than the 600 pt canvas: draw it at 0.7, clear of the caption pill (the canvas is a scaled-down desktop anyway).
+    let k: CGFloat = 0.7, radius: CGFloat = 16
+    let popAll = scaled(allImage, by: k, radius: radius), popWork = scaled(workImage, by: k, radius: radius)
     let popSize = CGSize(width: CGFloat(popAll.width) / Demo.scale, height: CGFloat(popAll.height) / Demo.scale)
     let item = Canvas(background: nil).menuBar(app: StatusItem(text: glyphSlot(glyphSize + 4) + "\(after)"))
     let popOrigin = CGPoint(x: min(item.midX - popSize.width / 2, W - popSize.width - 8), y: Demo.barHeight + 6)  // NSPopover under the item, 6 pt gap
     func inPopover(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: popOrigin.x + x * k, y: popOrigin.y + y * k) }
     // StatusPanelView header, points in the unscaled panel (measured on the capture): the "Work N" segment of the account picker.
-    let workSegment = inPopover(230, 92.5)
+    let workSegment = inPopover(289, 22)
     let itemCenter = CGPoint(x: item.midX, y: Demo.barHeight / 2)
-    let radius: CGFloat = 16
 
     // 1. the status item: the count of what needs me (before the review request)
     let s1 = Scene(name: "menu bar", duration: 2.2, caption: "A count of pull requests that need you") { _ in
@@ -215,7 +192,7 @@ private let glyphSize: CGFloat = 18  // menubar.png is 18x18 pt; NSStatusBarButt
         return c.image
     }
 
-    // 4. the account picker: "Work" shows only that account's pull requests (StatusPanelView.scopePicker); a click outside closes the popover
+    // 4. the account picker: "Work" shows only that account's pull requests (StatusPanelView.accountPicker); a click outside closes the popover
     let pick = 0.35, away = 1.95
     let path4 = CursorPath(start: workSegment, moves: [.init(t0: 1.35, t1: 1.85, to: CGPoint(x: W * 0.30, y: H * 0.60))], clicks: [pick, away])
     let s4 = Scene(name: "accounts", duration: 2.8, caption: "Switch between your personal and work accounts") { t in

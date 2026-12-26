@@ -31,8 +31,8 @@ final class ScreenshotRenderTests: XCTestCase {
             try save("notification-alert", panel(PanelModel(pr: pr("PR_2"), events: pr("PR_2").events.filter { $0.kind == .reviewChangesRequested }, alert: true,
                                                         account: "@dana"), height: 200),
                      NSSize(width: Theme.panelWidth + 48 + 40, height: 200 + 40))
-            try save("notification-issue", panel(PanelModel(pr: pr("I_1"), events: pr("I_1").events, alert: false, account: "@dana"), height: 200),
-                     NSSize(width: Theme.panelWidth + 48 + 40, height: 200 + 40))
+            try save("notification-issue", panel(PanelModel(pr: pr("I_1"), events: pr("I_1").events, alert: false, account: "@dana"), height: 225),
+                     NSSize(width: Theme.panelWidth + 48 + 40, height: 225 + 40))
             try save("settings-accounts", AccountsTab(store: store), NSSize(width: 650, height: AccountsTab.height))
             try save("settings-notifications", NotificationsTab(store: store), NSSize(width: 650, height: NotificationsTab.height))
             try save("settings-phone", PhoneTab(store: store), NSSize(width: 650, height: PhoneTab.height))
