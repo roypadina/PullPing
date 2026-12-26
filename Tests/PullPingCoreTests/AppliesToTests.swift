@@ -112,6 +112,7 @@ final class AppliesToTests: XCTestCase {
     }
 
     /// The same file on pull requests and issues: exactly what the code before the targets did, event by event.
+    /// One entry was changed since: a first review that started within 30 minutes is no missed run (`PR_first missed`).
     func testPullRequestsAndIssuesBehaveAsBefore() throws {
         let file = try write()
         let before = EventKind.allCases.filter { ![.discussionOpened, .answered].contains($0) }
