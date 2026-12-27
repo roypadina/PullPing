@@ -29,6 +29,9 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
     /// Keychain item of the Sign in with GitHub refresh token, next to the access token.
     public var refreshService: String { "\(tokenService).refresh" }
 
+    /// Signed in through the read-only GitHub App: it can't post, and reads private repositories only where that app is installed.
+    public var isReadOnly: Bool { clientID == GitHubOAuth.readOnlyClientID }
+
     /// The name the user gave the account in Settings, else `@login`.
     public var displayName: String { label.trimmingCharacters(in: .whitespaces).isEmpty ? "@\(login)" : label }
 }
@@ -139,6 +142,8 @@ public struct PRSnapshot: Codable, Sendable, Equatable {
     public var headAuthorLogin: String?
     public var reviewers: [ReviewSummary] = []
     public var requestedTeams: [String] = []
+    /// A team was asked for a review, but GitHub did not say which (`fillTeams`).
+    public var teamsUnknown = false
     public var assignees: [String] = []
     /// nil = never reviewed, or I am the author.
     public var myReview: MyReview?
@@ -348,6 +353,8 @@ public struct PREvent: Identifiable, Codable, Sendable, Equatable {
     public var actor: String
     public var at: Date
     public var summary: String  // ≤ 120 chars, first line of the body
+    /// The summary of a review request to my team when GitHub did not say which.
+    static let unknownTeam = "via team (name unknown)"
     public var url: URL?
     /// Silent: my own action, or seeded history of a newly tracked PR. Never notified, never unread.
     public var isOwn: Bool

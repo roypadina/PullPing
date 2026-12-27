@@ -39,7 +39,9 @@ public final class GitHubClient {
     public private(set) var cost = 0
     public private(set) var rateLimit: RateLimit?
     /// GitHub returned data plus errors (SAML, missing access): the data is used, this status is shown.
-    public private(set) var warning: AccountStatus?
+    public internal(set) var warning: AccountStatus?
+    /// The last answer left out the team of a review request: that needs Members: Read (`fillTeams` asks elsewhere).
+    private(set) var teamsRefused = false
     public private(set) var scopes: [String]?
     /// Repository → its default branch, asked once per poll (`fillCommitDetails`).
     var defaultBranches: [String: String?] = [:]
@@ -57,6 +59,34 @@ public final class GitHubClient {
         let data: MeData = try await run(GraphQL.me)
         let scopes = Self.hasScopes(token: token) ? scopes : nil
         return Viewer(login: data.viewer.login, avatarURL: data.viewer.avatarUrl, scopes: scopes, status: Self.scopeStatus(scopes) ?? .ok)
+    }
+
+    /// An account or organization where a GitHub App is installed; a suspended installation gives no access.
+    public struct Installation: Sendable, Equatable {
+        public var owner: String
+        public var suspended: Bool
+    }
+
+    /// Where the GitHub App of this token is installed. None: it sees only public repositories. Throws when GitHub doesn't tell (all).
+    public func installations() async throws -> [Installation] {
+        struct Reply: Decodable {
+            struct Item: Decodable {
+                struct Account: Decodable { var login: String?, slug: String? }  // an enterprise has no login
+                var account: Account?, suspended_at: String?
+            }
+            var installations: [Item]
+        }
+        // Not from the cache, where GitHub's answer may stay for a minute: the user comes back right after installing it.
+        var request = URLRequest(url: URL(string: "https://api.github.com/user/installations?per_page=100")!, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (data, http) = try await send(request)
+        guard http.statusCode == 200, let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
+            throw Self.status(http, errors: [], hasData: false) ?? .failed("HTTP \(http.statusCode)")
+        }
+        if http.value(forHTTPHeaderField: "X-GitHub-SSO") != nil { throw AccountStatus.ssoRequired }  // some were left out
+        return reply.installations.map { Installation(owner: $0.account?.login ?? $0.account?.slug ?? "an enterprise", suspended: $0.suspended_at != nil) }
+            .sorted { $0.owner < $1.owner }
     }
 
     /// A GraphQL POST with this client's token.
@@ -97,12 +127,14 @@ public final class GitHubClient {
             rateLimit = limit
         }
         if let status { warning = status }
+        teamsRefused = body?.errors?.contains { $0.message.contains("Resource not accessible") && $0.path?.contains("requestedReviewer") == true } ?? false
         return payload
     }
 
     /// Fields a refresh can do without. Commits and the default branch need Contents: Read on a private repository
-    /// (`fillCommitDetails` asks elsewhere). `workflowRun` only tells replaced checks apart: without it GitHub's own CI state is used.
-    static let spared: Set<String> = ["commits", "commit", "afterCommit", "defaultBranchRef", "workflowRun"]
+    /// (`fillCommitDetails` asks elsewhere), and the team of a review request Members: Read (`fillTeams`).
+    /// `workflowRun` only tells replaced checks apart: without it GitHub's own CI state is used.
+    static let spared: Set<String> = ["commits", "commit", "afterCommit", "defaultBranchRef", "requestedReviewer", "workflowRun"]
 
     /// Maps an HTTP response and its GraphQL errors; nil = fine (partial data with unknown errors is used as is).
     public static func status(_ http: HTTPURLResponse, errors: [GraphQLError], hasData: Bool) -> AccountStatus? {
