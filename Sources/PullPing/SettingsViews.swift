@@ -15,7 +15,7 @@ struct AccountsTab: View {
             PDGroup("Accounts", caption: "Tokens are stored in your login keychain.") {
                 if store.accounts.isEmpty { PDNothing("No accounts yet.", symbol: "person.2") }
                 ForEach($store.accounts) { $account in
-                    AccountRow(account: $account, status: store.statuses[account.id], persist: store.persist) { removing = account }
+                    AccountRow(account: $account, status: store.statuses[account.id], github: store.persist ? store.github : nil) { removing = account }
                 }
             } trailing: {
                 Button("Add Account…") { adding = true }.pdButton(small: true, tip: "Sign in with GitHub or a token")
@@ -34,7 +34,8 @@ struct AccountsTab: View {
 private struct AccountRow: View {
     @Binding var account: Account
     let status: AccountStatus?
-    let persist: Bool
+    /// nil: a store that never reads the keychain.
+    let github: GitHubAccess?
     let onRemove: () -> Void
 
     var body: some View {
@@ -64,8 +65,7 @@ private struct AccountRow: View {
                         .pdButton(small: true, tip: "Delete its token and take its pull requests off the list").accessibilityLabel(Text(verbatim: "Remove @\(account.login)…"))
                 }
                 if account.isReadOnly, account.enabled {
-                    let service = persist ? account.tokenService : nil
-                    InstallNote(login: account.login) { service.flatMap(Keychain.get) }.padding(.leading, 34)  // under the name
+                    InstallNote(login: account.login) { [github, account] in github?.connect(account) }.padding(.leading, 34)  // under the name
                 }
             }
         }
@@ -92,7 +92,7 @@ private extension Text {
 struct InstallNote: View {
     let login: String
     /// Runs in the background (it may read the keychain).
-    let token: @Sendable () -> String?
+    let connect: @Sendable () -> AccountTransport?
     /// nil: not known.
     @State private var installed: [GitHubClient.Installation]?
     @Environment(\.controlActiveState) private var windowState
@@ -122,9 +122,9 @@ struct InstallNote: View {
     }
 
     private func check() async {
-        let token = token
-        guard let token = await Task.detached(operation: { token() }).value, !token.isEmpty else { return }
-        let found = try? await GitHubClient(transport: URLSessionTransport(), token: token).installations()
+        let connect = connect
+        guard let connection = await Task.detached(operation: { connect() }).value, !connection.token.isEmpty else { return }
+        let found = try? await GitHubClient(transport: connection, token: connection.token).installations()
         if !Task.isCancelled { installed = found }
     }
 }
@@ -251,7 +251,9 @@ struct AddAccountSheet: View {
                             Text(verbatim: "Signed in as @\(viewer.login)").font(PDType.rowTitle)
                         }
                         if isSignedIn, signedIn?.clientID == GitHubOAuth.readOnlyClientID {
-                            InstallNote(login: viewer.login) { [token] in token }
+                            InstallNote(login: viewer.login) { [token, viewer] in
+                                GitHubAccess(transport: URLSessionTransport(), access: { _ in token }).connect(Account(login: viewer.login))  // new: nothing to renew
+                            }
                         } else {
                             Text(viewer.scopes.map { "Scopes: \($0.isEmpty ? "none" : $0.joined(separator: ", "))" } ?? "Fine-grained or GitHub App token (GitHub lists no scopes)").explaining()
                         }

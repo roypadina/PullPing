@@ -106,10 +106,10 @@ final class SessionCleanupTests: XCTestCase {
         let prefs = Prefs.memory([DefaultsKey.accounts: try JSONEncoder().encode([account])])
         let fake = FakeTransport(handler: answering([1: "MERGED"]))
         func prune(_ args: [String]) async -> (output: String, error: String, status: Int32) {
-            await AutomationCLI.prune(args, store: store, state: TrackedState(), prefs: prefs, token: { _ in "t" }, transport: fake, log: nil, now: t0)
+            await AutomationCLI.prune(args, store: store, state: TrackedState(), prefs: prefs, github: GitHubAccess(transport: fake, access: { _ in "t" }), log: nil, now: t0)
         }
         XCTAssertEqual(SessionCleanup.readers([account], state: { var s = TrackedState(); s.prs["x"] = TrackedPR(id: "x", accountID: account.id, firstTrackedAt: t0); return s }(),
-                                              token: { _ in "t" }).first?.owners, [], "an item without a repository is no owner")
+                                              github: GitHubAccess(transport: fake, access: { _ in "t" })).first?.owners, [], "an item without a repository is no owner")
         let dry = await prune(["--dry-run"])
         XCTAssertEqual(dry.status, 0)
         XCTAssertTrue(dry.output.hasPrefix("Would remove 1 links (merged or closed 14+ days ago):"), dry.output)

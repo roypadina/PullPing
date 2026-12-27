@@ -97,9 +97,12 @@ enum RunCLI {
 
     /// `pullping session prune`: directly, with the app's accounts and their keychain tokens (read by `/usr/bin/security`, like the app).
     static func prune(_ args: [String], env: [String: String]) async -> (output: String, error: String, status: Int32) {
-        await AutomationCLI.prune(Array(args.dropFirst(2)), store: AutomationStore(url: AutomationStore.defaultURL, repair: false), state: trackedState(env),
-                                  prefs: .domain(), token: { Keychain.get($0.tokenService) }, transport: URLSessionTransport(),
-                                  log: ActivityLog.defaultURL(env), now: Date(), running: SessionCleanup.openNow)
+        let github = GitHubAccess.keychain { account, tokens in
+            let prefs = Prefs.domain()
+            return prefs.locked { prefs.accounts.contains { $0.id == account.id } && Keychain.save(tokens, for: account) }  // not one removed meanwhile
+        }
+        return await AutomationCLI.prune(Array(args.dropFirst(2)), store: AutomationStore(url: AutomationStore.defaultURL, repair: false), state: trackedState(env),
+                                         prefs: .domain(), github: github, log: ActivityLog.defaultURL(env), now: Date(), running: SessionCleanup.openNow)
     }
 
     /// Read only: the CLI never moves a state file it can't read aside (the app does). `PULLPING_STATE` as in smoke mode.

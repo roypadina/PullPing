@@ -349,11 +349,11 @@ final class Store {
         return store
     }
 
+    /// Every request to GitHub as one of the accounts goes through this.
+    @ObservationIgnored private(set) lazy var github = GitHubAccess.keychain { [weak self] in await self?.saveTokens($0, $1) ?? false }
+
     func start() {
-        let poller = Poller(transport: URLSessionTransport(), tokenProvider: { Keychain.get($0.tokenService) },
-                            refreshToken: { Keychain.get($0.refreshService) },
-                            saveTokens: { await self.saveTokens($0, $1) },
-                            state: state, settings: { AppSettings.load() },
+        let poller = Poller(github: github, state: state, settings: { AppSettings.load() },
                             automations: { [automationStore] in automationStore.load().automations.filter(\.enabled) })
         self.poller = poller
         syncing = !accounts.filter(\.enabled).isEmpty
@@ -1012,9 +1012,9 @@ final class Store {
     /// `sessionCleanupDays` ago, looking up untracked ones on GitHub, off the main thread; each removal goes to the activity log.
     private func cleanUpSessions() {
         sessionCleanupAt = Date()
-        let (state, accounts, days, store, at) = (tracked, accounts, settings.sessionCleanupDays, automationStore, sessionCleanupAt)
+        let (state, accounts, days, store, at, github) = (tracked, accounts, settings.sessionCleanupDays, automationStore, sessionCleanupAt, github)
         Task.detached {
-            let readers = SessionCleanup.readers(accounts, state: state) { Keychain.get($0.tokenService) }
+            let readers = SessionCleanup.readers(accounts, state: state, github: github)
             let outcome = await SessionCleanup.run(store: store, state: state, readers: readers, days: days, now: at, dryRun: false,
                                                    transport: URLSessionTransport(), running: SessionCleanup.openNow)
             let entries = SessionCleanup.entries(outcome, at: at)
@@ -1867,7 +1867,14 @@ final class Store {
     func pumpBackground() {
         guard persist else { return }
         for (id, job) in backgroundJobs where automationFile.runs.last(where: { $0.runID == id })?.status == .cancelled { job.stop(.cancelled) }
-        for runID in BackgroundQueue.next(automationFile.runs, running: backgroundJobs.count, atOnce: automationFile.limit(.backgroundAtOnce)) { begin(runID) }
+        for runID in BackgroundQueue.next(startableRuns, running: backgroundJobs.count, atOnce: automationFile.limit(.backgroundAtOnce)) { begin(runID) }
+    }
+
+    /// Without those that wait for the connection: a read-only sign-in may have to be renewed first, and right after the Mac wakes up there is
+    /// often no network yet. The clock looks again.
+    var startableRuns: [RunRecord] {
+        guard offline else { return automationFile.runs }
+        return automationFile.runs.filter { run in tracked.prs[run.prID].flatMap { account($0.accountID) }?.isReadOnly != true }
     }
 
     private func begin(_ runID: String) {
@@ -1886,8 +1893,9 @@ final class Store {
         }
         reload()
         record([ActivityEntry(background: rule?.name ?? action.title(discussion: pr.isDiscussion), stage: .started, pr: pr, account: account.login, runID: runID, at: Date())])
-        let input = BackgroundRunner.Input(runID: runID, action: action, pr: pr, login: account.login, token: Keychain.get(account.tokenService),
-                                           file: file, rule: rule, index: index(file.repoFolders), runsDir: AgentLauncher.runsDir)
+        let connection = github.connect(account)
+        let input = BackgroundRunner.Input(runID: runID, action: action, pr: pr, login: account.login, token: connection.token,
+                                           file: file, rule: rule, index: index(file.repoFolders), runsDir: AgentLauncher.runsDir, transport: connection)
         Task {
             let outcome = await BackgroundRunner.run(input, job: job)
             finishBackground(runID, outcome: outcome)
@@ -2032,7 +2040,7 @@ final class Store {
         if let reason = DraftPost.refusal(event, body: body, draftHead: draft.head, head: pr?.headOID ?? draft.head, open: (pr?.state ?? .open) == .open, issue: triage) {
             return reason
         }
-        let client = GitHubClient(transport: URLSessionTransport(), token: Keychain.get(account.tokenService))
+        let connection = github.connect(account), client = GitHubClient(transport: connection, token: connection.token)
         do {
             if triage {
                 _ = try await client.postReply(draft, body: body)
@@ -2070,19 +2078,18 @@ final class Store {
         poll(.accountAdded)
     }
 
-    /// Refresh token first: a stale access token is refreshed again, a stale refresh token is dead.
     /// On the main actor, like `removeAccount`, so tokens refreshed for an account removed meanwhile are dropped, not saved as orphans.
     private func saveTokens(_ account: Account, _ tokens: OAuthTokens) -> Bool {
         guard self.account(account.id) != nil else { return false }
-        return Keychain.set(account.refreshService, tokens.refresh) && Keychain.set(account.tokenService, tokens.access)
+        return Keychain.save(tokens, for: account)
     }
 
     /// Deletes the keychain items and the account's tracked pull requests.
     func removeAccount(_ id: UUID) {
         guard let account = account(id) else { return }
+        accounts.removeAll { $0.id == id }  // first: `pullping` saves a renewed sign-in only for an account that is still there
         Keychain.set(account.tokenService, "")
         Keychain.set(account.refreshService, "")
-        accounts.removeAll { $0.id == id }
         statuses[id] = nil
         mutate { state in
             state.prs = state.prs.filter { $0.value.accountID != id }

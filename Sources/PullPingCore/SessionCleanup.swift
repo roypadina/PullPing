@@ -19,6 +19,8 @@ public enum SessionCleanup {
         public var login: String
         public var token: String
         public var owners: Set<String>
+        /// How to ask as this account; nil: `resolve`'s.
+        var transport: GraphQLTransport?
         public init(login: String, token: String, owners: Set<String> = []) { self.login = login; self.token = token; self.owners = owners }
     }
 
@@ -39,10 +41,13 @@ public enum SessionCleanup {
     }
 
     /// The enabled accounts as readers, each with the owners of the items it tracks.
-    public static func readers(_ accounts: [Account], state: TrackedState, token: (Account) -> String) -> [Reader] {
+    public static func readers(_ accounts: [Account], state: TrackedState, github: GitHubAccess) -> [Reader] {
         accounts.filter(\.enabled).map { a in
-            Reader(login: a.login, token: token(a),
-                   owners: Set(state.prs.values.filter { $0.accountID == a.id }.compactMap { $0.repo.split(separator: "/").first?.lowercased() }))
+            let connection = github.connect(a)
+            var reader = Reader(login: a.login, token: connection.token,
+                                owners: Set(state.prs.values.filter { $0.accountID == a.id }.compactMap { $0.repo.split(separator: "/").first?.lowercased() }))
+            reader.transport = connection
+            return reader
         }
     }
 
@@ -72,7 +77,7 @@ public enum SessionCleanup {
             left.filter { let owner = String($0.repo.split(separator: "/")[0]).lowercased(); return owner == r.login.lowercased() || r.owners.contains(owner) }.count
         }
         for reader in readers.filter({ !$0.token.isEmpty }).sorted(by: { score($0) > score($1) }) where !left.isEmpty {
-            let client = GitHubClient(transport: transport, token: reader.token)
+            let client = GitHubClient(transport: reader.transport ?? transport, token: reader.token)
             for chunk in left.chunked(batch) {
                 guard let found = try? await client.items(chunk) else { break }  // a bad token or a rate limit fails the rest too
                 for (ref, item) in found { result[key(ref)] = item }
@@ -155,18 +160,17 @@ extension AutomationCLI {
     }
 
     /// `pullping session prune` (async, from `main`): the app's daily cleanup now, with the accounts in `prefs` and their
-    /// keychain tokens (`token`), whatever the setting says. Removals go to the activity log at `log`.
-    public static func prune(_ args: [String], store: AutomationStore, state: TrackedState, prefs: Prefs, token: (Account) -> String,
-                             transport: GraphQLTransport, log: URL?, now: Date,
+    /// tokens (`github`), whatever the setting says. Removals go to the activity log at `log`.
+    public static func prune(_ args: [String], store: AutomationStore, state: TrackedState, prefs: Prefs, github: GitHubAccess, log: URL?, now: Date,
                              running: ([SessionLink]) async -> Set<String> = { _ in [] }) async -> (output: String, error: String, status: Int32) {
         let options: (days: Int?, dryRun: Bool, json: Bool)
         do { options = try parsePrune(args) } catch { return outcome(error, group: "session") }
         let settings = prefs.data(DefaultsKey.settings).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) } ?? AppSettings()
         let accounts = (prefs.data(DefaultsKey.accounts).flatMap { try? JSONDecoder().decode([Account].self, from: $0) } ?? []).filter(\.enabled)
-        let readers = SessionCleanup.readers(accounts, state: state, token: token)
+        let readers = SessionCleanup.readers(accounts, state: state, github: github)
         let days = options.days ?? settings.sessionCleanupDays
         let result = await SessionCleanup.run(store: store, state: state, readers: readers, days: days, now: now, dryRun: options.dryRun,
-                                              transport: transport, running: running)
+                                              transport: github.transport, running: running)
         if let failure = store.failure { return ("", "pullping: \(failure)", 1) }
         if !options.dryRun, let log { ActivityLog.write(SessionCleanup.entries(result, at: now), appendingTo: log) }
         func ref(_ link: SessionLink) -> String { link.pr.words }

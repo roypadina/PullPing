@@ -35,6 +35,11 @@ public enum Keychain {
         return ok
     }
 
+    /// Refresh token first: a stale access token is refreshed again, a stale refresh token is dead.
+    public static func save(_ tokens: OAuthTokens, for account: Account) -> Bool {
+        set(account.refreshService, tokens.refresh) && set(account.tokenService, tokens.access)
+    }
+
     /// The `-g` stderr line: `password: "text"` when printable, `password: 0xHEX` otherwise.
     static func password(_ stderr: String) -> String? {
         guard let line = stderr.split(separator: "\n").last(where: { $0.hasPrefix("password: ") }) else { return nil }

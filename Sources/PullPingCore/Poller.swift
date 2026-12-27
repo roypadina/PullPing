@@ -42,10 +42,7 @@ public actor Poller {
     static let maxBackoff: TimeInterval = 30 * 60
     static let manualGap: TimeInterval = 10
 
-    private let transport: GraphQLTransport
-    private let tokenProvider: @Sendable (Account) -> String?
-    private let refreshToken: @Sendable (Account) -> String?
-    private let saveTokens: @Sendable (Account, OAuthTokens) async -> Bool
+    private let github: GitHubAccess
     private let store: StateStore
     private let settings: @Sendable () -> AppSettings
     private let automations: @Sendable () -> [Automation]
@@ -69,22 +66,22 @@ public actor Poller {
     private let monitor = NWPathMonitor()
     public private(set) var isOffline = false
 
-    /// `refreshToken` / `saveTokens`: the Sign in with GitHub refresh token and where a refreshed pair goes (the keychain in the app);
-    /// `saveTokens` returns false when the pair was not saved (keychain write failed, account removed meanwhile).
     /// `automations`: the enabled rules and hooks: where one acts on it, CI is waited for also on a list-only pull request.
-    public init(transport: GraphQLTransport, tokenProvider: @escaping @Sendable (Account) -> String?,
-                refreshToken: @escaping @Sendable (Account) -> String? = { _ in nil },
-                saveTokens: @escaping @Sendable (Account, OAuthTokens) async -> Bool = { _, _ in true }, state: StateStore,
+    public init(github: GitHubAccess, state: StateStore,
                 settings: @escaping @Sendable () -> AppSettings, automations: @escaping @Sendable () -> [Automation] = { [] },
                 now: @escaping @Sendable () -> Date = { Date() }) {
-        self.transport = transport
-        self.tokenProvider = tokenProvider
-        self.refreshToken = refreshToken
-        self.saveTokens = saveTokens
+        self.github = github
         self.store = state
         self.settings = settings
         self.automations = automations
         self.now = now
+    }
+
+    /// Tokens that are never renewed.
+    public init(transport: GraphQLTransport, tokenProvider: @escaping @Sendable (Account) -> String?, state: StateStore,
+                settings: @escaping @Sendable () -> AppSettings, automations: @escaping @Sendable () -> [Automation] = { [] },
+                now: @escaping @Sendable () -> Date = { Date() }) {
+        self.init(github: GitHubAccess(transport: transport, access: tokenProvider), state: state, settings: settings, automations: automations, now: now)
     }
 
     /// Timer loop + network monitor, once per app run. `accounts` is read before every poll; every report goes to `onReport`
@@ -176,34 +173,11 @@ public actor Poller {
         }
     }
 
-    /// An expired Sign in with GitHub token (401) is refreshed once and the poll retried once. Runs inside `poll(account:)`,
-    /// whose busy set keeps one poll per account, so a refresh token (single use) is never sent twice at the same time.
     private func pollOnce(_ account: Account) async -> AccountResult {
-        guard let token = tokenProvider(account), !token.isEmpty else { return AccountResult(status: .badToken, events: [], stats: PollStats()) }
-        let result = await pollOnce(account, token: token)
-        guard result.status == .badToken, let refresh = refreshToken(account), !refresh.isEmpty else { return result }
-        let tokens: OAuthTokens
-        do {
-            tokens = try await DeviceFlow.refresh(refresh, clientID: account.clientID ?? GitHubOAuth.clientID, transport: transport)
-        } catch DeviceFlowError.badRefreshToken {
-            // GitHub rejected it for good: forget it so it is not re-sent every poll. The account stays "Token rejected".
-            _ = await saveTokens(account, OAuthTokens(access: token, refresh: ""))
-            return result
-        } catch is DeviceFlowError {
-            return result
-        } catch {
-            // Network trouble, not a rejection: keep the refresh token and report offline/failed like any poll.
-            return AccountResult(status: GitHubClient.status(for: error), events: [], stats: result.stats)
-        }
-        guard await saveTokens(account, tokens) else {
-            return AccountResult(status: .failed("Could not save the renewed GitHub sign-in to the keychain."), events: [], stats: result.stats)
-        }
-        return await pollOnce(account, token: tokens.access)
-    }
-
-    private func pollOnce(_ account: Account, token: String) async -> AccountResult {
+        let connection = github.connect(account)
+        guard !connection.token.isEmpty else { return AccountResult(status: .badToken, events: [], stats: PollStats()) }
         var stats = PollStats()
-        let client = GitHubClient(transport: transport, token: token)
+        let client = GitHubClient(transport: connection, token: connection.token)
         do {
             // 1. Discover open PRs (and open issues, mine and in repositories I watch, unless tracking them is off).
             let s = settings(), trackIssues = s.trackIssues
@@ -392,7 +366,7 @@ public actor Poller {
                 for id in state.prs.keys where state.prs[id]?.accountID == account.id { state.prs[id]?.lastReadAt = t }
                 return true
             }
-            return await extras(AccountResult(status: client.warning ?? .ok, events: stats.baseline ? [] : events, stats: stats), account, token: token)
+            return await extras(AccountResult(status: client.warning ?? .ok, events: stats.baseline ? [] : events, stats: stats), account, connection)
         } catch {
             stats.rateLimit = client.rateLimit
             return AccountResult(status: GitHubClient.status(for: error), events: [], stats: stats)
@@ -401,9 +375,9 @@ public actor Poller {
 
     /// Discussions, then who spoke last on issues in my own repositories. The pull requests and issues are stored by now: a
     /// failure here costs none of their events and no backoff, only a refused permission shows.
-    private func extras(_ main: AccountResult, _ account: Account, token: String) async -> AccountResult {
+    private func extras(_ main: AccountResult, _ account: Account, _ connection: AccountTransport) async -> AccountResult {
         var result = main
-        let client = GitHubClient(transport: transport, token: token), s = settings(), t = now()
+        let client = GitHubClient(transport: connection, token: connection.token), s = settings(), t = now()
         let logins = ownLogins.union([main.stats.login.lowercased()])
         if !s.trackDiscussions {
             DiscussionPoll.forget(account.id, store)

@@ -79,8 +79,10 @@ public enum DeviceFlow {
             "client_id": clientID, "grant_type": "refresh_token", "refresh_token": refreshToken,
         ], transport)
         let response = try? JSONDecoder().decode(TokenResponse.self, from: data)
-        guard let token = response?.access_token, !token.isEmpty else { throw error(response) }
-        return OAuthTokens(access: token, refresh: response?.refresh_token ?? "")
+        if let token = response?.access_token, !token.isEmpty { return OAuthTokens(access: token, refresh: response?.refresh_token ?? "") }
+        // A gateway error or a rate limit says nothing about the token: not a refusal.
+        guard response?.error != nil else { throw AccountStatus.failed("GitHub could not renew the sign-in right now.") }
+        throw error(response)
     }
 
     struct TokenResponse: Decodable {

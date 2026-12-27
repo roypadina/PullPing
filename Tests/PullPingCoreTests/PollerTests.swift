@@ -257,8 +257,9 @@ final class PollerTests: XCTestCase {
     }
 
     func expiringPoller(_ transport: FakeTransport, saved: Saved) -> Poller {
-        Poller(transport: transport, tokenProvider: { _ in "gho_old" }, refreshToken: { _ in "ghr_old" },
-               saveTokens: { saved.tokens.append($1); return saved.ok }, state: store, settings: { AppSettings() })
+        Poller(github: GitHubAccess(transport: transport, access: { _ in "gho_old" }, refresh: { _ in "ghr_old" }, save: { saved.tokens.append($1); return saved.ok },
+                                    locks: FileManager.default.temporaryDirectory.appendingPathComponent("pullping-locks-\(UUID().uuidString)")),
+               state: store, settings: { AppSettings() })
     }
 
     func testExpiredSignInTokenIsRefreshedOnceAndThePollRetried() async throws {
