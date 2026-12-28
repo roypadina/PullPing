@@ -21,16 +21,19 @@ public sealed class StartOnceTests
     {
         internal List<LaunchPlan> Opened { get; } = [];
         internal Ends? End { get; set; }
+        /// <summary>The program got to where it ends.</summary>
+        internal bool Ended { get; private set; }
+        private bool Ending(Ends at) => End == at && (Ended = true);
         /// <summary>The run's files are written, as `TerminalLauncher` does before it opens a window.</summary>
         internal bool WritesFiles { get; set; } = true;
         internal string? Error { get; set; }
 
         /// <summary>Asked while the run is planned: after the queue was saved, before `Admit`.</summary>
-        public bool IsInstalled(Launcher launcher) => End == Ends.WhilePlanning ? throw new Crash() : true;
+        public bool IsInstalled(Launcher launcher) => Ending(Ends.WhilePlanning) ? throw new Crash() : true;
 
         public async Task<(string? Error, string Note)> Launch(LaunchPlan plan)
         {
-            if (End == Ends.BeforeTheWindow) await new TaskCompletionSource().Task;
+            if (Ending(Ends.BeforeTheWindow)) await new TaskCompletionSource().Task;
             if (Error is not null) return (Error, "");
             if (WritesFiles)
             {
@@ -38,7 +41,7 @@ public sealed class StartOnceTests
                 Assert.True(Files.Claim(AgentRun.RecordPath(runsDir, plan.RunID), Json.Bytes(plan.ToJson(), JsonStyle.Pretties)));
             }
             Opened.Add(plan);
-            if (End == Ends.AfterTheWindow) await new TaskCompletionSource().Task;
+            if (Ending(Ends.AfterTheWindow)) await new TaskCompletionSource().Task;
             return (null, "");
         }
 
@@ -213,7 +216,7 @@ public sealed class StartOnceTests
                 {
                     own.Pass(11);
                     store.FollowDeliveries();
-                    for (var j = 0; j < 40; j++) await Task.Delay(1);  // one that ended in the middle never comes back
+                    for (var j = 0; j < 40 || j < 2000 && store.Following && !disk.Terminals.Ended; j++) await Task.Delay(1);  // one that ended in the middle never comes back
                 }
             }
             try { await Check(own, first, Event(own)); } catch (Crash) { }
