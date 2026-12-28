@@ -52,6 +52,7 @@ PULLPING_SMOKE=1 PULLPING_TOKEN=<token> .build/debug/PullPing
 1. **Fork** and branch: `git checkout -b feat/my-thing`.
 2. Make your change; run `swift test` and try it in the packaged app.
 3. Match the surrounding style; no drive-by refactors.
+   A change to what the app decides, stores or says also goes into the Windows version: see [AGENTS.md](AGENTS.md).
    A change users can see (new feature, changed behaviour, moved or renamed control) also updates
    `Sources/PullPing/GuideContent.swift`: a What's New page stamped `"NEXT"` (or `updated: "NEXT"` + `changed:` on the
    feature's existing page), every guide page that describes it, and the CHANGELOG. Fixes get no page.

@@ -1,0 +1,353 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace PullPing;
+
+/// <summary>What a background run gets of an item: its state and its discussion as text.</summary>
+/// <param name="Head">"" on an issue or a discussion.</param>
+internal sealed record BackgroundContext(string Head, bool Open, bool IsDraft, string Discussion, BackgroundDraft.Cut? DiscussionCut = null);
+
+internal static partial class GraphQL
+{
+    internal const string Discussion = """
+        query Discussion($id: ID!) {
+          node(id: $id) {
+            ... on PullRequest {
+              number title url state isDraft headRefOid headRefName baseRefName body createdAt
+              author { login }
+              reviews(last: 50) { nodes { author { login } state submittedAt body comments(first: 50) { nodes { path line body author { login } } } } }
+              comments(last: 100) { nodes { author { login } createdAt body } }
+            }
+          }
+          rateLimit { cost remaining resetAt }
+        }
+        """;
+
+    internal const string IssueDiscussion = """
+        query IssueDiscussion($id: ID!) {
+          node(id: $id) {
+            ... on Issue {
+              number title url state body createdAt
+              author { login }
+              labels(first: 20) { nodes { name } }
+              repository { labels(first: 50) { nodes { name } } }
+              comments(last: 100) { nodes { author { login } createdAt body } }
+            }
+          }
+          rateLimit { cost remaining resetAt }
+        }
+        """;
+
+    internal const string DiscussionThread = """
+        query DiscussionThread($id: ID!) {
+          node(id: $id) {
+            ... on Discussion {
+              number title url closed locked body createdAt
+              author { login }
+              category { name }
+              answer { author { login } createdAt body }
+              comments(last: 100) { nodes { author { login } createdAt isAnswer body replies(last: 50) { nodes { author { login } createdAt isAnswer body } } } }
+            }
+          }
+          rateLimit { cost remaining resetAt }
+        }
+        """;
+
+    internal const string Head = "query Head($id: ID!) { node(id: $id) { ... on PullRequest { headRefOid state } } rateLimit { cost remaining resetAt } }";
+
+    internal const string AddReview = """
+        mutation AddReview($input: AddPullRequestReviewInput!) {
+          addPullRequestReview(input: $input) { pullRequestReview { url state } }
+        }
+        """;
+
+    internal const string AddComment = """
+        mutation AddComment($input: AddCommentInput!) {
+          addComment(input: $input) { commentEdge { node { url } } }
+        }
+        """;
+
+    internal const string AddDiscussionComment = """
+        mutation AddDiscussionComment($input: AddDiscussionCommentInput!) {
+          addDiscussionComment(input: $input) { comment { url } }
+        }
+        """;
+}
+
+internal sealed partial class GitHubClient
+{
+    /// <summary>Swift's `backgroundContext(prID:)`.</summary>
+    internal async Task<BackgroundContext> PullContext(string prID)
+    {
+        var data = await Run(GraphQL.Discussion, x => ReadNode(x, DiscussionData.PR.FromJson), Json.Object(("id", prID)));
+        if (data.Value is not { HeadRefOid: { } head } pr) throw new AccountStatusException(AccountStatus.Failed("Not a pull request, or no access"));
+        var (text, cut) = CapDiscussion(Markdown(pr));
+        return new(head, pr.State == "OPEN", pr.IsDraft ?? false, text, cut);
+    }
+
+    internal async Task<BackgroundContext> IssueContext(string issueID)
+    {
+        var data = await Run(GraphQL.IssueDiscussion, x => ReadNode(x, IssueDiscussionData.Issue.FromJson), Json.Object(("id", issueID)));
+        if (data.Value is not { Number: not null } issue) throw new AccountStatusException(AccountStatus.Failed("Not an issue, or no access"));
+        var (text, cut) = CapDiscussion(Markdown(issue));
+        return new("", issue.State == "OPEN", false, text, cut);
+    }
+
+    internal async Task<BackgroundContext> DiscussionContext(string discussionID)
+    {
+        var data = await Run(GraphQL.DiscussionThread, x => ReadNode(x, DiscussionThreadData.Discussion.FromJson), Json.Object(("id", discussionID)));
+        if (data.Value is not { Number: not null } thread) throw new AccountStatusException(AccountStatus.Failed("Not a discussion, or no access"));
+        var (text, cut) = CapDiscussion(Markdown(thread));
+        return new("", thread.Closed != true && thread.Locked != true, false, text, cut);
+    }
+
+    private static (string Text, BackgroundDraft.Cut? Cut) CapDiscussion(string markdown) =>
+        BackgroundPlanner.Capped(Encoding.UTF8.GetBytes(markdown), BackgroundPlanner.DiscussionCap, "discussion");
+
+    internal async Task<(string Text, BackgroundDraft.Cut? Cut)> Diff(string repo, int number)
+    {
+        if (!LaunchPlanner.IsValidRepo(repo)) throw new AccountStatusException(AccountStatus.Failed($"Unexpected repository name: {repo}"));
+        var reply = await SendOnce(RestRequest(FormattableString.Invariant($"/repos/{repo}/pulls/{number}"), "application/vnd.github.diff"));
+        if (reply.Status is 406 or 422) throw new AccountStatusException(AccountStatus.Failed("GitHub can't produce this diff (too large)"));
+        if (StatusOf(reply, [], hasData: true) is { } status) throw new AccountStatusException(status);
+        return BackgroundPlanner.Capped(reply.Body, BackgroundPlanner.DiffCap, "diff");
+    }
+
+    internal async Task<(string Head, bool Open)> PullRequestHead(string prID)
+    {
+        var data = await Run(GraphQL.Head, x => ReadNode(x, HeadData.FromJson), Json.Object(("id", prID)));
+        if (data.Value is not { HeadRefOid: { } head } node) throw new AccountStatusException(AccountStatus.Failed("Not a pull request, or no access"));
+        return (head, node.State == "OPEN");
+    }
+
+    internal HttpCall ReviewRequest(string prID, string commitOID, DraftPost.Event e, string body) =>
+        Request(GraphQL.AddReview, Json.Object(("input", Json.Object(("pullRequestId", prID), ("commitOID", commitOID), ("event", e.Raw()), ("body", body)))));
+
+    internal async Task<Url?> PostReview(string prID, string commitOID, DraftPost.Event e, string body)
+    {
+        var reply = await SendOnce(ReviewRequest(prID, commitOID, e, body));
+        var decoded = Json.TryRead(reply.Body, x => GraphQLResponse<AddReviewData>.FromJson(x, AddReviewData.FromJson));
+        if (decoded?.Data?.Review is { } review) return Url.Parse(review.Url);
+        throw PostFailure(reply, decoded?.Errors);
+    }
+
+    internal HttpCall CommentRequest(string issueID, string body) =>
+        Request(GraphQL.AddComment, Json.Object(("input", Json.Object(("subjectId", issueID), ("body", body)))));
+
+    internal Task<Url?> PostIssueComment(string issueID, string body) => PostComment(CommentRequest(issueID, body));
+
+    internal HttpCall DiscussionCommentRequest(string discussionID, string body) =>
+        Request(GraphQL.AddDiscussionComment, Json.Object(("input", Json.Object(("discussionId", discussionID), ("body", body)))));
+
+    internal Task<Url?> PostDiscussionComment(string discussionID, string body) => PostComment(DiscussionCommentRequest(discussionID, body), "Discussions");
+
+    internal Task<Url?> PostReply(BackgroundDraft draft, string body) => draft.IsDiscussion
+        ? PostDiscussionComment(draft.PrID, body) : PostIssueComment(draft.PrID, body);
+
+    // A retry could post twice.
+    private async Task<Url?> PostComment(HttpCall request, string? permission = null)
+    {
+        var reply = await SendOnce(request);
+        var decoded = Json.TryRead(reply.Body, x => GraphQLResponse<AddCommentData>.FromJson(x, AddCommentData.FromJson));
+        if (decoded?.Data?.Comment is { } comment) return Url.Parse(comment.Url);
+        throw PostFailure(reply, decoded?.Errors, permission);
+    }
+
+    private static AccountStatusException PostFailure(HttpReply reply, ValueList<GraphQLError>? errors, string? permission = null)
+    {
+        if (reply.Status == 401) return new(AccountStatus.BadToken);
+        if (permission is not null && errors?.Any(PermissionRefused) == true) return new(AccountStatus.MissingPermission(permission));
+        return new(AccountStatus.Failed(errors?.FirstOrDefault() is { } first ? PromptTemplate.Clean(first.Message, 300) : $"HTTP {reply.Status}"));
+    }
+
+    private sealed record NodeData<T>(T? Value) where T : class;
+    private static NodeData<T> ReadNode<T>(JsonNode? node, Func<JsonNode?, T> read) where T : class => new(Json.Object(node).Read("node", read));
+
+    /// <summary>A discussion's replies sit one heading level under their comment.</summary>
+    internal static string Markdown(DiscussionThreadData.Discussion discussion)
+    {
+        static string Heading(string mark, DiscussionThreadData.Comment c, bool answer) =>
+            $"{mark} {Who(c.Author)} · {c.CreatedAt?.Iso() ?? ""}" + (answer ? " · marked answer" : "");
+
+        var comments = discussion.Comments?.Items ?? [];
+        var lines = new List<string>
+        {
+            FormattableString.Invariant($"# {discussion.Title ?? ""} (#{discussion.Number ?? 0})"),
+            $"Author {Who(discussion.Author)} · category {discussion.Category ?? "none"} · {(discussion.Answer is null ? "no marked answer" : "answered")}",
+            "", "## Text", "", Description(discussion.Body),
+        };
+        if (discussion.Answer is { } answer && !comments.Any(x => x.IsAnswer == true || x.Replies?.Items.Any(r => r.IsAnswer == true) == true))
+            lines.AddRange(["", "## Marked answer (an older comment)", "", Heading("###", answer, answer: true), "", answer.Body ?? ""]);
+
+        lines.AddRange(["", FormattableString.Invariant($"## Comments ({comments.Count})")]);
+        foreach (var comment in comments)
+        {
+            lines.AddRange(["", Heading("###", comment, comment.IsAnswer == true), "", comment.Body ?? ""]);
+            foreach (var reply in comment.Replies?.Items ?? [])
+                lines.AddRange(["", Heading("#### Reply by", reply, reply.IsAnswer == true), "", reply.Body ?? ""]);
+        }
+        return string.Join('\n', lines) + "\n";
+    }
+
+    internal static string Markdown(IssueDiscussionData.Issue issue)
+    {
+        var labels = issue.Labels?.Items ?? [];
+        var lines = new List<string>
+        {
+            FormattableString.Invariant($"# {issue.Title ?? ""} (#{issue.Number ?? 0})"),
+            $"Author {Who(issue.Author)} · {issue.State ?? ""} · labels: {(labels.Count == 0 ? "none" : string.Join(", ", labels))}",
+            "", "## Description", "", Description(issue.Body),
+        };
+        AppendComments(lines, issue.Comments?.Items ?? []);
+        var repoLabels = issue.RepositoryLabels?.Items ?? [];
+        lines.AddRange(["", "## Labels in this repository", "", repoLabels.Count == 0 ? "(none)" : string.Join(", ", repoLabels)]);
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>GitHub text as written (it is the agent's input), under headings that name who wrote it.</summary>
+    internal static string Markdown(DiscussionData.PR pr)
+    {
+        var lines = new List<string>
+        {
+            FormattableString.Invariant($"# {pr.Title ?? ""} (#{pr.Number ?? 0})"),
+            $"Author {Who(pr.Author)} · {pr.State ?? ""} · branch {pr.HeadRefName ?? ""} into {pr.BaseRefName ?? ""} · head {pr.HeadRefOid ?? ""}",
+            "", "## Description", "", Description(pr.Body),
+        };
+        var reviews = pr.Reviews?.Items ?? [];
+        lines.AddRange(["", FormattableString.Invariant($"## Reviews ({reviews.Count})")]);
+        foreach (var review in reviews)
+        {
+            lines.AddRange(["", $"### {Who(review.Author)} · {review.State ?? ""} · {review.SubmittedAt?.Iso() ?? "pending"}", "", review.Body ?? ""]);
+            foreach (var comment in review.Comments?.Items ?? [])
+                lines.AddRange(["", $"- `{comment.Path ?? ""}:{comment.Line?.ToString(CultureInfo.InvariantCulture) ?? "outdated"}` {Who(comment.Author)}: {comment.Body ?? ""}"]);
+        }
+        AppendComments(lines, pr.Comments?.Items ?? []);
+        return string.Join('\n', lines) + "\n";
+    }
+
+    private static string Who(Login? author) => "@" + (author?.Name ?? "ghost");
+    private static string Description(string? body) => string.IsNullOrEmpty(body) ? "(none)" : body;
+
+    private static void AppendComments(List<string> lines, ValueList<DiscussionData.Comment> comments)
+    {
+        lines.AddRange(["", FormattableString.Invariant($"## Comments ({comments.Count})")]);
+        foreach (var comment in comments)
+            lines.AddRange(["", $"### {Who(comment.Author)} · {comment.CreatedAt?.Iso() ?? ""}", "", comment.Body ?? ""]);
+    }
+}
+
+internal static class DiscussionData
+{
+    internal sealed record PR(int? Number, string? Title, string? Url, string? State, bool? IsDraft, string? HeadRefOid,
+        string? HeadRefName, string? BaseRefName, string? Body, Login? Author, Nodes<Review>? Reviews, Nodes<Comment>? Comments)
+    {
+        internal static PR FromJson(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Read("number", Json.Int), o.Read("title", Json.Text), o.Read("url", Json.Text), o.Read("state", Json.Text), o.Read("isDraft", Json.Flag),
+                o.Read("headRefOid", Json.Text), o.Read("headRefName", Json.Text), o.Read("baseRefName", Json.Text), o.Read("body", Json.Text), o.Read("author", Login.FromJson),
+                o.Read("reviews", x => Nodes<Review>.FromJson(x, Review.FromJson)), o.Read("comments", x => Nodes<Comment>.FromJson(x, Comment.FromJson)));
+        }
+    }
+
+    internal sealed record Review(Login? Author, string? State, DateTimeOffset? SubmittedAt, string? Body, Nodes<LineComment>? Comments)
+    {
+        internal static Review FromJson(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Read("author", Login.FromJson), o.Read("state", Json.Text), o.Read("submittedAt", Json.IsoDate), o.Read("body", Json.Text),
+                o.Read("comments", x => Nodes<LineComment>.FromJson(x, LineComment.FromJson)));
+        }
+    }
+
+    internal sealed record LineComment(string? Path, int? Line, string? Body, Login? Author)
+    {
+        internal static LineComment FromJson(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Read("path", Json.Text), o.Read("line", Json.Int), o.Read("body", Json.Text), o.Read("author", Login.FromJson));
+        }
+    }
+
+    internal sealed record Comment(Login? Author, DateTimeOffset? CreatedAt, string? Body)
+    {
+        internal static Comment FromJson(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Read("author", Login.FromJson), o.Read("createdAt", Json.IsoDate), o.Read("body", Json.Text));
+        }
+    }
+}
+
+internal static class IssueDiscussionData
+{
+    internal sealed record Issue(int? Number, string? Title, string? Url, string? State, string? Body, Login? Author,
+        Nodes<string>? Labels, Nodes<string>? RepositoryLabels, Nodes<DiscussionData.Comment>? Comments)
+    {
+        internal static Issue FromJson(JsonNode? node)
+        {
+            static Nodes<string> LabelsOf(JsonNode? node) => Nodes<string>.FromJson(node, x => Json.Object(x).Need("name", Json.Text));
+            var o = Json.Object(node);
+            return new(o.Read("number", Json.Int), o.Read("title", Json.Text), o.Read("url", Json.Text), o.Read("state", Json.Text), o.Read("body", Json.Text),
+                o.Read("author", Login.FromJson), o.Read("labels", LabelsOf), o.Read("repository", Json.Object)?.Read("labels", LabelsOf),
+                o.Read("comments", x => Nodes<DiscussionData.Comment>.FromJson(x, DiscussionData.Comment.FromJson)));
+        }
+    }
+}
+
+internal static class DiscussionThreadData
+{
+    internal sealed record Comment(Login? Author, DateTimeOffset? CreatedAt, bool? IsAnswer, string? Body, Nodes<Comment>? Replies)
+    {
+        internal static Comment FromJson(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Read("author", Login.FromJson), o.Read("createdAt", Json.IsoDate), o.Read("isAnswer", Json.Flag), o.Read("body", Json.Text),
+                o.Read("replies", x => Nodes<Comment>.FromJson(x, FromJson)));
+        }
+    }
+
+    internal sealed record Discussion(int? Number, string? Title, string? Url, bool? Closed, bool? Locked, string? Body,
+        Login? Author, string? Category, Comment? Answer, Nodes<Comment>? Comments)
+    {
+        internal static Discussion FromJson(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Read("number", Json.Int), o.Read("title", Json.Text), o.Read("url", Json.Text), o.Read("closed", Json.Flag), o.Read("locked", Json.Flag),
+                o.Read("body", Json.Text), o.Read("author", Login.FromJson), o.Read("category", x => Json.Object(x).Need("name", Json.Text)),
+                o.Read("answer", Comment.FromJson), o.Read("comments", x => Nodes<Comment>.FromJson(x, Comment.FromJson)));
+        }
+    }
+}
+
+internal sealed record HeadData(string? HeadRefOid, string? State)
+{
+    internal static HeadData FromJson(JsonNode? node)
+    {
+        var o = Json.Object(node);
+        return new(o.Read("headRefOid", Json.Text), o.Read("state", Json.Text));
+    }
+}
+
+internal sealed record AddReviewData(AddReviewData.ReviewData? Review)
+{
+    internal sealed record ReviewData(string? Url, string? State);
+
+    internal static AddReviewData FromJson(JsonNode? node) => new(Json.Object(node).Read("addPullRequestReview", Json.Object)?
+        .Read("pullRequestReview", x => new ReviewData(Json.Object(x).Read("url", Json.Text), Json.Object(x).Read("state", Json.Text))));
+}
+
+internal sealed record AddCommentData(AddCommentData.CommentData? Comment)
+{
+    internal sealed record CommentData(string? Url);
+
+    internal static AddCommentData FromJson(JsonNode? node)
+    {
+        static CommentData CommentOf(JsonNode? x) => new(Json.Object(x).Read("url", Json.Text));
+        var o = Json.Object(node);
+        var issue = o.Read("addComment", Json.Object)?.Read("commentEdge", Json.Object)?.Read("node", CommentOf);
+        var discussion = o.Read("addDiscussionComment", Json.Object)?.Read("comment", CommentOf);
+        return new(issue ?? discussion);
+    }
+}

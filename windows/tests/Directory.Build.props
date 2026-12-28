@@ -1,0 +1,7 @@
+<Project>
+  <Import Project="../Directory.Build.props" />
+  <PropertyGroup>
+    <!-- Tests are bounded by their own time limits; a token in every call hides what they test. -->
+    <NoWarn>$(NoWarn);xUnit1051;xUnit1031;xUnit1026</NoWarn>
+  </PropertyGroup>
+</Project>

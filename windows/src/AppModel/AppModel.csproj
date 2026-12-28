@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PullPing.AppModel</AssemblyName>
+    <RootNamespace>PullPing</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/Core.csproj" />
+    <InternalsVisibleTo Include="pullping" />
+    <InternalsVisibleTo Include="PullPingApp" />
+    <InternalsVisibleTo Include="PullPing.AppModel" />
+    <InternalsVisibleTo Include="PullPing.TestSupport" />
+    <InternalsVisibleTo Include="PullPing.Core.Tests" />
+    <InternalsVisibleTo Include="PullPing.AppModel.Tests" />
+    <InternalsVisibleTo Include="PullPing.Windows.Tests" />
+    <InternalsVisibleTo Include="fake-github" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Core/Core.csproj" />
+    <Project Path="src/AppModel/AppModel.csproj" />
+    <Project Path="src/Cli/Cli.csproj" />
+    <Project Path="src/App/App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Support/Support.csproj" />
+    <Project Path="tests/Core/Core.Tests.csproj" />
+    <Project Path="tests/AppModel/AppModel.Tests.csproj" />
+    <Project Path="tests/FakeGitHub/FakeGitHub.csproj" />
+    <Project Path="tests/FakeClaude/FakeClaude.csproj" />
+    <Project Path="tests/Windows/Windows.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,410 @@
+{
+  "time": "2027-01-15T12:00:00Z",
+  "people": {
+    "mallow": {"name": "Mallow Quill"},
+    "bramble": {"name": "Bramble Spindle"},
+    "thimble": {"name": "Thimble Reed"},
+    "gearbot": {"name": "Gear Bot", "type": "Bot"}
+  },
+  "accounts": {
+    "mallow": {"kind": "classic", "token": "gho_fake_mallow", "scopes": ["repo", "read:org"]},
+    "bramble": {
+      "kind": "app",
+      "token": "ghu_fake_bramble",
+      "refreshToken": "ghr_fake_bramble",
+      "permissions": {"contents": false, "members": false},
+      "installations": {
+        "octo-org": {},
+        "paper-org": {"suspendedAt": "2027-01-12T08:00:00Z"}
+      }
+    }
+  },
+  "repositories": {
+    "octo-org/widgets": {
+      "defaultBranch": "main",
+      "labels": ["bug", "docs", "good first issue"],
+      "teams": {
+        "core": {"name": "Widget Core", "members": ["mallow"]}
+      }
+    },
+    "mallow/workbench": {"defaultBranch": "main", "labels": ["help"]}
+  },
+  "ntfyTopics": ["pullping", "pullping-fallback"],
+  "pullRequests": {
+    "PR_1": {
+      "repo": "octo-org/widgets",
+      "number": 1,
+      "title": "Draft a widget palette",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T01:00:00Z",
+      "commits": {
+        "0000001a1b2c3": {"author": "mallow", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "isDraft": true
+    },
+    "PR_2": {
+      "repo": "octo-org/widgets",
+      "number": 2,
+      "title": "Tune widget cache",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T11:00:00Z",
+      "commits": {
+        "0000002a1b2c3": {"author": "mallow", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "body": "Adds a small cache. Could @thimble check the numbers?",
+      "headRefName": "cache-tuning",
+      "baseRefName": "main",
+      "assignees": ["mallow"],
+      "reviewDecision": "CHANGES_REQUESTED",
+      "mergeStateStatus": "BLOCKED",
+      "reviewRequests": ["thimble", "octo-org/core", "gearbot"],
+      "diff": "diff --git a/cache.txt b/cache.txt\n--- a/cache.txt\n+++ b/cache.txt\n@@ -1 +1 @@\n-cache=8\n+cache=12\n",
+      "comments": {
+        "IC_CACHE": {"databaseId": 201, "author": "bramble", "body": "Could the limit be configurable?", "createdAt": "2027-01-14T08:00:00Z"}
+      },
+      "reviews": {
+        "R_CACHE_APPROVE": {
+          "databaseId": 301,
+          "author": "thimble",
+          "state": "APPROVED",
+          "commitOid": "0000002a1b2c3",
+          "body": "Looks good.",
+          "submittedAt": "2027-01-14T09:00:00Z"
+        },
+        "R_CACHE_NOTE": {
+          "databaseId": 302,
+          "author": "bramble",
+          "state": "COMMENTED",
+          "commitOid": "0000002a1b2c3",
+          "body": "",
+          "submittedAt": "2027-01-14T10:00:00Z",
+          "comments": [{"path": "cache.txt", "line": 1, "body": "Name the default.", "author": "bramble"}]
+        },
+        "R_CACHE_CHANGES": {
+          "databaseId": 303,
+          "author": "bramble",
+          "state": "CHANGES_REQUESTED",
+          "commitOid": "0000002a1b2c3",
+          "body": "Please document the limit.",
+          "submittedAt": "2027-01-14T11:00:00Z"
+        },
+        "R_CACHE_PENDING": {"databaseId": 304, "author": "mallow", "state": "PENDING", "commitOid": "0000002a1b2c3"}
+      },
+      "checks": {
+        "build": {
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/octo-org/widgets/actions/runs/1",
+          "completedAt": "2027-01-14T07:00:00Z",
+          "checkSuite": {
+            "status": "COMPLETED",
+            "workflowRun": {
+              "runNumber": 1,
+              "event": "pull_request",
+              "workflow": {"id": "W_BUILD"}
+            }
+          }
+        },
+        "lint": {"conclusion": "FAILURE", "completedAt": "2027-01-14T07:00:00Z"},
+        "docs": {"conclusion": "SKIPPED", "completedAt": "2027-01-14T07:00:00Z"},
+        "legacy": {
+          "type": "StatusContext",
+          "context": "ci/legacy",
+          "state": "ERROR",
+          "targetUrl": "https://github.com/octo-org/widgets/actions/runs/2",
+          "createdAt": "2027-01-12T08:00:00Z"
+        }
+      },
+      "timeline": {
+        "T_READY": {"type": "ReadyForReviewEvent", "actor": "bramble", "createdAt": "2027-01-14T01:30:00Z"},
+        "T_DRAFT": {"type": "ConvertToDraftEvent", "actor": "bramble", "createdAt": "2027-01-14T02:30:00Z"},
+        "T_FORCE": {"type": "HeadRefForcePushedEvent", "actor": "bramble", "createdAt": "2027-01-14T03:30:00Z", "afterOid": "0000002a1b2c3"},
+        "T_CLOSED": {"type": "ClosedEvent", "actor": "bramble", "createdAt": "2027-01-14T05:30:00Z"},
+        "T_REOPENED": {"type": "ReopenedEvent", "actor": "bramble", "createdAt": "2027-01-14T06:30:00Z"},
+        "T_DISMISSED": {"type": "ReviewDismissedEvent", "actor": "bramble", "createdAt": "2027-01-14T07:30:00Z"},
+        "T_TITLE": {"type": "RenamedTitleEvent", "actor": "bramble", "createdAt": "2027-01-14T08:30:00Z", "currentTitle": "Tune widget cache"},
+        "T_LABEL": {"type": "LabeledEvent", "actor": "bramble", "createdAt": "2027-01-14T09:30:00Z", "label": "docs"},
+        "T_UNLABEL": {"type": "UnlabeledEvent", "actor": "bramble", "createdAt": "2027-01-14T10:30:00Z", "label": "docs"}
+      }
+    },
+    "PR_3": {
+      "repo": "octo-org/widgets",
+      "number": 3,
+      "title": "Use smaller icons",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T03:00:00Z",
+      "commits": {
+        "0000003a1b2c3": {"author": "mallow", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "reviewDecision": "APPROVED",
+      "checks": {
+        "build": {"conclusion": "SUCCESS", "completedAt": "2027-01-12T08:00:00Z"}
+      }
+    },
+    "PR_4": {
+      "repo": "octo-org/widgets",
+      "number": 4,
+      "title": "Revise the widget index",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T04:00:00Z",
+      "commits": {
+        "0000004a1b2c3": {"author": "mallow", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "reviewRequests": ["thimble"],
+      "reviewDecision": "REVIEW_REQUIRED"
+    },
+    "PR_5": {
+      "repo": "octo-org/widgets",
+      "number": 5,
+      "title": "Render widgets in batches",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T05:00:00Z",
+      "commits": {
+        "0000005a1b2c3": {"author": "mallow", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "checks": {
+        "build": {"status": "QUEUED"}
+      }
+    },
+    "PR_6": {
+      "repo": "octo-org/widgets",
+      "number": 6,
+      "title": "Document the widget layout",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T09:00:00Z",
+      "commits": {
+        "0000006a1b2c3": {"author": "mallow", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "reviewDecision": "APPROVED",
+      "autoMergeEnabledAt": "2027-01-12T08:00:00Z",
+      "reviewRequests": ["thimble"],
+      "reviews": {
+        "R_DOCS_APPROVE": {
+          "databaseId": 306,
+          "author": "bramble",
+          "state": "APPROVED",
+          "commitOid": "0000006a1b2c3",
+          "body": "",
+          "submittedAt": "2027-01-14T08:00:00Z"
+        },
+        "R_DOCS_NOTE": {
+          "databaseId": 307,
+          "author": "bramble",
+          "state": "COMMENTED",
+          "commitOid": "0000006a1b2c3",
+          "body": "Preview looks good.",
+          "submittedAt": "2027-01-14T09:00:00Z"
+        },
+        "R_DOCS_SECOND": {"databaseId": 311, "author": "thimble", "state": "APPROVED", "commitOid": "0000006a1b2c3", "submittedAt": "2027-01-14T07:00:00Z"},
+        "R_DOCS_BOT": {"databaseId": 312, "author": "gearbot", "state": "COMMENTED", "commitOid": "0000006a1b2c3", "submittedAt": "2027-01-14T06:00:00Z"}
+      }
+    },
+    "PR_7": {
+      "repo": "octo-org/widgets",
+      "number": 7,
+      "title": "Expose widget size limits",
+      "author": "bramble",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T07:00:00Z",
+      "commits": {
+        "0000007a1b2c3": {"author": "bramble", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "reviewRequests": ["mallow"]
+    },
+    "PR_8": {
+      "repo": "octo-org/widgets",
+      "number": 8,
+      "title": "Retry widget jobs",
+      "author": "bramble",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T08:00:00Z",
+      "commits": {
+        "0000000a1b2c3": {"authorName": "Finch Shale", "committedDate": "2027-01-12T08:00:00Z"},
+        "0000008a1b2c3": {"author": "bramble", "committedDate": "2027-01-14T07:00:00Z"}
+      },
+      "reviewRequests": ["mallow"],
+      "reviews": {
+        "R_RETRY_CHANGES": {
+          "databaseId": 308,
+          "author": "mallow",
+          "state": "CHANGES_REQUESTED",
+          "commitOid": "0000000a1b2c3",
+          "body": "",
+          "submittedAt": "2027-01-14T06:00:00Z"
+        }
+      }
+    },
+    "PR_9": {
+      "repo": "octo-org/widgets",
+      "number": 9,
+      "title": "Cache widget screenshots",
+      "author": "bramble",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T09:00:00Z",
+      "commits": {
+        "0000009a1b2c3": {"author": "bramble", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "reviewRequests": ["octo-org/core"]
+    },
+    "PR_10": {
+      "repo": "octo-org/widgets",
+      "number": 10,
+      "title": "Make previews keyboard-friendly",
+      "author": "bramble",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T10:00:00Z",
+      "commits": {
+        "000000aa1b2c3": {"author": "bramble", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "reviews": {
+        "R_KEYS_APPROVED": {
+          "databaseId": 310,
+          "author": "mallow",
+          "state": "APPROVED",
+          "commitOid": "000000aa1b2c3",
+          "body": "",
+          "submittedAt": "2027-01-14T09:00:00Z"
+        }
+      }
+    },
+    "PR_11": {
+      "repo": "octo-org/widgets",
+      "number": 11,
+      "title": "Add a widget changelog",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T11:00:00Z",
+      "commits": {
+        "000000ba1b2c3": {"author": "mallow", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "state": "MERGED",
+      "closedAt": "2027-01-14T11:00:00Z",
+      "mergedAt": "2027-01-14T11:00:00Z",
+      "timeline": {
+        "T_LOG_MERGED": {"type": "MergedEvent", "actor": "bramble", "createdAt": "2027-01-14T11:00:00Z"}
+      }
+    },
+    "PR_12": {
+      "repo": "octo-org/widgets",
+      "number": 12,
+      "title": "Prototype inline previews",
+      "author": "bramble",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T12:00:00Z",
+      "commits": {
+        "000000ca1b2c3": {"author": "bramble", "committedDate": "2027-01-12T08:00:00Z"}
+      },
+      "state": "CLOSED",
+      "closedAt": "2027-01-14T12:00:00Z",
+      "timeline": {
+        "T_PREVIEW_CLOSED": {"type": "ClosedEvent", "actor": "bramble", "createdAt": "2027-01-14T12:00:00Z"}
+      }
+    }
+  },
+  "issues": {
+    "I_21": {
+      "repo": "mallow/workbench",
+      "number": 21,
+      "title": "Widget sizing on small screens",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T18:00:00Z",
+      "labels": ["help"],
+      "comments": {
+        "IC_SIZE": {"databaseId": 401, "author": "bramble", "body": "It still clips at narrow widths.", "createdAt": "2027-01-14T17:00:00Z"},
+        "IC_SIZE_BOT": {"databaseId": 402, "author": "gearbot", "body": "Reproduction attached.", "createdAt": "2027-01-14T18:00:00Z"}
+      }
+    },
+    "I_22": {
+      "repo": "octo-org/widgets",
+      "number": 22,
+      "title": "Document keyboard controls",
+      "author": "bramble",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T18:00:00Z",
+      "assignees": ["mallow"],
+      "labels": ["docs"]
+    },
+    "I_23": {
+      "repo": "octo-org/widgets",
+      "number": 23,
+      "title": "Widgets blink when reordered",
+      "author": "thimble",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T18:00:00Z",
+      "body": "Can @mallow take a look?",
+      "labels": ["bug"]
+    },
+    "I_24": {
+      "repo": "octo-org/widgets",
+      "number": 24,
+      "title": "Update the help illustrations",
+      "author": "bramble",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T18:00:00Z",
+      "state": "CLOSED",
+      "stateReason": "COMPLETED",
+      "body": "Thanks @mallow.",
+      "timeline": {
+        "T_HELP_CLOSED": {"type": "ClosedEvent", "actor": "bramble", "createdAt": "2027-01-14T18:30:00Z", "stateReason": "COMPLETED"}
+      }
+    },
+    "I_25": {
+      "repo": "octo-org/widgets",
+      "number": 25,
+      "title": "Ship the old theme",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T18:00:00Z",
+      "state": "CLOSED",
+      "stateReason": "NOT_PLANNED"
+    }
+  },
+  "discussions": {
+    "D_41": {
+      "repo": "mallow/workbench",
+      "number": 41,
+      "title": "Widget layout ideas",
+      "author": "mallow",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T10:00:00Z",
+      "comments": {
+        "DC_LAYOUT": {"databaseId": 501, "author": "bramble", "body": "Could we ship two presets?", "createdAt": "2027-01-14T10:00:00Z"}
+      }
+    },
+    "D_42": {
+      "repo": "octo-org/widgets",
+      "number": 42,
+      "title": "Pin a widget version",
+      "author": "bramble",
+      "body": "The tutorial only shows the current release.",
+      "createdAt": "2027-01-12T08:00:00Z",
+      "updatedAt": "2027-01-14T17:00:00Z",
+      "closed": true,
+      "closedAt": "2027-01-14T17:00:00Z",
+      "stateReason": "RESOLVED",
+      "category": {"name": "Q&A", "isAnswerable": true},
+      "answerId": "DC_PIN_ANSWER",
+      "answerChosenAt": "2027-01-14T16:30:00Z",
+      "answerChosenBy": "bramble",
+      "comments": {
+        "DC_PIN_BOT": {"databaseId": 502, "author": "gearbot", "body": "Thanks for asking!", "createdAt": "2027-01-14T14:00:00Z"},
+        "DC_PIN_ANSWER": {
+          "databaseId": 503,
+          "author": "thimble",
+          "body": "Set version in widgets.json.",
+          "createdAt": "2027-01-14T15:00:00Z",
+          "replies": {
+            "DR_PIN": {"databaseId": 504, "author": "bramble", "body": "That works.", "createdAt": "2027-01-14T16:00:00Z"}
+          }
+        },
+        "DC_PIN_GHOST": {"databaseId": 505, "body": "Same question.", "createdAt": "2027-01-14T17:00:00Z"}
+      }
+    }
+  }
+}
