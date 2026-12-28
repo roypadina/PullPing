@@ -116,7 +116,7 @@ enum GuideApp {
                   picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts, guide: "accounts"),
         GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.18.0", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "An opened pop-up shows the whole title and quote. A draft is not posted twice when the connection drops while you post it. Missing permission no longer shows only because a token can't read which team was asked for a review.",
+                  text: "An opened pop-up shows the whole title and quote. A draft is not posted twice when the connection drops while you post it. A background review works with a token that can't read your code; All Release Notes has the rest.",
                   picture: "A notification panel: a review request.", art: .notifications)
     ]
 }

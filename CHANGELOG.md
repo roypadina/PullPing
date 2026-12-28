@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **A drafted review or reply is no longer posted twice** when the connection breaks while you post it. PullPing asks GitHub whether it arrived, and looks again before every post.
 - **Long pull request titles can be read in full.** A pop-up shows two lines of the title before it cuts it, an opened one shows all of it and the whole quote, and the arrow appears only when there is more to see.
+- **Background reviews and summaries work without access to your code**: on a private repository, a token without Contents: Read no longer ends them with "HTTP 403". When GitHub leaves out a very large file there, the draft window says that part of the diff is missing.
 - A fine-grained token or GitHub App without Members: Read no longer shows "Missing permission" when a team is asked for a review, and PullPing knows which team it is.
 - Add Account: when a sign-in code expires or the connection drops you can start again without closing the window, and a token edited while it was being verified is no longer added unverified.
 

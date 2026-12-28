@@ -122,8 +122,59 @@ internal sealed partial class GitHubClient
         if (!LaunchPlanner.IsValidRepo(repo)) throw new AccountStatusException(AccountStatus.Failed($"Unexpected repository name: {repo}"));
         var reply = await SendOnce(RestRequest(FormattableString.Invariant($"/repos/{repo}/pulls/{number}"), "application/vnd.github.diff"));
         if (reply.Status is 406 or 422) throw new AccountStatusException(AccountStatus.Failed("GitHub can't produce this diff (too large)"));
+        // On a private repository GitHub gives a diff only to a token that may read the code. Its list of files needs just Pull requests: Read.
+        if (reply.Status == 403 && Encoding.UTF8.GetString(reply.Body).Contains("Resource not accessible", StringComparison.Ordinal)) return await DiffFromFiles(repo, number);
         if (StatusOf(reply, [], hasData: true) is { } status) throw new AccountStatusException(status);
         return BackgroundPlanner.Capped(reply.Body, BackgroundPlanner.DiffCap, "diff");
+    }
+
+    private sealed record RestFile(string Filename, string? PreviousFilename, string Status, int Changes, string? Patch)
+    {
+        internal static RestFile FromJson(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Need("filename", Json.Text), o.Read("previous_filename", Json.Text), o.Need("status", Json.Text), o.Need("changes", Json.Int), o.Read("patch", Json.Text));
+        }
+    }
+
+    /// <summary>
+    /// The same diff, put together from the list of files. GitHub leaves out the patch of a very large file and stops at 3000 files: the text
+    /// says so and `Cut` is set, its `Total` at least that much.
+    /// </summary>
+    private async Task<(string Text, BackgroundDraft.Cut? Cut)> DiffFromFiles(string repo, int number)
+    {
+        var text = new StringBuilder();
+        var missing = 0;
+        for (var page = 1; page <= 30; page++)
+        {
+            var reply = await Send(RestRequest(FormattableString.Invariant($"/repos/{repo}/pulls/{number}/files?per_page=100&page={page}")));
+            if (reply.Status != 200 || Json.TryRead(reply.Body, x => Json.List(x, RestFile.FromJson)) is not { } files)
+                throw new AccountStatusException(StatusOf(reply, [], hasData: false) ?? AccountStatus.Failed($"HTTP {reply.Status}"));
+            foreach (var file in files)
+            {
+                var old = file.PreviousFilename ?? file.Filename;
+                text.Append($"diff --git a/{old} b/{file.Filename}\n");
+                var move = file.Status == "copied" ? "copy" : "rename";
+                if (old != file.Filename) text.Append($"{move} from {old}\n{move} to {file.Filename}\n");
+                if (file.Patch is { } patch)
+                    text.Append($"--- {(file.Status == "added" ? "/dev/null" : "a/" + old)}\n+++ {(file.Status == "removed" ? "/dev/null" : "b/" + file.Filename)}\n{patch}\n");
+                else if (file.Changes > 0)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"[PullPing: GitHub left out {file.Changes} changed lines of this file (too large)]\n");
+                    missing += file.Changes;
+                }
+                else if (old == file.Filename) text.Append($"[PullPing: {file.Status}, no changed lines: a binary or empty file, or its mode]\n");
+            }
+            if (files.Count < 100) break;
+            if (page == 30)
+            {
+                text.Append("[PullPing: GitHub lists at most 3000 files; the rest is missing]\n");
+                missing++;
+            }
+        }
+        var bytes = Encoding.UTF8.GetBytes(text.ToString());
+        var (diff, cut) = BackgroundPlanner.Capped(bytes, BackgroundPlanner.DiffCap, "diff");
+        return (diff, missing > 0 ? new(cut?.Kept ?? bytes.Length, bytes.Length + missing) : cut);
     }
 
     internal async Task<(string Head, bool Open)> PullRequestHead(string prID)

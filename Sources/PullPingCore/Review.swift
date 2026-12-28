@@ -130,8 +130,48 @@ extension GitHubClient {
         let data: Data, http: HTTPURLResponse
         do { (data, http) = try await transport.send(request) } catch { throw Self.status(for: error) }
         if http.statusCode == 406 || http.statusCode == 422 { throw AccountStatus.failed("GitHub can't produce this diff (too large)") }
+        // On a private repository GitHub gives a diff only to a token that may read the code. Its list of files needs just Pull requests: Read.
+        if http.statusCode == 403, String(decoding: data, as: UTF8.self).contains("Resource not accessible") { return try await diffFromFiles(repo: repo, number: number) }
         if let status = Self.status(http, errors: [], hasData: true) { throw status }
         return BackgroundPlanner.capped(data, cap: BackgroundPlanner.diffCap, what: "diff")
+    }
+
+    private struct RESTFile: Decodable { var filename: String, previous_filename: String?, status: String, changes: Int, patch: String? }
+
+    /// The same diff, put together from the list of files. GitHub leaves out the patch of a very large file and stops at 3000 files: the text
+    /// says so and `cut` is set, its `total` at least that much.
+    private func diffFromFiles(repo: String, number: Int) async throws -> (text: String, cut: BackgroundDraft.Cut?) {
+        var text = "", missing = 0
+        for page in 1...30 {
+            var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/pulls/\(number)/files?per_page=100&page=\(page)")!)
+            request.setValue("bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            let (data, http) = try await send(request)
+            guard http.statusCode == 200, let files = try? Self.decoder.decode([RESTFile].self, from: data) else {
+                throw Self.status(http, errors: [], hasData: false) ?? .failed("HTTP \(http.statusCode)")
+            }
+            for file in files {
+                let old = file.previous_filename ?? file.filename
+                text += "diff --git a/\(old) b/\(file.filename)\n"
+                if old != file.filename { text += "\(file.status == "copied" ? "copy" : "rename") from \(old)\n\(file.status == "copied" ? "copy" : "rename") to \(file.filename)\n" }
+                if let patch = file.patch {
+                    text += "--- \(file.status == "added" ? "/dev/null" : "a/\(old)")\n+++ \(file.status == "removed" ? "/dev/null" : "b/\(file.filename)")\n\(patch)\n"
+                } else if file.changes > 0 {
+                    text += "[PullPing: GitHub left out \(file.changes) changed lines of this file (too large)]\n"
+                    missing += file.changes
+                } else if old == file.filename {
+                    text += "[PullPing: \(file.status), no changed lines: a binary or empty file, or its mode]\n"
+                }
+            }
+            if files.count < 100 { break }
+            if page == 30 {
+                text += "[PullPing: GitHub lists at most 3000 files; the rest is missing]\n"
+                missing += 1
+            }
+        }
+        var (diff, cut) = BackgroundPlanner.capped(Data(text.utf8), cap: BackgroundPlanner.diffCap, what: "diff")
+        if missing > 0 { cut = BackgroundDraft.Cut(kept: cut?.kept ?? text.utf8.count, total: text.utf8.count + missing) }
+        return (diff, cut)
     }
 
     /// The pull request's head commit and whether it is open, fresh, right before a post.
