@@ -5,8 +5,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/roypadina/PadinaDesignSystem",
       "state" : {
-        "revision" : "b912eb17f2e8630159590f351555afb927e1b94e",
-        "version" : "0.1.6"
+        "revision" : "b07390a7792746b31991701069415bf8e1f8c86d"
       }
     },
     {

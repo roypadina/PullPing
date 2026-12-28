@@ -242,7 +242,9 @@ final class AgentStepTests: XCTestCase {
         XCTAssertEqual(L.rowButtons(offer).first?.title, "Run Review every payment change")
         XCTAssertEqual(L.buttons(offer), 58, "two lines")
         XCTAssertLessThan(L.width([L.rowButtons(offer)[0]]), L.textWidth, "whole on the first")
-        XCTAssertEqual(L.titleLines(linked), 2, "the title wraps beside the chevron and the ✕")
+        var closable = linked
+        closable.close = PDNoticeAction("Close", tip: "x", run: {})  // as in the group
+        XCTAssertEqual(L.titleLines(closable), 2, "the title wraps beside the chevron and the ✕")
         XCTAssertEqual(L.cut(linked.title!, shown: 1, width: L.titleWidth), linked.title, "a cut title says itself in a tooltip")
         XCTAssertNil(L.cut("Short", shown: 1, width: L.titleWidth))
     }
