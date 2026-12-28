@@ -19,7 +19,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
-        .package(url: "https://github.com/roypadina/PadinaDesignSystem", revision: "b07390a7792746b31991701069415bf8e1f8c86d")
+        .package(url: "https://github.com/roypadina/PadinaDesignSystem", revision: "bee4cd88ea760d5e9f603cc9e6106369d2f1b6f4")
     ],
     targets: [
         .target(
