@@ -535,6 +535,10 @@ internal static class DraftPost
     internal static string ReadOnlyRefusal(string login) =>
         $"@{login} is signed in read-only, so PullPing can't post this. In Settings → Accounts, add or turn on @{login} with the Read and Write sign-in or a token that may write.";
 
+    /// <summary>The connection broke while a draft was posted, and GitHub can't be asked whether it arrived.</summary>
+    internal sealed class UnansweredException() : Exception(Unanswered);
+    internal const string Unanswered = "No answer from GitHub, so this may be posted already. When you're back online, press Post again: PullPing looks first and never posts the same text twice.";
+
     /// <summary>
     /// Why this post is refused, or null. Approve and Request Changes need the pull request open and still at the draft's commit;
     /// a comment is pinned to that commit even when it moved. `issue`: a triage reply.

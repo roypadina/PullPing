@@ -184,6 +184,37 @@ final class DiscussionDraftTests: XCTestCase {
         }
     }
 
+    /// A lost answer: GitHub is asked whether it arrived, and what is there is never sent again.
+    func testLostAnswerNeverPostsTwice() async throws {
+        let made = draft().createdAt
+        final class Box: @unchecked Sendable { var there: String?, offline = false }
+        let box = Box(), minute = made.addingTimeInterval(60).ISO8601Format(), before = made.addingTimeInterval(-3600).ISO8601Format()
+        func comment(_ at: String, mine: Bool = true) -> String { #"{"body":"Put it next to the app.\r\n","createdAt":"\#(at)","viewerDidAuthor":\#(mine)}"# }
+        let transport = FakeTransport { request in
+            guard FakeTransport.operation(request).name == "Posted" else {
+                box.there = comment(minute)  // it arrives, the answer doesn't
+                throw URLError(.networkConnectionLost)
+            }
+            if box.offline { throw URLError(.notConnectedToInternet) }
+            return (200, [:], Data(#"{"data":{"node":{"comments":{"nodes":[\#(box.there ?? "")]}}}}"#.utf8))
+        }
+        let client = GitHubClient(transport: transport, token: "t"), text = "Put it next to the app."
+        func there(_ text: String) async throws -> Bool { try await client.isPosted(draft(), event: .comment, body: text) }
+        for other in [nil, comment(before), comment(minute, mine: false)] {
+            box.there = other
+            let found = try await there(text)
+            XCTAssertFalse(found, other ?? "none")
+        }
+        try await client.post(draft(), event: .comment, body: text)  // no error: it is there
+        var found = try await there(text)
+        XCTAssertTrue(found)
+        found = try await there("Another text.")
+        XCTAssertFalse(found)
+        box.offline = true
+        do { try await client.post(draft(), event: .comment, body: text); XCTFail("expected no answer") } catch { XCTAssertTrue(error is DraftPost.Unanswered, "\(error)") }
+        XCTAssertEqual(transport.operations().filter { $0 == "AddDiscussionComment" }.count, 2, "one per post")
+    }
+
     /// Nothing but the draft window's Post reaches a write: each posting function has one caller, one step closer to the click.
     func testOnlyTheDraftWindowPosts() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources").standardizedFileURL
@@ -191,12 +222,12 @@ final class DiscussionDraftTests: XCTestCase {
         var callers: [String: [String]] = [:]
         for file in files {
             for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") where !line.contains("func ") {
-                for name in ["postReview(prID", "postReply(", "postDiscussionComment(discussionID", "postIssueComment(issueID", "postDraft(", "addDiscussionCommentMutation, "] where line.contains(name) {
+                for name in ["client.post(draft", "postReview(prID", "postReply(", "postDiscussionComment(discussionID", "postIssueComment(issueID", "postDraft(", "addDiscussionCommentMutation, "] where line.contains(name) {
                     callers[name, default: []].append(file.lastPathComponent)
                 }
             }
         }
-        XCTAssertEqual(callers, ["postReview(prID": ["Store.swift"], "postReply(": ["Store.swift"], "postDiscussionComment(discussionID": ["Review.swift"],
+        XCTAssertEqual(callers, ["client.post(draft": ["Store.swift"], "postReview(prID": ["Review.swift"], "postReply(": ["Review.swift"], "postDiscussionComment(discussionID": ["Review.swift"],
                                  "postIssueComment(issueID": ["Review.swift"], "postDraft(": ["DraftWindow.swift"], "addDiscussionCommentMutation, ": ["Review.swift"]])
     }
 

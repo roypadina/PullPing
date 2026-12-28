@@ -56,6 +56,18 @@ internal static partial class GraphQL
 
     internal const string Head = "query Head($id: ID!) { node(id: $id) { ... on PullRequest { headRefOid state } } rateLimit { cost remaining resetAt } }";
 
+    /// <summary>My latest review of a pull request, or the newest comments of an issue or a discussion (`IsPosted`).</summary>
+    internal const string Posted = """
+        query Posted($id: ID!) {
+          node(id: $id) {
+            ... on PullRequest { viewerLatestReview { state body submittedAt } }
+            ... on Issue { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
+            ... on Discussion { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
+          }
+          rateLimit { cost remaining resetAt }
+        }
+        """;
+
     internal const string AddReview = """
         mutation AddReview($input: AddPullRequestReviewInput!) {
           addPullRequestReview(input: $input) { pullRequestReview { url state } }
@@ -159,6 +171,42 @@ internal sealed partial class GitHubClient
         if (reply.Status == 401) return new(AccountStatus.BadToken);
         if (permission is not null && errors?.Any(PermissionRefused) == true) return new(AccountStatus.MissingPermission(permission));
         return new(AccountStatus.Failed(errors?.FirstOrDefault() is { } first ? PromptTemplate.Clean(first.Message, 300) : $"HTTP {reply.Status}"));
+    }
+
+    /// <summary>
+    /// Is this draft on GitHub already? A post whose answer got lost (a dropped connection) must not go out twice. Matches my own review or
+    /// comment with the same text (and verdict), written since the draft was made.
+    /// </summary>
+    internal async Task<bool> IsPosted(BackgroundDraft draft, DraftPost.Event e, string body)
+    {
+        var data = await Run(GraphQL.Posted, x => ReadNode(x, PostedData.FromJson), Json.Object(("id", draft.PrID)));
+        static string Plain(string text) => Text.Trim(text.Replace("\r\n", "\n", StringComparison.Ordinal));
+        bool Same(string? text, DateTimeOffset? at) =>
+            at >= Dates.Plus(draft.CreatedAt, -300) && Plain(text ?? "") == Plain(body);  // GitHub's clock and this PC's differ
+        if (draft.Action == BackgroundAction.Triage)
+            return data.Value?.Comments?.Items.Any(x => x.ViewerDidAuthor == true && Same(x.Body, x.CreatedAt)) ?? false;
+        var state = e switch { DraftPost.Event.Comment => "COMMENTED", DraftPost.Event.RequestChanges => "CHANGES_REQUESTED", _ => "APPROVED" };
+        return data.Value?.ViewerLatestReview is { } review && review.State == state && Same(review.Body, review.SubmittedAt);
+    }
+
+    /// <summary>
+    /// Posts the draft, once: when it fails, GitHub is asked whether it arrived all the same. Throws GitHub's refusal, or `DraftPost.UnansweredException`
+    /// when nobody can tell. Ask `IsPosted` first.
+    /// </summary>
+    internal async Task Post(BackgroundDraft draft, DraftPost.Event e, string body)
+    {
+        try
+        {
+            if (draft.Action == BackgroundAction.Triage) await PostReply(draft, body);
+            else await PostReview(draft.PrID, draft.Head, e, body);
+        }
+        catch (Exception problem) when (problem is not AccountStatusException { Status.Case: StatusCase.BadToken })  // that had no effect, and asking would fail too
+        {
+            bool arrived;
+            try { arrived = await IsPosted(draft, e, body); }
+            catch (Exception) { throw new DraftPost.UnansweredException(); }
+            if (!arrived) throw;
+        }
     }
 
     private sealed record NodeData<T>(T? Value) where T : class;
@@ -327,6 +375,28 @@ internal sealed record HeadData(string? HeadRefOid, string? State)
     {
         var o = Json.Object(node);
         return new(o.Read("headRefOid", Json.Text), o.Read("state", Json.Text));
+    }
+}
+
+internal sealed record PostedData(PostedData.Review? ViewerLatestReview, Nodes<PostedData.Comment>? Comments)
+{
+    internal sealed record Review(string? State, string? Body, DateTimeOffset? SubmittedAt);
+    internal sealed record Comment(string? Body, DateTimeOffset? CreatedAt, bool? ViewerDidAuthor);
+
+    internal static PostedData FromJson(JsonNode? node)
+    {
+        static Review ReviewOf(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Read("state", Json.Text), o.Read("body", Json.Text), o.Read("submittedAt", Json.IsoDate));
+        }
+        static Comment CommentOf(JsonNode? node)
+        {
+            var o = Json.Object(node);
+            return new(o.Read("body", Json.Text), o.Read("createdAt", Json.IsoDate), o.Read("viewerDidAuthor", Json.Flag));
+        }
+        var o = Json.Object(node);
+        return new(o.Read("viewerLatestReview", ReviewOf), o.Read("comments", x => Nodes<Comment>.FromJson(x, CommentOf)));
     }
 }
 

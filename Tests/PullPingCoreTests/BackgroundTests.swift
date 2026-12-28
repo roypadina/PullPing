@@ -393,6 +393,33 @@ final class BackgroundTests: XCTestCase {
         }
     }
 
+    /// Refused and not there: GitHub's words. There with the same text and verdict: posted, though the answer was an error.
+    func testAFailedReviewIsLookedUp() async throws {
+        let draft = BackgroundDraft(runID: "0f3c1234-aaaa", action: .review, prID: "PR_7", repo: "octo-org/widgets", number: 7,
+                                    url: URL(string: "https://github.com/octo-org/widgets/pull/7")!, title: "Add cache", accountID: UUID(), login: "dana",
+                                    head: "abc1234", agent: .claude, sessionID: session, cwd: "/tmp", notCloned: false, createdAt: t0,
+                                    summary: "s", verdict: .approve, body: "b")
+        func client(_ review: String, refusal: String = #"{"errors":[{"message":"Can not approve your own pull request"}]}"#, status: Int = 200) -> (GitHubClient, FakeTransport) {
+            let transport = FakeTransport { request in
+                FakeTransport.operation(request).name == "Posted" ? (200, [:], Data(#"{"data":{"node":{"viewerLatestReview":\#(review)}}}"#.utf8)) : (status, [:], Data(refusal.utf8))
+            }
+            return (GitHubClient(transport: transport, token: "t"), transport)
+        }
+        let at = t0.addingTimeInterval(30).ISO8601Format()
+        for review in ["null", #"{"state":"COMMENTED","body":"Fine.","submittedAt":"\#(at)"}"#, #"{"state":"APPROVED","body":"Other.","submittedAt":"\#(at)"}"#] {
+            let (client, transport) = client(review)
+            do { try await client.post(draft, event: .approve, body: "Fine."); XCTFail("expected a refusal: \(review)") } catch {
+                XCTAssertEqual(error as? AccountStatus, .failed("Can not approve your own pull request"))
+            }
+            XCTAssertEqual(transport.operations(), ["AddReview", "Posted"])
+        }
+        let (there, _) = client(#"{"state":"APPROVED","body":"Fine.","submittedAt":"\#(at)"}"#, refusal: "Bad gateway", status: 502)
+        try await there.post(draft, event: .approve, body: "Fine.")
+        let (rejected, transport) = client("null", refusal: "{}", status: 401)
+        do { try await rejected.post(draft, event: .approve, body: "Fine."); XCTFail("expected badToken") } catch { XCTAssertEqual(error as? AccountStatus, .badToken) }
+        XCTAssertEqual(transport.operations(), ["AddReview"])
+    }
+
     func testContextFetch() async throws {
         let discussion = #"""
             {"data":{"node":{"number":7,"title":"Add cache","url":"https://github.com/octo-org/widgets/pull/7","state":"OPEN","isDraft":false,

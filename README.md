@@ -331,7 +331,7 @@ your version; it never turns on automatic runs or the search through your agent 
   "resume this session when the pull request is approved or commented on". A hook runs once and is then removed;
   an unused one expires after 14 days (both can be changed).
 
-<img src="docs/screenshots/settings-automations.png" alt="Settings, the Automations page: the Copy Setup Prompt note, Run Automations on, Automatic runs set to Open Without Showing, Handle with Agent on, Open With with Terminal (the default) and Ghostex, and Background Runs off" width="560">
+<img src="docs/screenshots/settings-automations.png" alt="Settings, the Automations page: the Copy Setup Prompt note, Run Automations on, Automatic runs set to Open Without Showing, the Limits with their defaults, and Handle with Agent on" width="560">
 &nbsp;
 <img src="docs/screenshots/rule-editor.png" alt="Settings, the Rules page: Handle with Agent and three rules in a list, and beside it the chosen rule's editor with its name, events, which pull requests (Mine, octo-org/widgets), Ask mode, Revert and Save" width="560">
 
@@ -553,7 +553,8 @@ and the verdict it suggests, and **Review Draft…**, **Open Session** and **Dis
 **Approve** (the agent's suggestion is preselected; when the diff was cut at 400 KB the window says how much the agent
 saw and preselects Comment), and click Post. PullPing posts it as one review with the account
 that tracks the pull request (when that one is [read-only](#accounts-and-tokens), with another account of the same person), pinned to the commit the agent reviewed. Return only ever posts a comment; Approve and
-Request changes are refused once the pull request moved past that commit (**Run Again** drafts a new review). The
+Request changes are refused once the pull request moved past that commit (**Run Again** drafts a new review). When the
+connection breaks while you post, PullPing asks GitHub whether the review arrived, so the same text is not posted twice. The
 first post per account asks once, since until then PullPing only read from GitHub. **Open Session** resumes the
 agent's session in a terminal, without a prompt, where you can ask it more.
 

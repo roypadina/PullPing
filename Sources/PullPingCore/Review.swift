@@ -82,6 +82,18 @@ extension GitHubClient {
     }
     """
 
+    /// My latest review of a pull request, or the newest comments of an issue or a discussion (`isPosted`).
+    static let postedQuery = """
+    query Posted($id: ID!) {
+      node(id: $id) {
+        ... on PullRequest { viewerLatestReview { state body submittedAt } }
+        ... on Issue { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
+        ... on Discussion { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
+      }
+      rateLimit { cost remaining resetAt }
+    }
+    """
+
     /// The discussion of a pull request (node id) as Markdown for `discussion.md`, and its head commit.
     public func backgroundContext(prID: String) async throws -> BackgroundContext {
         let data: DiscussionData = try await run(Self.discussionQuery, ["id": prID])
@@ -184,6 +196,42 @@ extension GitHubClient {
         throw AccountStatus.failed(decoded?.errors?.first.map { PromptTemplate.clean($0.message, max: 300) } ?? "HTTP \(http.statusCode)")
     }
 
+    /// Is this draft on GitHub already? A post whose answer got lost (a dropped connection) must not go out twice. Matches my own review or
+    /// comment with the same text (and verdict), written since the draft was made.
+    public func isPosted(_ draft: BackgroundDraft, event: DraftPost.Event, body: String) async throws -> Bool {
+        let data: PostedData = try await run(Self.postedQuery, ["id": draft.prID])
+        func same(_ text: String?, _ at: Date?) -> Bool {
+            guard let at, at >= draft.createdAt.addingTimeInterval(-300) else { return false }  // GitHub's clock and this Mac's differ
+            return Self.plain(text ?? "") == Self.plain(body)
+        }
+        if draft.action == .triage {
+            return data.node?.comments?.items.contains { $0.viewerDidAuthor == true && same($0.body, $0.createdAt) } ?? false
+        }
+        guard let review = data.node?.viewerLatestReview else { return false }
+        let state = switch event { case .comment: "COMMENTED"; case .requestChanges: "CHANGES_REQUESTED"; case .approve: "APPROVED" }
+        return review.state == state && same(review.body, review.submittedAt)
+    }
+
+    private static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Posts the draft, once: when it fails, GitHub is asked whether it arrived all the same. Throws GitHub's refusal, or `DraftPost.Unanswered`
+    /// when nobody can tell. Ask `isPosted` first.
+    public func post(_ draft: BackgroundDraft, event: DraftPost.Event, body: String) async throws {
+        do {
+            if draft.action == .triage {
+                _ = try await postReply(draft, body: body)
+            } else {
+                _ = try await postReview(prID: draft.prID, commitOID: draft.head, event: event, body: body)
+            }
+        } catch {
+            if (error as? AccountStatus) == .badToken { throw error }  // it had no effect, and asking would fail too
+            guard let arrived = try? await isPosted(draft, event: event, body: body) else { throw DraftPost.Unanswered() }
+            if !arrived { throw error }
+        }
+    }
+
     /// A discussion's `discussion.md`, as `markdown(_ pr:)`; replies one heading level under their comment.
     static func markdown(_ discussion: DiscussionThreadData.Discussion) -> String {
         typealias Comment = DiscussionThreadData.Comment
@@ -275,6 +323,13 @@ struct DiscussionThreadData: Decodable {
 
 struct HeadData: Decodable {
     struct Node: Decodable { var headRefOid: String?; var state: String? }
+    var node: Node?
+}
+
+struct PostedData: Decodable {
+    struct Review: Decodable { var state: String?; var body: String?; var submittedAt: Date? }
+    struct Comment: Decodable { var body: String?; var createdAt: Date?; var viewerDidAuthor: Bool? }
+    struct Node: Decodable { var viewerLatestReview: Review?; var comments: Nodes<Comment>? }
     var node: Node?
 }
 

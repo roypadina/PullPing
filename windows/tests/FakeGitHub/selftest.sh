@@ -317,6 +317,8 @@ def run():
     assert read("AddReview", input=review)["addPullRequestReview"]["pullRequestReview"]["state"] == "APPROVED"
     assert read("AddComment", input={"subjectId": "I_23", "body": "Investigating."})["addComment"]["commentEdge"]["node"]["url"]
     assert read("AddDiscussionComment", input={"discussionId": "D_41", "body": "Let's try that."})["addDiscussionComment"]["comment"]["url"]
+    assert read("Posted", id="PR_8")["node"]["viewerLatestReview"]["body"] == "Ready to ship."
+    assert read("Posted", id="D_41")["node"]["comments"]["nodes"][-1] | {"createdAt": ""} == {"body": "Let's try that.", "createdAt": "", "viewerDidAuthor": True}
     denied = gql("AddDiscussionComment", token=secondary, input={"discussionId": "D_41", "body": "Denied."})[0]
     assert denied["errors"][0]["type"] == "FORBIDDEN"
     assert read("Head", id="PR_8")["node"]["headRefOid"] == "nexthead"

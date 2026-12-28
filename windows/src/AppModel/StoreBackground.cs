@@ -313,16 +313,19 @@ internal sealed partial class Store
         {
             var connection = GitHub.Connect(account);
             var client = new GitHubClient(connection, connection.Token);
-            if (triage) await client.PostReply(draft, body);
-            else
+            if (!await client.IsPosted(draft, e, body))
             {
-                var (head, open) = await client.PullRequestHead(draft.PrID);
-                if (DraftPost.Refusal(e, body, draft.Head, head, open) is { } moved) return moved;
+                if (!triage)
+                {
+                    var (head, open) = await client.PullRequestHead(draft.PrID);
+                    if (DraftPost.Refusal(e, body, draft.Head, head, open) is { } moved) return moved;
+                }
                 if (DraftOf(draft.RunID) is null) return DraftText.Gone;  // discarded while GitHub was asked
-                await client.PostReview(draft.PrID, draft.Head, e, body);
+                await client.Post(draft, e, body);
             }
             posted = true;
         }
+        catch (DraftPost.UnansweredException problem) { return problem.Message; }
         catch (Exception problem) { return $"GitHub didn't take it: {BackgroundRunner.Why(problem)}"; }
         finally { if (!posted) posts.Remove(draft.RunID); }
         ConfirmPosting(draft.Login);
