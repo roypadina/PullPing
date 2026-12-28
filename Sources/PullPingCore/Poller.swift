@@ -222,10 +222,17 @@ public actor Poller {
             func held(_ old: TrackedPR, _ state: TrackedState) -> Bool {
                 old.isPullRequest && old.accountID != account.id && viaList(old.id) && (!old.isListOnly || polled(old.accountID, state))
             }
-            // My team was asked, and that is the team of another account that still looks: this one's search says nothing about it.
+            // Another account that still looks was asked, or its team was: this one's search says nothing about that.
             func askedElsewhere(_ old: TrackedPR, _ state: TrackedState) -> Bool {
-                old.accountID != account.id && old.roles.contains(.teamReviewRequested) && polled(old.accountID, state)
+                old.accountID != account.id && polled(old.accountID, state) && (old.roles.contains(.teamReviewRequested) || old.roles.contains(.reviewRequested))
             }
+            // Read by another account first, which cannot tell it.
+            func asksMe(_ old: TrackedPR) -> Bool {
+                old.accountID != account.id && !old.roles.contains(.reviewRequested)
+                    && old.reviewers.contains { $0.requested && $0.login.lowercased() == found.login.lowercased() }
+            }
+            // The account that had it was switched off.
+            func left(_ old: TrackedPR) -> Bool { old.accountID != account.id && !enabled.contains(old.accountID) }
             // Another account had it from the list alone: it starts over here, or a request for my review would count as old.
             func takesOver(_ old: TrackedPR, _ state: TrackedState) -> Bool { old.isListOnly && old.accountID != account.id && !held(old, state) }
             // CI is not waited for on a list-only PR, unless its result was asked for (an update ticked at level Everything, a rule, a
@@ -247,6 +254,7 @@ public actor Poller {
             // or the requested search disagrees with the team-request role (the search index lags the PR),
             // or my PR's merge state is still UNKNOWN (computed lazily after a push; resolving it doesn't bump updatedAt either),
             // or a list-only PR that one of my searches finds now, or that this account takes over,
+            // or one whose account is off now, or that asks me and was read by another account first,
             // or an open PR last refreshed before 0.7.0 (no `autoMerge`): refreshed once to fill `myReview` / `autoMerge`,
             // or one whose CI failure is from before 0.16.0 (no `createdAt`), which counted replaced checks,
             // or one whose review commit is still to be asked (`commitUnknown`).
@@ -255,7 +263,7 @@ public actor Poller {
                 guard let old = before.prs[stamp.id] else { return true }
                 if held(old, before) { return false }
                 return old.updatedAt != stamp.updatedAt || old.state != stamp.state || (old.state == .open && old.ci == .pending && waitsForCI(old))
-                    || (old.isListOnly && stamp.inPulls) || takesOver(old, before)
+                    || (old.isListOnly && stamp.inPulls) || takesOver(old, before) || left(old) || (old.state == .open && asksMe(old))
                     || (stamp.inRequested != old.roles.contains(.teamReviewRequested) && !old.roles.contains(.reviewRequested) && !askedElsewhere(old, before))
                     || (old.state == .open && old.roles.contains(.author) && old.mergeState == "UNKNOWN")
                     || (old.state == .open && !old.isIssue && (old.autoMerge == nil || old.baseRef == nil))

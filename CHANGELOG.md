@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **You can see where the dot on More comes from.** macOS 27 leaves the icons out of menus, and the dot was drawn into the icon. The menu now says it in words, "Closed · 6 new", apart from the number of items that need you. The account menu does the same.
 - **A team's review request is told once when you have two accounts.** With only one of them in the team, the other account's check ended the request and the next check told it again.
+- **With two accounts, a review asked of one by name is always told**, also when the other one's team was asked first. The items of an account you switch off move to the other account that sees them.
 
 ## [0.18.0] - 2026-12-28
 

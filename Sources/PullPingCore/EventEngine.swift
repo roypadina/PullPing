@@ -9,7 +9,7 @@ public enum EventEngine {
     /// `ownLogins`: every PullPing account's login, lowercased: an issue I opened from another account is not new to me.
     /// `foundByList`: only the watch list found this pull request (`TrackedPR.foundByList`).
     /// `ignoreBots` (`AppSettings.ignoreBots`): events by a bot or CI's result are silent like my own (`PREvent.bot`).
-    /// `askedElsewhere`: my team was asked for a review, and another account of mine is the one in that team.
+    /// `askedElsewhere`: another account of mine has the item because it, or its team, was asked for a review.
     public static func diff(old: TrackedPR?, snapshot s: PRSnapshot, me: String, accountID: UUID,
                             inRequestedSearch: Bool, inReviewedSearch: Bool, watchedSince: Date? = nil, ownLogins: Set<String> = [],
                             ignoreBots: Bool = false, foundByList: Bool = false, askedElsewhere: Bool = false, now: Date) -> (pr: TrackedPR, events: [PREvent]) {
@@ -119,8 +119,15 @@ public enum EventEngine {
                     silent: s.viewerMayClose || mine(s.authorLogin))
             }
         }
-        let wasRequested = old?.reviewers.contains { $0.requested && mine($0.login) } ?? false
+        // Another account may have read my request first. It is told when no role says so yet.
+        let wasRequested = old.map { old in
+            old.reviewers.contains { $0.requested && mine($0.login) } && (old.accountID == accountID || old.roles.contains(.reviewRequested))
+        } ?? false
         let isRequested = s.reviewers.contains { $0.requested && mine($0.login) }
+        // The other account's own request stands as long as GitHub lists it; its team's until its search says otherwise.
+        let directElsewhere = askedElsewhere && !isRequested && old?.roles.contains(.reviewRequested) == true
+            && s.reviewers.contains { $0.requested && ownLogins.contains($0.login.lowercased()) }
+        let askedElsewhere = directElsewhere || (askedElsewhere && !isRequested && old?.roles.contains(.teamReviewRequested) == true)
         // My team was asked and that was told without its name. Not when nothing was told: the search can list a pull request
         // before its team shows, and that team is still to be told.
         let wasTeam = old?.roles.contains(.teamReviewRequested) == true
@@ -129,13 +136,19 @@ public enum EventEngine {
         let teamAsked = inRequestedSearch || askedElsewhere
         // This account may not see the teams of the other one's organization.
         var teams = askedElsewhere && s.requestedTeams.isEmpty ? old?.requestedTeams ?? [] : s.requestedTeams
+        // Two accounts can each see another secret team: one that was told while the request stood is not new.
+        func told(_ team: String) -> Bool {
+            guard let old else { return false }
+            return old.requestedTeams.contains(team)
+                || (wasTeam && ownLogins.count > 1 && old.events.contains { $0.kind == .reviewRequested && $0.summary == "via team \(team)" })
+        }
         if isRequested && !wasRequested {
             add("rr:\(me):\(stamp)", .reviewRequested, s.authorLogin, now, "", s.url, silent: mine(s.authorLogin))
-        } else if !isRequested, teamAsked,
+        } else if !isRequested, !directElsewhere, teamAsked,
                   // Its name was not known then, or is not now: told once, if need be without the name ("").
                   let team = s.teamsUnknown || nameless ? (wasTeam ? nil : "")
                     // A new team, or the first poll the (lagging) search confirms a team already on the PR.
-                    : s.requestedTeams.first(where: { !(old?.requestedTeams ?? []).contains($0) })
+                    : s.requestedTeams.first(where: { !told($0) })
                     ?? (old?.roles.contains(.teamReviewRequested) == false ? s.requestedTeams.first : nil) {
             add("rr:team/\(team):\(stamp)", .reviewRequested, s.authorLogin, now, team.isEmpty ? PREvent.unknownTeam : "via team \(team)", s.url, silent: mine(s.authorLogin))
             if team.isEmpty { teams = [] }  // `nameless` from now on
@@ -151,7 +164,7 @@ public enum EventEngine {
         // Roles: requested/assigned follow the snapshot, the rest only grow.
         pr.roles.subtract([.reviewRequested, .teamReviewRequested, .assigned])
         if mine(s.authorLogin) { pr.roles.insert(.author) }
-        if isRequested { pr.roles.insert(.reviewRequested) } else if teamAsked { pr.roles.insert(.teamReviewRequested) }  // teams can be invisible (no read:org)
+        if isRequested || directElsewhere { pr.roles.insert(.reviewRequested) } else if teamAsked { pr.roles.insert(.teamReviewRequested) }  // teams can be invisible (no read:org)
         if s.assignees.contains(where: mine) { pr.roles.insert(.assigned) }
         if inReviewedSearch || s.reviewers.contains(where: { mine($0.login) && !$0.state.isEmpty }) { pr.roles.insert(.reviewer) }
         if s.timeline.contains(where: { $0.type == "IssueComment" && mine($0.actor) }) { pr.roles.insert(.commenter) }
@@ -168,8 +181,8 @@ public enum EventEngine {
             events.insert(events.removeLast(), at: 0)
         }
 
-        // With the account in the team: only its search says when the request is over.
-        pr.accountID = askedElsewhere && !isRequested ? pr.accountID : accountID
+        // With the account that was asked: only that one says when the request is over, and `myReview` is its own.
+        pr.accountID = askedElsewhere ? pr.accountID : accountID
         pr.isIssue = s.isIssue
         pr.isDiscussion = s.isDiscussion
         pr.category = s.category
@@ -193,7 +206,7 @@ public enum EventEngine {
         pr.reviewers = s.reviewers
         pr.requestedTeams = teams
         pr.assignees = s.assignees
-        pr.myReview = s.myReview
+        pr.myReview = askedElsewhere ? pr.myReview : s.myReview
         pr.autoMerge = s.autoMerge
         pr.updatedAt = s.updatedAt
         pr.closedAt = s.closedAt

@@ -441,6 +441,97 @@ final class PullWatchTests: XCTestCase {
         XCTAssertEqual(store.state.prs["PR_1"]?.roles.contains(.teamReviewRequested), false)
     }
 
+    /// PR_1 as both servers have it after a change, each with the teams its account may see.
+    private func asked(_ minutes: Double, direct: [String] = [], danas: [String] = [], erinsTeams: [String] = [], danaFinds: Bool = false, erinFinds: Bool = false,
+                       danasReview: String? = nil) {
+        for (server, teams, finds) in [(github, danas, danaFinds), (erins, erinsTeams, erinFinds)] {
+            var node = prNode("PR_1", number: 1, author: "alice", updatedAt: at(minutes), requested: direct, teams: teams)
+            if server === github, let danasReview {
+                node = node.replacingOccurrences(of: #""latestReviews""#, with: """
+                    "viewerLatestReview": { "fullDatabaseId": "7", "author": { "login": "dana" }, "state": "\(danasReview)", "submittedAt": "\(iso(at(minutes)))", "commit": { "oid": "aaa1111" } }, "latestReviews"
+                    """)
+            }
+            server.prs["PR_1"] = .init(updatedAt: at(minutes), node: node)
+            server.involved = ["PR_1"]
+            server.requested = finds ? ["PR_1"] : []
+        }
+    }
+    private func requests(_ report: PollReport) -> [String] { report.events.filter { $0.kind == .reviewRequested }.map(\.summary) }
+
+    /// dana's team was asked, then erin by name. dana's poll reads it first: erin is told all the same, once, and keeps the request.
+    func testADirectRequestIsNotLostBehindATeamOfTheOtherAccount() async throws {
+        box.settings.trackPullRequests = false
+        asked(-60)
+        _ = await both(0)
+        asked(1, danas: ["core"], danaFinds: true)
+        let team = await both(3)
+        XCTAssertEqual(requests(team), ["via team core"])
+        for minutes in [5.0, 8, 11] {  // asked; then two pushes
+            asked(minutes, direct: ["erin"], danas: ["core"], danaFinds: true, erinFinds: true)
+            let report = await both(minutes + 1)
+            XCTAssertEqual(requests(report), minutes == 5 ? [""] : [])
+            let pr = try XCTUnwrap(store.state.prs["PR_1"])
+            XCTAssertTrue(pr.roles.contains(.reviewRequested))
+            XCTAssertEqual(pr.accountID, erin.id)
+        }
+        let reads = refreshed().count + refreshed(erins).count
+        let quiet = await both(14)
+        XCTAssertEqual(requests(quiet), [])
+        XCTAssertEqual(refreshed().count + refreshed(erins).count, reads)
+        asked(15, danas: ["core"], danaFinds: true)  // erin reviewed it
+        _ = await both(16)
+        XCTAssertEqual(store.state.prs["PR_1"]?.roles.contains(.reviewRequested), false)
+        XCTAssertEqual(store.state.prs["PR_1"]?.roles.contains(.teamReviewRequested), true)
+    }
+
+    /// Each account sees another secret team. Whoever reads a push first, no team is told twice.
+    func testTwoSecretTeamsAreToldOnceEach() async throws {
+        box.settings.trackPullRequests = false
+        asked(-60)
+        _ = await both(0)
+        var told: [String] = []
+        for minutes in [1.0, 4, 7, 10, 13] {
+            asked(minutes, danas: ["core"], erinsTeams: ["ops"], danaFinds: true, erinFinds: true)
+            clock.now = at(minutes + 1)
+            told += requests(await poller.pollAll(accounts: Int(minutes) % 2 == 0 ? [account, erin] : [erin, account], reason: .timer))
+        }
+        XCTAssertEqual(told.sorted(), ["via team core", "via team ops"])
+    }
+
+    /// erin's team was asked, dana reviewed it before: erin's item never carries dana's review.
+    func testTheOwnersReviewStaysTheOwners() async throws {
+        box.settings.trackPullRequests = false
+        asked(-60)
+        _ = await both(0)
+        for minutes in [1.0, 4, 7] {
+            asked(minutes, erinsTeams: ["core"], erinFinds: true, danasReview: "CHANGES_REQUESTED")
+            _ = await both(minutes + 1)
+        }
+        let pr = try XCTUnwrap(store.state.prs["PR_1"])
+        XCTAssertEqual(pr.accountID, erin.id)
+        XCTAssertNil(pr.myReview)
+    }
+
+    /// Both are in the team. The account that has the item is switched off: the other one takes it, and is not told again.
+    func testAnItemOfAnAccountThatIsOffMovesToTheOther() async throws {
+        box.settings.trackPullRequests = false
+        asked(-60)
+        _ = await both(0)
+        asked(1, danas: ["core"], erinsTeams: ["core"], danaFinds: true, erinFinds: true)
+        let first = await both(3)
+        XCTAssertEqual(requests(first), ["via team core"])
+        let danas = try XCTUnwrap(store.state.prs["PR_1"]).accountID == account.id
+        var owner = danas ? account : erin
+        let other = danas ? erin : account
+        owner.enabled = false
+        clock.now = at(6)
+        let report = await poller.pollAll(accounts: [owner, other], reason: .timer)
+        XCTAssertEqual(requests(report), [])
+        let pr = try XCTUnwrap(store.state.prs["PR_1"])
+        XCTAssertEqual(pr.accountID, other.id)
+        XCTAssertTrue(pr.roles.contains(.teamReviewRequested))
+    }
+
     /// Both accounts see it through the list only: one reads and announces it; when that account is off, the other goes on.
     func testOneAccountReadsAListOnlyPullRequest() async throws {
         _ = await both(0)
