@@ -51,7 +51,7 @@ internal static partial class AutomationCLI
 
                     if (values.TryGetValue("launcher", out var raw))
                     {
-                        var launcher = Choice<Launcher>(raw, "--launcher");
+                        var launcher = LauncherChoice(raw);
                         if (!installed(launcher)) throw new Usage($"--launcher {raw}: {launcher.Title} is not installed (see pullping launchers)");
                         t = t with { Launcher = launcher };
                     }

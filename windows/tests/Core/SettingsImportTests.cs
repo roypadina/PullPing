@@ -232,6 +232,30 @@ public sealed class SettingsImportTests : SettingsCase
     }
 
     [Theory]
+    [InlineData(true, "it stays automatic here")]
+    [InlineData(false, "it stays on Ask here")]
+    public void TestAFileDoesNotChangeTheModeAndSaysSo(bool auto, string words)
+    {
+        var rule = new Automation("Mine", [EventKind.Comment], "{repo_dir}", id: Guid.Parse("AAAA0001-2222-4333-8444-555555555555"), createdAt: T0)
+            { Mode = auto ? RunMode.Auto : RunMode.Ask, AgentCommand = "my-claude.exe" };
+        Store.Mutate(f => f.Automations = [rule]);
+        string Rule(string name, string mode) => $$"""
+            "rules":[{"id":"{{rule.Id.Upper()}}","name":"{{name}}","kinds":["comment"],"mode":"{{mode}}","agentCommand":""}]
+            """;
+        var other = auto ? "ask" : "auto";
+        var result = Load(Rule("Mine", other));
+        Assert.Equal((0, "no changes"), (result.Status, result.Output));
+        Assert.Contains(words, result.Error);
+        Assert.Contains("agentCommand: left out; the one here stays", result.Error);
+        Assert.Equal(rule, Store.Load().Automations[0]);
+        // Changed in another way: an automatic one asks from then on, and only that is said.
+        var changed = Load(Rule("New name", other));
+        Assert.Equal(!auto, changed.Error.Contains(words, StringComparison.Ordinal));
+        Assert.Equal(RunMode.Ask, Store.Load().Automations[0].Mode);
+        Assert.Contains("rule aaaa0001 New name, name:", changed.Output);
+    }
+
+    [Theory]
     [InlineData("""{"prompts":{"review":"Do something else."}}""", true)]
     [InlineData("""{"automations.folders":["~/clones"]}""", true)]
     [InlineData("""{"automations.repos":{"octo-org/widgets":"~/clones"}}""", true)]
@@ -244,7 +268,7 @@ public sealed class SettingsImportTests : SettingsCase
         var result = Load($"\"settings\":{settings}");
         Assert.True(result.Status == 0, result.Error);
         Assert.Equal(asks ? RunMode.Ask : RunMode.Auto, Store.Load().Automations[0].Mode);
-        Assert.Equal(asks, result.Error.Contains("rule Auto: the file changes its texts, folders or limits, so it asks now", StringComparison.Ordinal));
+        Assert.Equal(asks, result.Error.Contains("rule Auto: the file changes its texts, folders, limits or watched repositories, so it asks now", StringComparison.Ordinal));
         Assert.DoesNotContain("asks now", Load($"\"settings\":{settings}").Error);
     }
 

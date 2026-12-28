@@ -503,8 +503,8 @@ internal static class AgentSetup
         pullping rule add --name "New pull requests" --on pullOpened --applies-to watched --repos octo-org/widgets --by "<your agent> setup"
         ```
 
-        A copy of everything (settings, rules, which accounts are on; never a token, a linked session, a hook or the ntfy topic),
-        to keep before a bigger change or to set up another PC:
+        A copy of everything (settings, rules, which accounts are on; never a token, a linked session, a hook, the ntfy topic,
+        a folder, a terminal or a command; automatic rules come back as Ask), to keep before a bigger change or to set up another PC:
 
         ```powershell
         pullping settings export <file>

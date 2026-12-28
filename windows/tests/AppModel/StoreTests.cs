@@ -47,7 +47,7 @@ public sealed class StoreTests
             var store = Open();
             before?.Invoke(store);
             store.Start();
-            await Until(() => !store.Syncing);
+            await Handled(store);
             return store;
         }
 
@@ -69,8 +69,11 @@ public sealed class StoreTests
         internal async Task Check(Store store)
         {
             store.Refresh();
-            await Until(() => !store.Syncing);
+            await Handled(store);
         }
+
+        /// <summary>`Syncing` ends when the answer is there; its events are handled a moment later.</summary>
+        private static Task Handled(Store store) => Until(() => !store.Syncing && !store.State.IsHeld);
 
         public void Dispose() => Fixture.Dispose();
     }

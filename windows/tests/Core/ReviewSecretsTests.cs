@@ -106,7 +106,7 @@ public sealed class ReviewSecretsTests : IDisposable
     {
         store.Mutate(f => f.Automations = [Rule()]);
         var result = Import(Json.Object(("automations.enabled", true)), SettingsFile.RuleJson(store.Load().Automations[0] with { Mode = RunMode.Ask }));
-        Assert.Equal(("no changes", ""), (result.Output, result.Error));
+        Assert.Equal(("no changes", "rule Review, mode: left out; it stays automatic here"), (result.Output, result.Error));
         Assert.Equal(RunMode.Auto, store.Load().Automations[0].Mode);
         Import(Json.Object(("automations.enabled", false)));
         Assert.False(store.Load().Enabled);

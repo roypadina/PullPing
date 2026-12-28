@@ -226,8 +226,12 @@ internal sealed class SettingsFile
         }
     }
 
-    /// <summary>Texts, folders and limits decide what an automatic rule does, so new ones from a file make every one of them ask, like a change of the rule itself.</summary>
+    /// <summary>What decides which repositories an automatic rule can meet.</summary>
     private static readonly string[] Reach = ["watchedIssueRepos", "everythingRepos", "everythingInMine", "excludedIssueRepos", "trackIssues", "watchOwnedIssues", "trackPullRequests", "trackDiscussions"];
+    /// <summary>
+    /// Texts, folders, limits and the watched repositories decide what an automatic rule does, so new ones from a file make every one of them ask, like a change of
+    /// the rule itself.
+    /// </summary>
     private static void AskIfSteered(ConfigState before, ConfigState next, List<string> notes)
     {
         var old = before.File;
@@ -237,7 +241,7 @@ internal sealed class SettingsFile
         foreach (var rule in file.Automations.Where(x => !x.IsHook && x.Mode == RunMode.Auto).ToArray())
         {
             file.Automations = file.Automations.SetItem(file.Automations.IndexOf(rule), rule with { Mode = RunMode.Ask });
-            notes.Add($"rule {rule.Name}: the file changes its texts, folders or limits, so it asks now");
+            notes.Add($"rule {rule.Name}: the file changes its texts, folders, limits or watched repositories, so it asks now");
         }
     }
 
@@ -247,7 +251,7 @@ internal sealed class SettingsFile
         if (setting.Key == "ntfyTopic")
         {
             setting.Checked(value, context);
-            if (Json.AsText(value) is { Length: > 0 } && !setting.Type.Same(old, value))
+            if (!setting.Type.Same(old, value))
                 notes.Add($"ntfyTopic: left out; set it on {Words.ThisComputer}");
             return;
         }
@@ -353,10 +357,10 @@ internal sealed class SettingsFile
                 if (target.Launcher == Launcher.Custom && !state.File.Targets.Contains(target)) throw new AutomationCLI.Failure(SetCommandsHere);
                 valid.Add(target);
             }
-            catch (AutomationCLI.Failure)
+            catch (AutomationCLI.Failure e)
             {
                 skipped = true;
-                notes.Add($"targets, entry {i + 1}: left out; the target cannot be used on {Words.ThisComputer}");
+                notes.Add($"targets, entry {i + 1}: left out; {(e.Message == SetCommandsHere ? SetCommandsHere : $"the target cannot be used on {Words.ThisComputer}")}");
             }
         }
         if (skipped)
@@ -413,14 +417,29 @@ internal sealed class SettingsFile
         var wanted = (JsonObject)baseline.DeepClone();
         foreach (var (key, value) in raw) wanted[key] = Json.Copy(value);
         wanted["id"] = id.Upper();
+        var otherMode = false;
         // What every export of Windows writes in place of what belongs to one computer says nothing about the one here.
-        if (old is not null && raw.ContainsKey("target") && raw["target"] is null) wanted["target"] = Json.Copy(baseline["target"]);
-        if (old is not null && Json.AsText(raw["workingDirectory"]) == Automation.DefaultDirectory) wanted["workingDirectory"] = Json.Copy(baseline["workingDirectory"]);
-        if (old is not null && Json.AsText(raw["agentCommand"]) == "") wanted["agentCommand"] = Json.Copy(baseline["agentCommand"]);
+        if (old is not null)
+        {
+            if (raw.ContainsKey("target") && raw["target"] is null) Keep("target", "the one here stays");
+            if (Json.AsText(raw["workingDirectory"]) == Automation.DefaultDirectory) Keep("workingDirectory", "the one here stays");
+            if (Json.AsText(raw["agentCommand"]) == "") Keep("agentCommand", "the one here stays");
+            if (RawValue.Parse<RunMode>(Json.AsText(raw["mode"])) is { } theirs) (otherMode, wanted["mode"]) = (theirs != old.Mode, Json.Copy(baseline["mode"]));
+        }
+        void Keep(string key, string words)
+        {
+            if (!JsonMerge.Same(baseline[key], wanted[key])) notes.Add($"{title}, {key}: left out; {words}");
+            wanted[key] = Json.Copy(baseline[key]);
+        }
         if (wanted["limits"] is JsonObject { Count: 0 }) wanted["limits"] = null;
         if (wanted["enabled"] is not null && Json.AsFlag(wanted["enabled"]) is null)
             throw new AutomationCLI.Failure("a value has the wrong type");
-        if (old is not null && JsonMerge.Same(baseline, wanted)) return old;
+        if (old is not null && JsonMerge.Same(baseline, wanted)) return Unchanged(old);
+        Automation Unchanged(Automation rule)
+        {
+            if (otherMode) notes.Add($"{title}, mode: left out; it stays {(rule.Mode == RunMode.Auto ? "automatic" : "on Ask")} here");
+            return rule;
+        }
 
         var stored = (JsonObject)wanted.DeepClone();
         if (Json.AsText(wanted["maxRunsPerPR"]) == "none") stored["maxRunsPerPR"] = Limits.None;
@@ -469,7 +488,8 @@ internal sealed class SettingsFile
         if (old is null && decoded.Mode == RunMode.Auto)
             notes.Add($"{title}: imported as Ask");
         decoded = decoded with { WorkingDirectory = cwd, Mode = mode };
-        if (old is not null && JsonMerge.Same(baseline, RuleJson(decoded))) return old;
+        if (old is not null && JsonMerge.Same(baseline, RuleJson(decoded))) return Unchanged(old);
+        if (old is { Mode: RunMode.Ask }) Unchanged(old);  // only its note
         if (mode == RunMode.Auto)
         {
             mode = RunMode.Ask;
@@ -527,6 +547,6 @@ internal sealed class SettingsFile
                 lines.Add($"account {a.Login}: {(was.Enabled ? "on" : "off")} → {(a.Enabled ? "on" : "off")}");
         return lines.ToValueList();
 
-        static string Title(Automation a) => $"{(a.IsHook ? "hook" : "rule")} {a.Id.Upper()[..8]} {a.Name}";
+        static string Title(Automation a) => $"{(a.IsHook ? "hook" : "rule")} {a.Id.Lower()[..8]} {a.Name}";
     }
 }

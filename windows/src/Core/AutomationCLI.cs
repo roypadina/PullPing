@@ -892,12 +892,10 @@ internal static partial class AutomationCLI
         if (values.GetValueOrDefault("command") is { } command) edited = edited with { AgentCommand = command };
         if (values.GetValueOrDefault("launcher") is { } launcher)
         {
-            var chosen = RawValue.Parse<Launcher>(launcher);
-            if (chosen is null || !chosen.Value.IsHere)
-                throw new Usage($"--launcher must be {string.Join(", ", LauncherText.Here.SkipLast(1).Select(x => x.Raw()))} or {LauncherText.Here[^1].Raw()}");
-            if (installed?.Invoke(chosen.Value) == false)
-                throw new Usage($"--launcher {launcher}: {chosen.Value.Title} is not installed (see pullping launchers)");
-            edited = edited with { Launcher = chosen.Value };
+            var chosen = LauncherChoice(launcher);
+            if (installed?.Invoke(chosen) == false)
+                throw new Usage($"--launcher {launcher}: {chosen.Title} is not installed (see pullping launchers)");
+            edited = edited with { Launcher = chosen };
         }
         if (values.GetValueOrDefault("custom-command") is { } custom) edited = edited with { CustomCommand = custom };
         foreach (var limit in Limits.Own)
@@ -962,6 +960,9 @@ internal static partial class AutomationCLI
     }
 
     /// <summary>The value of an option with fixed words; throws `Usage` with all of them. (Swift's `choice`.)</summary>
+    /// <summary>One of this PC's terminals; the Mac's are words of the stored files only.</summary>
+    private static Launcher LauncherChoice(string raw) => RawValue.Parse<Launcher>(raw) is { IsHere: true } launcher ? launcher
+        : throw new Usage($"--launcher must be {string.Join(", ", LauncherText.Here.SkipLast(1).Select(x => x.Raw()))} or {LauncherText.Here[^1].Raw()}");
     internal static T Choice<T>(string raw, string option) where T : struct, Enum
     {
         if (RawValue.Parse<T>(raw) is { } value) return value;

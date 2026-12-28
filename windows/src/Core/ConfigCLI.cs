@@ -45,7 +45,8 @@ internal static partial class AutomationCLI
         "no changes"; --dry-run only prints. Unknown keys refuse the file. What the file leaves out stays as it is. Rules are
         matched by id: updated or added, and marked as written by the command line; rules that are not in the file stay
         unless --replace-rules. An account that is not signed in here is named, not added.
-        An export never holds a token, a linked session, a hook or a run, and leaves the ntfy topic out.
+        An export never holds a token, a linked session, a hook or a run, and leaves out the ntfy topic, folders, terminals
+        and commands; automatic rules are written as Ask. It prints what it left out.
 
         The running app reads a change at once. When you change something in the app at the same moment, both changes stay: the
         app saves only what it changed, entry by entry in lists and objects. The same entry changed on both sides takes
@@ -163,7 +164,7 @@ internal static partial class AutomationCLI
                 if (flags.Contains("all"))
                 {
                     if (positional.Count != 0) throw new Usage("use a key or --all, not both");
-                    if (!flags.Contains("yes")) throw new Usage("reset --all puts every setting back to its default; add --yes to do it (pullping settings export <file> keeps a copy)");
+                    if (!flags.Contains("yes")) throw new Usage("reset --all puts every setting back to its default; add --yes to do it (pullping settings export <file> keeps a copy, without folders, terminals and commands; automatic rules come back as Ask)");
                     var changes = Change(prefs, store, context, true, (state, ctx) =>
                     {
                         foreach (var s in Setting.All)
@@ -216,7 +217,7 @@ internal static partial class AutomationCLI
             default: throw new Usage($"unknown settings command '{command}'");
         }
 
-        static CliResult Pretty(JsonNode value) => CliResult.Done(Json.Write(value, JsonStyle.Export));
+        static CliResult Pretty(JsonNode value) => CliResult.Done(Json.Write(value, JsonStyle.Output));
     }
 
     private static ValueSet<string> Opt(params string[] words) => words.ToValueSet();

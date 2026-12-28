@@ -94,6 +94,9 @@ internal sealed class StateStore
         }
     }
 
+    /// <summary>A check is under way or being handled.</summary>
+    internal bool IsHeld { get { lock (gate) return holds > 0; } }
+
     /// <summary>
     /// Nothing is written until this is given back. Held from a check of GitHub until the runs that follow from its events are saved: after a
     /// crash in between, the next check finds the same events again. (The Mac saves on its own clock and could lose a rule's start.)
