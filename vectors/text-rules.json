@@ -1,0 +1,975 @@
+{
+  "about": "Small rules on texts, the rule before the colon. clean: PromptTemplate.clean(text, max). draft clean: BackgroundPlanner.clean. render: PromptTemplate.render. ids: whether it may be a session, an Open With target, a live event, a background run. repository: LaunchPlanner.isValidRepo. reference: AutomationCLI.parseRef. remote: RepoIndex.key. mentions, first line: EventEngine. pop-up plain, excerpt: PopupText. watch list: IssueWatch.parse. null: no answer.",
+  "cases": [
+    {
+      "name": "clean: plain",
+      "input": {"max":200,"text":"Add widget cache"},
+      "expected": "Add widget cache"
+    },
+    {
+      "name": "clean: empty",
+      "input": {"max":200,"text":""},
+      "expected": ""
+    },
+    {
+      "name": "clean: line ends",
+      "input": {"max":200,"text":"a\r\nb\nc\rd"},
+      "expected": "a  b c d"
+    },
+    {
+      "name": "clean: other line ends",
+      "input": {"max":200,"text":"a\u2028b\u2029c\u0085d\u000be\ff"},
+      "expected": "a\u2028b\u2029c d e f"
+    },
+    {
+      "name": "clean: tabs and controls",
+      "input": {"max":200,"text":"\ta\u0000b\u001b[31mc\u007Fd\u009F "},
+      "expected": "a b [31mc d"
+    },
+    {
+      "name": "clean: spaces around",
+      "input": {"max":200,"text":" \u00A0\u3000 a  b \u2009"},
+      "expected": "a  b"
+    },
+    {
+      "name": "clean: zero-width",
+      "input": {"max":200,"text":"\u200Ba\u200Bb\u200C\u200D\u2060\uFEFFc\u200B"},
+      "expected": "abc"
+    },
+    {
+      "name": "clean: text direction",
+      "input": {"max":200,"text":"abc\u202Edef\u202C\u2066x\u2069\u200F"},
+      "expected": "abcdefx"
+    },
+    {
+      "name": "clean: soft hyphen, fillers and tags",
+      "input": {"max":200,"text":"a\u00ADb\u3164c\u115Fd\uDB40\uDC41\uDB40\uDC62e\u034Ff\u180Eg"},
+      "expected": "abcdefg"
+    },
+    {
+      "name": "clean: Hebrew",
+      "input": {"max":200,"text":"תיקון ש\u05B8\u05C1לו\u05B9ם 12"},
+      "expected": "תיקון ש\u05B8\u05C1לו\u05B9ם 12"
+    },
+    {
+      "name": "clean: family",
+      "input": {"max":200,"text":"👨\u200D👩\u200D👧\u200D👦!"},
+      "expected": "👨👩👧👦!"
+    },
+    {
+      "name": "clean: variation selector and flag of England",
+      "input": {"max":200,"text":"❤\uFE0F 🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F 🇮🇱 👍🏽"},
+      "expected": "❤ 🏴 🇮🇱 👍🏽"
+    },
+    {
+      "name": "clean: composed and decomposed",
+      "input": {"max":200,"text":"é e\u0301"},
+      "expected": "é e\u0301"
+    },
+    {
+      "name": "clean: marks",
+      "input": {"max":200,"text":"a\u0301\u0302\u0303 क\u094Dषि ക\u0D4Dഷ"},
+      "expected": "a\u0301\u0302\u0303 क\u094Dषि ക\u0D4Dഷ"
+    },
+    {
+      "name": "clean: only invisible",
+      "input": {"max":200,"text":"\u200B\u202E\uFEFF"},
+      "expected": ""
+    },
+    {
+      "name": "clean: cut at people",
+      "input": {"max":120,"text":"👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦"},
+      "expected": "👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦👨👩👧👦"
+    },
+    {
+      "name": "clean: cut inside a pair of marks",
+      "input": {"max":10,"text":"e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301"},
+      "expected": "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301"
+    },
+    {
+      "name": "clean: cut to nothing",
+      "input": {"max":0,"text":"abc"},
+      "expected": ""
+    },
+    {
+      "name": "clean: cut after the trim",
+      "input": {"max":4,"text":"  abcdef  "},
+      "expected": "abcd"
+    },
+    {
+      "name": "clean: a space at the cut stays",
+      "input": {"max":4,"text":"abc def"},
+      "expected": "abc "
+    },
+    {
+      "name": "clean: Indic letters count as people see them",
+      "input": {"max":5,"text":"क\u094Dषक\u094Dषक\u094Dषक\u094Dषक\u094Dषक\u094Dषक\u094Dषक\u094Dष"},
+      "expected": "क\u094Dषक\u094Dषक\u094Dषक\u094Dषक\u094Dष"
+    },
+    {
+      "name": "clean: two line ends are two spaces",
+      "input": {"max":4,"text":"a\r\n\r\nb"},
+      "expected": "a   "
+    },
+    {
+      "name": "draft clean: plain",
+      "input": {"text":"Add widget cache"},
+      "expected": "Add widget cache"
+    },
+    {
+      "name": "draft clean: empty",
+      "input": {"text":""},
+      "expected": ""
+    },
+    {
+      "name": "draft clean: line ends",
+      "input": {"text":"a\r\nb\nc\rd"},
+      "expected": "a\nb\ncd"
+    },
+    {
+      "name": "draft clean: other line ends",
+      "input": {"text":"a\u2028b\u2029c\u0085d\u000be\ff"},
+      "expected": "a\u2028b\u2029cdef"
+    },
+    {
+      "name": "draft clean: tabs and controls",
+      "input": {"text":"\ta\u0000b\u001b[31mc\u007Fd\u009F "},
+      "expected": "\tab[31mcd "
+    },
+    {
+      "name": "draft clean: spaces around",
+      "input": {"text":" \u00A0\u3000 a  b \u2009"},
+      "expected": " \u00A0\u3000 a  b \u2009"
+    },
+    {
+      "name": "draft clean: zero-width",
+      "input": {"text":"\u200Ba\u200Bb\u200C\u200D\u2060\uFEFFc\u200B"},
+      "expected": "abc"
+    },
+    {
+      "name": "draft clean: text direction",
+      "input": {"text":"abc\u202Edef\u202C\u2066x\u2069\u200F"},
+      "expected": "abcdefx"
+    },
+    {
+      "name": "draft clean: soft hyphen, fillers and tags",
+      "input": {"text":"a\u00ADb\u3164c\u115Fd\uDB40\uDC41\uDB40\uDC62e\u034Ff\u180Eg"},
+      "expected": "abcdefg"
+    },
+    {
+      "name": "draft clean: Hebrew",
+      "input": {"text":"תיקון ש\u05B8\u05C1לו\u05B9ם 12"},
+      "expected": "תיקון ש\u05B8\u05C1לו\u05B9ם 12"
+    },
+    {
+      "name": "draft clean: family",
+      "input": {"text":"👨\u200D👩\u200D👧\u200D👦!"},
+      "expected": "👨👩👧👦!"
+    },
+    {
+      "name": "draft clean: variation selector and flag of England",
+      "input": {"text":"❤\uFE0F 🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F 🇮🇱 👍🏽"},
+      "expected": "❤ 🏴 🇮🇱 👍🏽"
+    },
+    {
+      "name": "draft clean: composed and decomposed",
+      "input": {"text":"é e\u0301"},
+      "expected": "é e\u0301"
+    },
+    {
+      "name": "draft clean: marks",
+      "input": {"text":"a\u0301\u0302\u0303 क\u094Dषि ക\u0D4Dഷ"},
+      "expected": "a\u0301\u0302\u0303 क\u094Dषि ക\u0D4Dഷ"
+    },
+    {
+      "name": "draft clean: only invisible",
+      "input": {"text":"\u200B\u202E\uFEFF"},
+      "expected": ""
+    },
+    {
+      "name": "render: words",
+      "input": {"text":"{repo} #{a_b}","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "octo-org/widgets #x"
+    },
+    {
+      "name": "render: a value is not read again",
+      "input": {"text":"{title}","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "{repo} $1 \\0 {title}"
+    },
+    {
+      "name": "render: unknown and stray",
+      "input": {"text":"{unknown} {} { repo } {repo {{repo}} {Repo} {repo2} {repo-x}","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "{unknown} {} { repo } {repo {octo-org/widgets} {Repo} {repo2} {repo-x}"
+    },
+    {
+      "name": "render: empty",
+      "input": {"text":"[{empty}]","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "[]"
+    },
+    {
+      "name": "render: a mark after the bracket",
+      "input": {"text":"{repo}\u0301 {repo}","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "{repo}\u0301 octo-org/widgets"
+    },
+    {
+      "name": "render: zero-width inside",
+      "input": {"text":"{re\u200Bpo} {repo}\u200B","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "{re\u200Bpo} octo-org/widgets\u200B"
+    },
+    {
+      "name": "render: line ends",
+      "input": {"text":"{repo}\r\n{repo}\u2028{a_b}","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "octo-org/widgets\r\nocto-org/widgets\u2028x"
+    },
+    {
+      "name": "render: nothing to fill",
+      "input": {"text":"plain","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "plain"
+    },
+    {
+      "name": "render: next to people",
+      "input": {"text":"👨\u200D👩\u200D👧\u200D👦{repo}👨\u200D👩\u200D👧\u200D👦","values":{"a_b":"x","empty":"","repo":"octo-org/widgets","title":"{repo} $1 \\0 {title}"}},
+      "expected": "👨\u200D👩\u200D👧\u200D👦octo-org/widgets👨\u200D👩\u200D👧\u200D👦"
+    },
+    {
+      "name": "ids: a session",
+      "input": {"text":"0f3c1234-0000-4000-8000-000000000001"},
+      "expected": {"event":false,"run":true,"session":true,"target":false}
+    },
+    {
+      "name": "ids: dots and underscores",
+      "input": {"text":"my.thread_1-a"},
+      "expected": {"event":false,"run":false,"session":true,"target":false}
+    },
+    {
+      "name": "ids: empty",
+      "input": {"text":""},
+      "expected": {"event":false,"run":false,"session":false,"target":false}
+    },
+    {
+      "name": "ids: a line end after it",
+      "input": {"text":"abc\n"},
+      "expected": {"event":false,"run":false,"session":false,"target":false}
+    },
+    {
+      "name": "ids: a space",
+      "input": {"text":"a b"},
+      "expected": {"event":false,"run":false,"session":false,"target":false}
+    },
+    {
+      "name": "ids: 128 letters",
+      "input": {"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected": {"event":false,"run":false,"session":true,"target":false}
+    },
+    {
+      "name": "ids: 129 letters",
+      "input": {"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected": {"event":false,"run":false,"session":false,"target":false}
+    },
+    {
+      "name": "ids: an option",
+      "input": {"text":"--resume"},
+      "expected": {"event":false,"run":true,"session":true,"target":true}
+    },
+    {
+      "name": "ids: other digits",
+      "input": {"text":"١٢٣"},
+      "expected": {"event":false,"run":false,"session":false,"target":false}
+    },
+    {
+      "name": "ids: an accent",
+      "input": {"text":"café"},
+      "expected": {"event":false,"run":false,"session":false,"target":false}
+    },
+    {
+      "name": "ids: a mark",
+      "input": {"text":"a\u0301"},
+      "expected": {"event":false,"run":false,"session":false,"target":false}
+    },
+    {
+      "name": "ids: capitals",
+      "input": {"text":"ABC"},
+      "expected": {"event":false,"run":false,"session":true,"target":false}
+    },
+    {
+      "name": "ids: 32 letters",
+      "input": {"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected": {"event":false,"run":true,"session":true,"target":true}
+    },
+    {
+      "name": "ids: 33 letters",
+      "input": {"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected": {"event":false,"run":true,"session":true,"target":false}
+    },
+    {
+      "name": "ids: an event",
+      "input": {"text":"pp-0123456789ab"},
+      "expected": {"event":true,"run":true,"session":true,"target":true}
+    },
+    {
+      "name": "ids: an event again",
+      "input": {"text":"pp-0123456789ab-2"},
+      "expected": {"event":true,"run":true,"session":true,"target":true}
+    },
+    {
+      "name": "ids: an event with a capital",
+      "input": {"text":"pp-0123456789aB"},
+      "expected": {"event":false,"run":false,"session":true,"target":false}
+    },
+    {
+      "name": "ids: an event, attempt 10",
+      "input": {"text":"pp-0123456789ab-10"},
+      "expected": {"event":false,"run":true,"session":true,"target":true}
+    },
+    {
+      "name": "ids: a run",
+      "input": {"text":"0f3c1234-aaaa"},
+      "expected": {"event":false,"run":true,"session":true,"target":true}
+    },
+    {
+      "name": "ids: a path",
+      "input": {"text":"../../x/yyyyy"},
+      "expected": {"event":false,"run":false,"session":false,"target":false}
+    },
+    {
+      "name": "repository: plain",
+      "input": {"text":"octo-org/widgets"},
+      "expected": true
+    },
+    {
+      "name": "repository: dots",
+      "input": {"text":"Octo.Org/.github_x"},
+      "expected": true
+    },
+    {
+      "name": "repository: one part",
+      "input": {"text":"widgets"},
+      "expected": false
+    },
+    {
+      "name": "repository: three parts",
+      "input": {"text":"a/b/c"},
+      "expected": false
+    },
+    {
+      "name": "repository: empty owner",
+      "input": {"text":"/b"},
+      "expected": false
+    },
+    {
+      "name": "repository: empty name",
+      "input": {"text":"a/"},
+      "expected": false
+    },
+    {
+      "name": "repository: a space",
+      "input": {"text":"a/b c"},
+      "expected": false
+    },
+    {
+      "name": "repository: a line end after it",
+      "input": {"text":"a/b\n"},
+      "expected": false
+    },
+    {
+      "name": "repository: CRLF after it",
+      "input": {"text":"a/b\r\n"},
+      "expected": false
+    },
+    {
+      "name": "repository: an accent",
+      "input": {"text":"a/café"},
+      "expected": false
+    },
+    {
+      "name": "repository: a mark on the slash",
+      "input": {"text":"a/\u0301b"},
+      "expected": false
+    },
+    {
+      "name": "repository: Hebrew",
+      "input": {"text":"א/ב"},
+      "expected": false
+    },
+    {
+      "name": "repository: dots only",
+      "input": {"text":"../.."},
+      "expected": true
+    },
+    {
+      "name": "repository: empty",
+      "input": {"text":""},
+      "expected": false
+    },
+    {
+      "name": "reference: pull request",
+      "input": {"text":"https://github.com/octo-org/widgets/pull/12"},
+      "expected": {"ref":{"number":12,"repo":"octo-org/widgets"},"text":"octo-org/widgets#12","words":"octo-org/widgets #12"}
+    },
+    {
+      "name": "reference: its files",
+      "input": {"text":"https://github.com/octo-org/widgets/pull/12/files?w=1#diff"},
+      "expected": {"ref":{"number":12,"repo":"octo-org/widgets"},"text":"octo-org/widgets#12","words":"octo-org/widgets #12"}
+    },
+    {
+      "name": "reference: issue",
+      "input": {"text":" https://github.com/octo-org/widgets/issues/12 "},
+      "expected": {"ref":{"number":12,"repo":"octo-org/widgets"},"text":"octo-org/widgets#12","words":"octo-org/widgets #12"}
+    },
+    {
+      "name": "reference: discussion",
+      "input": {"text":"https://github.com/octo-org/widgets/discussions/43"},
+      "expected": {"ref":{"discussion":true,"number":43,"repo":"octo-org/widgets"},"text":"https://github.com/octo-org/widgets/discussions/43","words":"octo-org/widgets discussion #43"}
+    },
+    {
+      "name": "reference: an organization's discussion",
+      "input": {"text":"https://github.com/orgs/octo-org/discussions/43"},
+      "expected": null
+    },
+    {
+      "name": "reference: short",
+      "input": {"text":"octo-org/widgets#12"},
+      "expected": {"ref":{"number":12,"repo":"octo-org/widgets"},"text":"octo-org/widgets#12","words":"octo-org/widgets #12"}
+    },
+    {
+      "name": "reference: short, spaces",
+      "input": {"text":"\t octo-org/widgets#12 "},
+      "expected": {"ref":{"number":12,"repo":"octo-org/widgets"},"text":"octo-org/widgets#12","words":"octo-org/widgets #12"}
+    },
+    {
+      "name": "reference: a plus",
+      "input": {"text":"octo-org/widgets#+5"},
+      "expected": {"ref":{"number":5,"repo":"octo-org/widgets"},"text":"octo-org/widgets#5","words":"octo-org/widgets #5"}
+    },
+    {
+      "name": "reference: zero",
+      "input": {"text":"octo-org/widgets#0"},
+      "expected": null
+    },
+    {
+      "name": "reference: negative",
+      "input": {"text":"octo-org/widgets#-1"},
+      "expected": null
+    },
+    {
+      "name": "reference: a space before the number",
+      "input": {"text":"octo-org/widgets# 12"},
+      "expected": null
+    },
+    {
+      "name": "reference: a comment after it",
+      "input": {"text":"https://github.com/octo-org/widgets/pull/12#issuecomment-1"},
+      "expected": {"ref":{"number":12,"repo":"octo-org/widgets"},"text":"octo-org/widgets#12","words":"octo-org/widgets #12"}
+    },
+    {
+      "name": "reference: another host, capitals",
+      "input": {"text":"HTTPS://ghe.example.org/Octo-Org/Widgets/pull/7"},
+      "expected": {"ref":{"number":7,"repo":"Octo-Org/Widgets"},"text":"Octo-Org/Widgets#7","words":"Octo-Org/Widgets #7"}
+    },
+    {
+      "name": "reference: no scheme",
+      "input": {"text":"github.com/octo-org/widgets/pull/12"},
+      "expected": null
+    },
+    {
+      "name": "reference: other digits",
+      "input": {"text":"octo-org/widgets#١٢"},
+      "expected": null
+    },
+    {
+      "name": "reference: a list",
+      "input": {"text":"https://github.com/octo-org/widgets/pulls"},
+      "expected": null
+    },
+    {
+      "name": "reference: a commit",
+      "input": {"text":"https://github.com/octo-org/widgets/commit/12"},
+      "expected": null
+    },
+    {
+      "name": "reference: too large",
+      "input": {"text":"octo-org/widgets#99999999999999999999"},
+      "expected": null
+    },
+    {
+      "name": "reference: two marks",
+      "input": {"text":"octo-org/widgets#1#2"},
+      "expected": null
+    },
+    {
+      "name": "reference: a line end after it",
+      "input": {"text":"octo-org/widgets#12\n"},
+      "expected": null
+    },
+    {
+      "name": "reference: empty",
+      "input": {"text":""},
+      "expected": null
+    },
+    {
+      "name": "remote: ssh",
+      "input": {"text":"git@github.com:Octo-Org/Widgets.git"},
+      "expected": "octo-org/widgets"
+    },
+    {
+      "name": "remote: an ssh alias",
+      "input": {"text":"github-work:octo-org/widgets"},
+      "expected": "octo-org/widgets"
+    },
+    {
+      "name": "remote: https",
+      "input": {"text":"https://github.com/octo-org/widgets"},
+      "expected": "octo-org/widgets"
+    },
+    {
+      "name": "remote: https, both ends",
+      "input": {"text":" https://github.com/octo-org/widgets.git// "},
+      "expected": "octo-org/widgets"
+    },
+    {
+      "name": "remote: ssh address",
+      "input": {"text":"ssh://git@ghe.example.org:22/octo-org/widgets.git"},
+      "expected": "octo-org/widgets"
+    },
+    {
+      "name": "remote: a slash after .git",
+      "input": {"text":"https://github.com/octo-org/widgets.git/"},
+      "expected": "octo-org/widgets"
+    },
+    {
+      "name": "remote: .git twice",
+      "input": {"text":"https://github.com/octo-org/widgets.git.git"},
+      "expected": "octo-org/widgets.git"
+    },
+    {
+      "name": "remote: a folder",
+      "input": {"text":"/srv/git/widgets.git"},
+      "expected": "git/widgets"
+    },
+    {
+      "name": "remote: a Windows folder",
+      "input": {"text":"C:\\git\\widgets.git"},
+      "expected": null
+    },
+    {
+      "name": "remote: one part",
+      "input": {"text":"widgets"},
+      "expected": null
+    },
+    {
+      "name": "remote: a space in the name",
+      "input": {"text":"https://example.org/a/b c"},
+      "expected": null
+    },
+    {
+      "name": "remote: empty",
+      "input": {"text":""},
+      "expected": null
+    },
+    {
+      "name": "mentions: alone",
+      "input": {"login":"dana","text":"@dana"},
+      "expected": true
+    },
+    {
+      "name": "mentions: any case",
+      "input": {"login":"dana","text":"hi @DaNa!"},
+      "expected": true
+    },
+    {
+      "name": "mentions: a longer login",
+      "input": {"login":"dana","text":"@dana-b @dana_b @danab"},
+      "expected": false
+    },
+    {
+      "name": "mentions: an address",
+      "input": {"login":"dana","text":"me@dana.org"},
+      "expected": false
+    },
+    {
+      "name": "mentions: after a line end",
+      "input": {"login":"dana","text":"a\r\n@dana\u2028"},
+      "expected": true
+    },
+    {
+      "name": "mentions: after a Hebrew letter",
+      "input": {"login":"dana","text":"א@dana ב"},
+      "expected": true
+    },
+    {
+      "name": "mentions: a dot after it",
+      "input": {"login":"dana","text":"@dana."},
+      "expected": true
+    },
+    {
+      "name": "mentions: two at signs",
+      "input": {"login":"dana","text":"@@dana"},
+      "expected": true
+    },
+    {
+      "name": "mentions: a login with brackets",
+      "input": {"login":"helper[bot]","text":"@helper[bot] hi"},
+      "expected": true
+    },
+    {
+      "name": "mentions: a mark after it",
+      "input": {"login":"dana","text":"@dana\u0301"},
+      "expected": true
+    },
+    {
+      "name": "mentions: a dotted capital I",
+      "input": {"login":"dina","text":"@DİNA @dına"},
+      "expected": false
+    },
+    {
+      "name": "mentions: a team",
+      "input": {"login":"dana","text":"@octo-org/dana"},
+      "expected": false
+    },
+    {
+      "name": "mentions: a long s",
+      "input": {"login":"sam","text":"@ſam"},
+      "expected": true
+    },
+    {
+      "name": "mentions: nobody",
+      "input": {"login":"dana","text":""},
+      "expected": false
+    },
+    {
+      "name": "first line: plain",
+      "input": {"text":"Add widget cache"},
+      "expected": "Add widget cache"
+    },
+    {
+      "name": "first line: empty",
+      "input": {"text":""},
+      "expected": ""
+    },
+    {
+      "name": "first line: line ends",
+      "input": {"text":"a\r\nb\nc\rd"},
+      "expected": "a"
+    },
+    {
+      "name": "first line: other line ends",
+      "input": {"text":"a\u2028b\u2029c\u0085d\u000be\ff"},
+      "expected": "a"
+    },
+    {
+      "name": "first line: tabs and controls",
+      "input": {"text":"\ta\u0000b\u001b[31mc\u007Fd\u009F "},
+      "expected": "a\u0000b\u001b[31mc\u007Fd\u009F"
+    },
+    {
+      "name": "first line: spaces around",
+      "input": {"text":" \u00A0\u3000 a  b \u2009"},
+      "expected": "a  b"
+    },
+    {
+      "name": "first line: zero-width",
+      "input": {"text":"\u200Ba\u200Bb\u200C\u200D\u2060\uFEFFc\u200B"},
+      "expected": "a\u200Bb\u200C\u200D\u2060\uFEFFc"
+    },
+    {
+      "name": "first line: text direction",
+      "input": {"text":"abc\u202Edef\u202C\u2066x\u2069\u200F"},
+      "expected": "abc\u202Edef\u202C\u2066x\u2069\u200F"
+    },
+    {
+      "name": "first line: soft hyphen, fillers and tags",
+      "input": {"text":"a\u00ADb\u3164c\u115Fd\uDB40\uDC41\uDB40\uDC62e\u034Ff\u180Eg"},
+      "expected": "a\u00ADb\u3164c\u115Fd\uDB40\uDC41\uDB40\uDC62e\u034Ff\u180Eg"
+    },
+    {
+      "name": "first line: Hebrew",
+      "input": {"text":"תיקון ש\u05B8\u05C1לו\u05B9ם 12"},
+      "expected": "תיקון ש\u05B8\u05C1לו\u05B9ם 12"
+    },
+    {
+      "name": "first line: family",
+      "input": {"text":"👨\u200D👩\u200D👧\u200D👦!"},
+      "expected": "👨\u200D👩\u200D👧\u200D👦!"
+    },
+    {
+      "name": "first line: variation selector and flag of England",
+      "input": {"text":"❤\uFE0F 🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F 🇮🇱 👍🏽"},
+      "expected": "❤\uFE0F 🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F 🇮🇱 👍🏽"
+    },
+    {
+      "name": "first line: composed and decomposed",
+      "input": {"text":"é e\u0301"},
+      "expected": "é e\u0301"
+    },
+    {
+      "name": "first line: marks",
+      "input": {"text":"a\u0301\u0302\u0303 क\u094Dषि ക\u0D4Dഷ"},
+      "expected": "a\u0301\u0302\u0303 क\u094Dषि ക\u0D4Dഷ"
+    },
+    {
+      "name": "first line: only invisible",
+      "input": {"text":"\u200B\u202E\uFEFF"},
+      "expected": "\u202E\uFEFF"
+    },
+    {
+      "name": "first line: empty lines first",
+      "input": {"text":"\r\n \t\n\u200B\n  second \nthird"},
+      "expected": "second"
+    },
+    {
+      "name": "first line: 121 people",
+      "input": {"text":"👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦"},
+      "expected": "👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦"
+    },
+    {
+      "name": "first line: exactly 120",
+      "input": {"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "first line: spaces at the cut",
+      "input": {"text":"ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab "},
+      "expected": "ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab "
+    },
+    {
+      "name": "first line: a zero-width no-break space",
+      "input": {"text":"\uFEFF\nx"},
+      "expected": "\uFEFF"
+    },
+    {
+      "name": "pop-up plain: links and images",
+      "input": {"text":"See [the docs](https://example.org/a(b)) ![shot](x.png) and [a] (b)"},
+      "expected": "See the docs)  and [a] (b)"
+    },
+    {
+      "name": "pop-up plain: HTML",
+      "input": {"text":"<details><summary>More</summary>a<br/>b</details> Array<String> <!-- x\r\ny --> <DIV>c</DIV>"},
+      "expected": "Moreab Array<String>  <DIV>c</DIV>"
+    },
+    {
+      "name": "pop-up plain: code",
+      "input": {"text":"```swift\nlet a = 1\n```\nUse `foo()` and ``bar``"},
+      "expected": "let a = 1\nUse foo() and `bar`"
+    },
+    {
+      "name": "pop-up plain: fences with CRLF",
+      "input": {"text":"```\r\na\r\n```\r\nb"},
+      "expected": "a\nb"
+    },
+    {
+      "name": "pop-up plain: headers, quotes and rules",
+      "input": {"text":"# Title\n> quote\n>> twice\n---\n * * *\n#hash\n####### seven"},
+      "expected": "Title\nquote\n> twice\nhash\n# seven"
+    },
+    {
+      "name": "pop-up plain: the same with CRLF",
+      "input": {"text":"# Title\r\n> quote\r\n---\r\ntext"},
+      "expected": "Title\nquote\ntext"
+    },
+    {
+      "name": "pop-up plain: the same with other line ends",
+      "input": {"text":"# Title\u2028> quote\u0085---\u2029# end"},
+      "expected": "Title\nquote\nend"
+    },
+    {
+      "name": "pop-up plain: bold and italics",
+      "input": {"text":"**bold** __too__ *it* _is_ 2**3"},
+      "expected": "bold too *it* _is_ 23"
+    },
+    {
+      "name": "pop-up plain: a bot's job link",
+      "input": {"text":"**Done** —— [View job](https://example.org) · next"},
+      "expected": "Done · next"
+    },
+    {
+      "name": "pop-up plain: a task list",
+      "input": {"text":"- [x] one\n- [ ] two"},
+      "expected": "- [x] one\n- [ ] two"
+    },
+    {
+      "name": "pop-up plain: Hebrew and emoji",
+      "input": {"text":"## 👨\u200D👩\u200D👧\u200D👦 שלום **עולם**"},
+      "expected": "👨\u200D👩\u200D👧\u200D👦 שלום עולם"
+    },
+    {
+      "name": "pop-up plain: a comment that never ends",
+      "input": {"text":"<!-- a\nb"},
+      "expected": "<!-- a\nb"
+    },
+    {
+      "name": "pop-up plain: nothing but marks",
+      "input": {"text":"**\n---\n```"},
+      "expected": ""
+    },
+    {
+      "name": "pop-up plain: plain",
+      "input": {"text":"Add widget cache"},
+      "expected": "Add widget cache"
+    },
+    {
+      "name": "pop-up plain: empty",
+      "input": {"text":""},
+      "expected": ""
+    },
+    {
+      "name": "pop-up plain: line ends",
+      "input": {"text":"a\r\nb\nc\rd"},
+      "expected": "a\nb\nc\nd"
+    },
+    {
+      "name": "pop-up plain: other line ends",
+      "input": {"text":"a\u2028b\u2029c\u0085d\u000be\ff"},
+      "expected": "a\nb\nc\nd\ne\nf"
+    },
+    {
+      "name": "pop-up plain: tabs and controls",
+      "input": {"text":"\ta\u0000b\u001b[31mc\u007Fd\u009F "},
+      "expected": "a\u0000b\u001b[31mc\u007Fd\u009F"
+    },
+    {
+      "name": "pop-up plain: spaces around",
+      "input": {"text":" \u00A0\u3000 a  b \u2009"},
+      "expected": "a  b"
+    },
+    {
+      "name": "pop-up plain: zero-width",
+      "input": {"text":"\u200Ba\u200Bb\u200C\u200D\u2060\uFEFFc\u200B"},
+      "expected": "a\u200Bb\u200C\u200D\u2060\uFEFFc"
+    },
+    {
+      "name": "pop-up plain: text direction",
+      "input": {"text":"abc\u202Edef\u202C\u2066x\u2069\u200F"},
+      "expected": "abc\u202Edef\u202C\u2066x\u2069\u200F"
+    },
+    {
+      "name": "pop-up plain: soft hyphen, fillers and tags",
+      "input": {"text":"a\u00ADb\u3164c\u115Fd\uDB40\uDC41\uDB40\uDC62e\u034Ff\u180Eg"},
+      "expected": "a\u00ADb\u3164c\u115Fd\uDB40\uDC41\uDB40\uDC62e\u034Ff\u180Eg"
+    },
+    {
+      "name": "pop-up plain: Hebrew",
+      "input": {"text":"תיקון ש\u05B8\u05C1לו\u05B9ם 12"},
+      "expected": "תיקון ש\u05B8\u05C1לו\u05B9ם 12"
+    },
+    {
+      "name": "pop-up plain: family",
+      "input": {"text":"👨\u200D👩\u200D👧\u200D👦!"},
+      "expected": "👨\u200D👩\u200D👧\u200D👦!"
+    },
+    {
+      "name": "pop-up plain: variation selector and flag of England",
+      "input": {"text":"❤\uFE0F 🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F 🇮🇱 👍🏽"},
+      "expected": "❤\uFE0F 🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F 🇮🇱 👍🏽"
+    },
+    {
+      "name": "pop-up plain: composed and decomposed",
+      "input": {"text":"é e\u0301"},
+      "expected": "é e\u0301"
+    },
+    {
+      "name": "pop-up plain: marks",
+      "input": {"text":"a\u0301\u0302\u0303 क\u094Dषि ക\u0D4Dഷ"},
+      "expected": "a\u0301\u0302\u0303 क\u094Dषि ക\u0D4Dഷ"
+    },
+    {
+      "name": "pop-up plain: only invisible",
+      "input": {"text":"\u200B\u202E\uFEFF"},
+      "expected": "\u202E\uFEFF"
+    },
+    {
+      "name": "excerpt: one paragraph",
+      "input": {"text":"Hi **there**"},
+      "expected": "Hi there"
+    },
+    {
+      "name": "excerpt: joined",
+      "input": {"text":"a\n\nb\r\nc"},
+      "expected": "a b c"
+    },
+    {
+      "name": "excerpt: 400",
+      "input": {"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "excerpt: 401",
+      "input": {"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+    },
+    {
+      "name": "excerpt: 401 people",
+      "input": {"text":"👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦"},
+      "expected": "👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦👨\u200D👩\u200D👧\u200D👦…"
+    },
+    {
+      "name": "excerpt: my name first",
+      "input": {"me":"dana","text":"bot finished @dana's task\nother\n@dana please look"},
+      "expected": "@dana please look bot finished @dana's task other"
+    },
+    {
+      "name": "excerpt: my name in the first",
+      "input": {"me":"dana","text":"@dana look\nother"},
+      "expected": "@dana look other"
+    },
+    {
+      "name": "excerpt: no name",
+      "input": {"me":"dana","text":"a\nb"},
+      "expected": "a b"
+    },
+    {
+      "name": "excerpt: nothing left",
+      "input": {"text":"---\n<br>"},
+      "expected": null
+    },
+    {
+      "name": "excerpt: CRLF is one character",
+      "input": {"text":"ab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\nab\r\n"},
+      "expected": "ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab …"
+    },
+    {
+      "name": "watch list: a list",
+      "input": {"text":"Octo-Org/widgets, octo-org/*  foo","wildcards":true},
+      "expected": {"patterns":["octo-org/widgets","octo-org/*"],"rejected":["foo"]}
+    },
+    {
+      "name": "watch list: no wildcards",
+      "input": {"text":"octo-org/widgets,octo-org/*","wildcards":false},
+      "expected": {"patterns":["octo-org/widgets"],"rejected":["octo-org/*"]}
+    },
+    {
+      "name": "watch list: twice",
+      "input": {"text":"a/b,A/B a/b","wildcards":true},
+      "expected": {"patterns":["a/b"],"rejected":[]}
+    },
+    {
+      "name": "watch list: line ends and other spaces",
+      "input": {"text":"a/b\r\nc/d\u2028e/f\u00A0g/h\u0085i/j","wildcards":true},
+      "expected": {"patterns":["a/b","c/d","e/f","g/h","i/j"],"rejected":[]}
+    },
+    {
+      "name": "watch list: zero-width",
+      "input": {"text":"a/b\u200Bc/d","wildcards":true},
+      "expected": {"patterns":[],"rejected":["a/b\u200Bc/d"]}
+    },
+    {
+      "name": "watch list: bad ones",
+      "input": {"text":"a/b/c, /x, x/, */*, a/**, https://github.com/a/b","wildcards":true},
+      "expected": {"patterns":[],"rejected":["a/b/c","/x","x/","*/*","a/**","https://github.com/a/b"]}
+    },
+    {
+      "name": "watch list: more than 20",
+      "input": {"text":"o/r1,o/r2,o/r3,o/r4,o/r5,o/r6,o/r7,o/r8,o/r9,o/r10,o/r11,o/r12,o/r13,o/r14,o/r15,o/r16,o/r17,o/r18,o/r19,o/r20,o/r21,o/r22","wildcards":true},
+      "expected": {"patterns":["o/r1","o/r2","o/r3","o/r4","o/r5","o/r6","o/r7","o/r8","o/r9","o/r10","o/r11","o/r12","o/r13","o/r14","o/r15","o/r16","o/r17","o/r18","o/r19","o/r20"],"rejected":["o/r21","o/r22"]}
+    },
+    {
+      "name": "watch list: empty",
+      "input": {"text":" , ","wildcards":true},
+      "expected": {"patterns":[],"rejected":[]}
+    },
+    {
+      "name": "watch list: an accent",
+      "input": {"text":"café/x cafe\u0301/y","wildcards":true},
+      "expected": {"patterns":[],"rejected":["café/x","cafe\u0301/y"]}
+    }
+  ]
+}

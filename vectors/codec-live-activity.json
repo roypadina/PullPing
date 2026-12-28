@@ -1,0 +1,140 @@
+{
+  "about": "Files of the live folder (agent, event, taken: seconds since 1970, fractions kept), lines of activity.jsonl, requests and drafts: a stored text read and written again. \"refused\": it counts as not there. `order`: what the Mac writes in no fixed order and is sorted here; without it the text is exact.",
+  "cases": [
+    {
+      "name": "agent: every field",
+      "input": {"kind":"agent","text":"{\n  \"agent\" : \"claude\",\n  \"asking\" : true,\n  \"configDir\" : \"/tmp/config\",\n  \"conversation\" : \"0f3c1234-0000-4000-8000-000000000001\",\n  \"cwd\" : \"/tmp/widgets\",\n  \"name\" : \"סקירה 🚀 a/b\",\n  \"pid\" : 4242,\n  \"pluginVersion\" : \"0.17.0\",\n  \"started\" : 1799990000.5,\n  \"transcript\" : \"/tmp/t.jsonl\",\n  \"updatedAt\" : 1800000000.25\n}"},
+      "expected": {"text":"{\n  \"agent\" : \"claude\",\n  \"asking\" : true,\n  \"configDir\" : \"/tmp/config\",\n  \"conversation\" : \"0f3c1234-0000-4000-8000-000000000001\",\n  \"cwd\" : \"/tmp/widgets\",\n  \"name\" : \"סקירה 🚀 a/b\",\n  \"pid\" : 4242,\n  \"pluginVersion\" : \"0.17.0\",\n  \"started\" : 1799990000.5,\n  \"transcript\" : \"/tmp/t.jsonl\",\n  \"updatedAt\" : 1800000000.25\n}"}
+    },
+    {
+      "name": "agent: the optional ones missing",
+      "input": {"kind":"agent","text":"{\n  \"agent\" : \"codex\",\n  \"asking\" : false,\n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 1,\n  \"started\" : 1799990000,\n  \"updatedAt\" : 1800000000\n}"},
+      "expected": {"text":"{\n  \"agent\" : \"codex\",\n  \"asking\" : false,\n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 1,\n  \"started\" : 1799990000,\n  \"updatedAt\" : 1800000000\n}"}
+    },
+    {
+      "name": "agent: null and unknown keys",
+      "input": {"kind":"agent","text":"{\n  \"configDir\":null,\"later\":1,\"agent\" : \"codex\",\n  \"asking\" : false,\n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 1,\n  \"started\" : 1799990000,\n  \"updatedAt\" : 1800000000\n}"},
+      "expected": {"text":"{\n  \"agent\" : \"codex\",\n  \"asking\" : false,\n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 1,\n  \"started\" : 1799990000,\n  \"updatedAt\" : 1800000000\n}"}
+    },
+    {
+      "name": "agent: a date with microseconds",
+      "input": {"kind":"agent","text":"{\n  \"agent\" : \"codex\",\n  \"asking\" : false,\n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 1,\n  \"started\" : 1799990000,\n  \"updatedAt\" : 1800000000.123456\n}"},
+      "expected": {"text":"{\n  \"agent\" : \"codex\",\n  \"asking\" : false,\n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 1,\n  \"started\" : 1799990000,\n  \"updatedAt\" : 1800000000.123456\n}"}
+    },
+    {
+      "name": "agent: a date as text",
+      "input": {"kind":"agent","text":"{\n  \"agent\" : \"codex\",\n  \"asking\" : false,\n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 1,\n  \"started\" : 1799990000,\n  \"updatedAt\" : \"2027-01-15T08:00:00Z\"\n}"},
+      "expected": "refused"
+    },
+    {
+      "name": "agent: asking missing",
+      "input": {"kind":"agent","text":"{\n  \"agent\" : \"codex\",\n  \n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 1,\n  \"started\" : 1799990000,\n  \"updatedAt\" : 1800000000\n}"},
+      "expected": "refused"
+    },
+    {
+      "name": "agent: a process id that is too large",
+      "input": {"kind":"agent","text":"{\n  \"agent\" : \"codex\",\n  \"asking\" : false,\n  \"conversation\" : \"c\",\n  \"cwd\" : \"/\",\n  \"name\" : \"\",\n  \"pid\" : 3000000000,\n  \"started\" : 1799990000,\n  \"updatedAt\" : 1800000000\n}"},
+      "expected": "refused"
+    },
+    {
+      "name": "agent: nothing",
+      "input": {"kind":"agent","text":""},
+      "expected": "refused"
+    },
+    {
+      "name": "event: not yet delivered",
+      "input": {"kind":"event","text":"{\n  \"again\" : false,\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"},
+      "expected": {"text":"{\n  \"again\" : false,\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"}
+    },
+    {
+      "name": "event: again",
+      "input": {"kind":"event","text":"{\n  \"again\" : true,\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"},
+      "expected": {"text":"{\n  \"again\" : true,\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"}
+    },
+    {
+      "name": "event: without a line",
+      "input": {"kind":"event","text":"{\n  \"again\" : false,\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"},
+      "expected": "refused"
+    },
+    {
+      "name": "taken: complete",
+      "input": {"kind":"taken","text":"{\n  \"again\" : false,\n  \"agentPid\" : 4242,\n  \"agentStarted\" : 1799990000.5,\n  \"at\" : 1800000001.25,\n  \"by\" : \"listener\",\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"},
+      "expected": {"text":"{\n  \"again\" : false,\n  \"agentPid\" : 4242,\n  \"agentStarted\" : 1799990000.5,\n  \"at\" : 1800000001.25,\n  \"by\" : \"listener\",\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"}
+    },
+    {
+      "name": "taken: moved, not completed",
+      "input": {"kind":"taken","text":"{\n  \"again\" : false,\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"},
+      "expected": {"text":"{\n  \"again\" : false,\n  \"agentPid\" : 0,\n  \"agentStarted\" : 0,\n  \"at\" : 1800000000.25,\n  \"by\" : \"\",\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"}
+    },
+    {
+      "name": "taken: null where it is not completed",
+      "input": {"kind":"taken","text":"{\n  \"by\":null,\"at\":null,\"again\" : false,\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"},
+      "expected": {"text":"{\n  \"again\" : false,\n  \"agentPid\" : 0,\n  \"agentStarted\" : 0,\n  \"at\" : 1800000000.25,\n  \"by\" : \"\",\n  \"conversation\" : \"c\",\n  \"createdAt\" : 1800000000.25,\n  \"id\" : \"pp-0123456789ab\",\n  \"line\" : \"PullPing (Review): New commits\",\n  \"pr\" : \"https://github.com/octo-org/widgets/pull/12\",\n  \"prompt\" : \"Line one\\nline \\\"two\\\"\"\n}"}
+    },
+    {
+      "name": "taken: without an event",
+      "input": {"kind":"taken","text":"{\"by\":\"stop\",\"at\":1800000000}"},
+      "expected": "refused"
+    },
+    {
+      "name": "activity: one line of each kind",
+      "input": {"kind":"activity","text":"{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"actor\":\"alice\",\"at\":\"2027-01-15T08:00:00Z\",\"event\":\"newCommits\",\"kind\":\"event\",\"number\":12,\"panel\":\"banner\",\"phone\":true,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"summary\":\"pushed 2 commits\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"actor\":\"alice\",\"at\":\"2027-01-15T08:00:00Z\",\"event\":\"newCommits\",\"kind\":\"event\",\"number\":12,\"own\":true,\"panel\":\"notShown\",\"phone\":false,\"prID\":\"PR_1\",\"quiet\":\"own\",\"repo\":\"octo-org/widgets\",\"summary\":\"pushed 2 commits\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Review\",\"event\":\"comment\",\"kind\":\"run\",\"number\":12,\"ok\":true,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Review\",\"error\":\"Terminal is not installed\",\"kind\":\"run\",\"number\":12,\"ok\":false,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Handle with Agent (new session · New comments or a mention)\",\"event\":\"comment\",\"kind\":\"handler\",\"number\":12,\"ok\":true,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Review in Background\",\"error\":\"off\",\"kind\":\"run\",\"number\":12,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"runID\":\"0f3c1234-aaaa\",\"stage\":\"refused\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Turned on\",\"kind\":\"run\",\"number\":0,\"ok\":true,\"repo\":\"\",\"summary\":\"From the command line (by s1)\",\"title\":\"Background Runs\"}\n{\"account\":\"\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"1h\",\"event\":\"reviewRequested\",\"kind\":\"action\",\"need\":\"to review\",\"number\":0,\"offered\":true,\"repo\":\"\",\"seconds\":2.5,\"style\":\"digest\",\"title\":\"\",\"usage\":\"snooze\"}\n{\"account\":\"\",\"at\":\"2027-01-15T08:00:00Z\",\"kind\":\"action\",\"number\":0,\"repo\":\"\",\"title\":\"\",\"usage\":\"windowOpened\"}\n"},
+      "expected": {"order":"keys","text":"{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"actor\":\"alice\",\"at\":\"2027-01-15T08:00:00Z\",\"event\":\"newCommits\",\"kind\":\"event\",\"number\":12,\"panel\":\"banner\",\"phone\":true,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"summary\":\"pushed 2 commits\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"actor\":\"alice\",\"at\":\"2027-01-15T08:00:00Z\",\"event\":\"newCommits\",\"kind\":\"event\",\"number\":12,\"own\":true,\"panel\":\"notShown\",\"phone\":false,\"prID\":\"PR_1\",\"quiet\":\"own\",\"repo\":\"octo-org/widgets\",\"summary\":\"pushed 2 commits\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Review\",\"event\":\"comment\",\"kind\":\"run\",\"number\":12,\"ok\":true,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Review\",\"error\":\"Terminal is not installed\",\"kind\":\"run\",\"number\":12,\"ok\":false,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Handle with Agent (new session · New comments or a mention)\",\"event\":\"comment\",\"kind\":\"handler\",\"number\":12,\"ok\":true,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"dana\",\"accountID\":\"00000000-0000-0000-0000-000000000001\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Review in Background\",\"error\":\"off\",\"kind\":\"run\",\"number\":12,\"prID\":\"PR_1\",\"repo\":\"octo-org/widgets\",\"runID\":\"0f3c1234-aaaa\",\"stage\":\"refused\",\"title\":\"מטמון 🚀 a/b\",\"url\":\"https://github.com/octo-org/widgets/pull/12\"}\n{\"account\":\"\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"Turned on\",\"kind\":\"run\",\"number\":0,\"ok\":true,\"repo\":\"\",\"summary\":\"From the command line (by s1)\",\"title\":\"Background Runs\"}\n{\"account\":\"\",\"at\":\"2027-01-15T08:00:00Z\",\"automation\":\"1h\",\"event\":\"reviewRequested\",\"kind\":\"action\",\"need\":\"to review\",\"number\":0,\"offered\":true,\"repo\":\"\",\"seconds\":2.5,\"style\":\"digest\",\"title\":\"\",\"usage\":\"snooze\"}\n{\"account\":\"\",\"at\":\"2027-01-15T08:00:00Z\",\"kind\":\"action\",\"number\":0,\"repo\":\"\",\"title\":\"\",\"usage\":\"windowOpened\"}\n"}
+    },
+    {
+      "name": "activity: a line from before 0.7",
+      "input": {"kind":"activity","text":"{\"at\":\"2026-10-01T08:00:00Z\",\"kind\":\"event\",\"account\":\"dana\",\"repo\":\"octo-org/widgets\",\"number\":12,\"title\":\"Add cache\",\"event\":\"comment\",\"actor\":\"bob\",\"panel\":\"banner\",\"phone\":false}\n"},
+      "expected": {"order":"keys","text":"{\"account\":\"dana\",\"actor\":\"bob\",\"at\":\"2026-10-01T08:00:00Z\",\"event\":\"comment\",\"kind\":\"event\",\"number\":12,\"panel\":\"banner\",\"phone\":false,\"repo\":\"octo-org/widgets\",\"title\":\"Add cache\"}\n"}
+    },
+    {
+      "name": "activity: broken, empty and unfinished lines are skipped",
+      "input": {"kind":"activity","text":"{\"at\":\"2027-01-15T08:00:00Z\",\"kind\":\"run\"}\nnonsense\n\n{\"at\":\"2027-01-15T08:00:00Z\"}\n{\"at\":\"2027-01-15T08:00:00Z\",\"kind\":\"someday\"}\n{\"at\":\"2027-01-15T08:00:00Z\",\"kind\":\"ru"},
+      "expected": {"order":"keys","text":"{\"account\":\"\",\"at\":\"2027-01-15T08:00:00Z\",\"kind\":\"run\",\"number\":0,\"repo\":\"\",\"title\":\"\"}\n"}
+    },
+    {
+      "name": "activity: wrong types and unknown words in optional fields",
+      "input": {"kind":"activity","text":"{\"at\":\"2027-01-15T08:00:00.9Z\",\"kind\":\"event\",\"account\":7,\"accountID\":\"me\",\"number\":\"12\",\"title\":null,\"url\":\"\",\"event\":\"someFutureKind\",\"panel\":\"loud\",\"quiet\":\"someday\",\"phone\":1,\"own\":false,\"need\":\"someday\",\"ok\":\"yes\",\"stage\":\"later\",\"usage\":\"dance\",\"style\":\"loud\",\"seconds\":3.0,\"offered\":false}"},
+      "expected": {"order":"keys","text":"{\"account\":\"\",\"at\":\"2027-01-15T08:00:00Z\",\"kind\":\"event\",\"number\":0,\"offered\":false,\"own\":false,\"repo\":\"\",\"seconds\":3,\"title\":\"\"}\n"}
+    },
+    {
+      "name": "request: snooze",
+      "input": {"kind":"request","text":"{\"action\":\"snooze\",\"at\":\"2027-01-15T08:00:00Z\",\"by\":\"s1\",\"snooze\":\"1h\",\"target\":\"octo-org\\/widgets#12\"}"},
+      "expected": {"order":"keys","text":"{\"action\":\"snooze\",\"at\":\"2027-01-15T08:00:00Z\",\"by\":\"s1\",\"snooze\":\"1h\",\"target\":\"octo-org\\/widgets#12\"}"}
+    },
+    {
+      "name": "request: the word of an older version",
+      "input": {"kind":"request","text":"{\"action\":\"hide\",\"at\":\"2027-01-15T08:00:00Z\",\"by\":\"s1\",\"snooze\":\"1h\",\"target\":\"octo-org\\/widgets#12\"}"},
+      "expected": {"order":"keys","text":"{\"action\":\"dismiss\",\"at\":\"2027-01-15T08:00:00Z\",\"by\":\"s1\",\"snooze\":\"1h\",\"target\":\"octo-org\\/widgets#12\"}"}
+    },
+    {
+      "name": "request: without a snooze",
+      "input": {"kind":"request","text":"{\"action\":\"muteRepo\",\"at\":\"2027-01-15T08:00:00Z\",\"by\":\"\",\"target\":\"octo-org/widgets\"}"},
+      "expected": {"order":"keys","text":"{\"action\":\"muteRepo\",\"at\":\"2027-01-15T08:00:00Z\",\"by\":\"\",\"target\":\"octo-org\\/widgets\"}"}
+    },
+    {
+      "name": "request: without who",
+      "input": {"kind":"request","text":"{\"action\":\"muteRepo\",\"at\":\"2027-01-15T08:00:00Z\",\"target\":\"octo-org/widgets\"}"},
+      "expected": "refused"
+    },
+    {
+      "name": "request: an unknown action",
+      "input": {"kind":"request","text":"{\"action\":\"explode\",\"at\":\"2027-01-15T08:00:00Z\",\"by\":\"s1\",\"snooze\":\"1h\",\"target\":\"octo-org\\/widgets#12\"}"},
+      "expected": "refused"
+    },
+    {
+      "name": "draft: of a review",
+      "input": {"kind":"draft","text":"{\n  \"accountID\" : \"00000000-0000-0000-0000-000000000001\",\n  \"action\" : \"review\",\n  \"agent\" : \"claude\",\n  \"body\" : \"# One\\n- `a\\/b.swift:3`: two\",\n  \"createdAt\" : \"2027-01-15T08:00:00Z\",\n  \"cwd\" : \"\\/tmp\",\n  \"diffCut\" : {\n    \"kept\" : 10,\n    \"total\" : 20\n  },\n  \"head\" : \"abc1234\",\n  \"login\" : \"dana\",\n  \"notCloned\" : true,\n  \"number\" : 12,\n  \"prID\" : \"PR_1\",\n  \"repo\" : \"octo-org\\/widgets\",\n  \"runID\" : \"0f3c1234-aaaa\",\n  \"sessionID\" : \"0f3c1234-0000-4000-8000-000000000001\",\n  \"summary\" : \"s\",\n  \"title\" : \"מטמון 🚀\",\n  \"url\" : \"https:\\/\\/github.com\\/octo-org\\/widgets\\/pull\\/12\",\n  \"verdict\" : \"request_changes\"\n}"},
+      "expected": {"text":"{\n  \"accountID\" : \"00000000-0000-0000-0000-000000000001\",\n  \"action\" : \"review\",\n  \"agent\" : \"claude\",\n  \"body\" : \"# One\\n- `a\\/b.swift:3`: two\",\n  \"createdAt\" : \"2027-01-15T08:00:00Z\",\n  \"cwd\" : \"\\/tmp\",\n  \"diffCut\" : {\n    \"kept\" : 10,\n    \"total\" : 20\n  },\n  \"head\" : \"abc1234\",\n  \"login\" : \"dana\",\n  \"notCloned\" : true,\n  \"number\" : 12,\n  \"prID\" : \"PR_1\",\n  \"repo\" : \"octo-org\\/widgets\",\n  \"runID\" : \"0f3c1234-aaaa\",\n  \"sessionID\" : \"0f3c1234-0000-4000-8000-000000000001\",\n  \"summary\" : \"s\",\n  \"title\" : \"מטמון 🚀\",\n  \"url\" : \"https:\\/\\/github.com\\/octo-org\\/widgets\\/pull\\/12\",\n  \"verdict\" : \"request_changes\"\n}"}
+    },
+    {
+      "name": "draft: an unknown verdict",
+      "input": {"kind":"draft","text":"{\n  \"accountID\" : \"00000000-0000-0000-0000-000000000001\",\n  \"action\" : \"review\",\n  \"agent\" : \"claude\",\n  \"body\" : \"# One\\n- `a\\/b.swift:3`: two\",\n  \"createdAt\" : \"2027-01-15T08:00:00Z\",\n  \"cwd\" : \"\\/tmp\",\n  \"diffCut\" : {\n    \"kept\" : 10,\n    \"total\" : 20\n  },\n  \"head\" : \"abc1234\",\n  \"login\" : \"dana\",\n  \"notCloned\" : true,\n  \"number\" : 12,\n  \"prID\" : \"PR_1\",\n  \"repo\" : \"octo-org\\/widgets\",\n  \"runID\" : \"0f3c1234-aaaa\",\n  \"sessionID\" : \"0f3c1234-0000-4000-8000-000000000001\",\n  \"summary\" : \"s\",\n  \"title\" : \"מטמון 🚀\",\n  \"url\" : \"https:\\/\\/github.com\\/octo-org\\/widgets\\/pull\\/12\",\n  \"verdict\" : \"someday\"\n}"},
+      "expected": "refused"
+    },
+    {
+      "name": "draft: without a body",
+      "input": {"kind":"draft","text":"{\n  \"accountID\" : \"00000000-0000-0000-0000-000000000001\",\n  \"action\" : \"review\",\n  \"agent\" : \"claude\",\n  \"text\" : \"# One\\n- `a\\/b.swift:3`: two\",\n  \"createdAt\" : \"2027-01-15T08:00:00Z\",\n  \"cwd\" : \"\\/tmp\",\n  \"diffCut\" : {\n    \"kept\" : 10,\n    \"total\" : 20\n  },\n  \"head\" : \"abc1234\",\n  \"login\" : \"dana\",\n  \"notCloned\" : true,\n  \"number\" : 12,\n  \"prID\" : \"PR_1\",\n  \"repo\" : \"octo-org\\/widgets\",\n  \"runID\" : \"0f3c1234-aaaa\",\n  \"sessionID\" : \"0f3c1234-0000-4000-8000-000000000001\",\n  \"summary\" : \"s\",\n  \"title\" : \"מטמון 🚀\",\n  \"url\" : \"https:\\/\\/github.com\\/octo-org\\/widgets\\/pull\\/12\",\n  \"verdict\" : \"request_changes\"\n}"},
+      "expected": "refused"
+    }
+  ]
+}
