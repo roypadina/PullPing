@@ -173,6 +173,7 @@ internal sealed partial class Store : IChanges
         Tracked = atLaunch = state.State;
         launchedAt = Clock.Now;
         AutomationFile = LoadRules() ?? new();
+        waitedAtLaunch = AutomationFile.QueuedRuns.Select(x => EventKey(x.Event)).Concat(AutomationFile.WaitingRuns.Concat(AutomationFile.StackRuns).Select(x => EventKey(x.Event))).ToValueSet();
         Now = Clock.Now;
         ActivitySeenAt = Now;
         if (Persist) (ntfyToken, ntfyFallbackURL) = (ReadSecret(Keychain.NtfyTokenService), ReadSecret(Keychain.NtfyFallbackService));
@@ -284,6 +285,8 @@ internal sealed partial class Store : IChanges
 
     private readonly TrackedState atLaunch;
     private readonly DateTimeOffset launchedAt;
+    /// <summary>"item|event" of the runs that waited when PullPing started.</summary>
+    private readonly ValueSet<string> waitedAtLaunch;
     private Poller? poller;
     private Timer? clock;
     private FolderWatch? watch;
@@ -332,6 +335,8 @@ internal sealed partial class Store : IChanges
         if (stopped) return;
         stopped = true;
         Tried("background runs not marked as interrupted", InterruptBackground);
+        SaveUnsaved();
+        Tried("waiting runs not saved", () => SaveKept());  // not saved: the state stays held, and the next start finds their events again
         clock?.Dispose();
         watch?.Dispose();
         _ = poller?.Stop();
@@ -380,10 +385,8 @@ internal sealed partial class Store : IChanges
         }
         Tried("rules not pruned", () => PruneRules(at));
         PickUp();
-        var again = unsaved.ToArray();
-        unsaved.Clear();
-        foreach (var work in again) Tried("not saved a second time", work);
-        if (WantsDelayPoll()) Poll(PollReason.Timer);
+        SaveUnsaved();
+        if (SaveKept() | WantsDelayPoll()) Poll(PollReason.Timer);
         if (Persist && AutomationFile.StackRuns.Count > 0) Tried("stacks not released", () => ReleaseStacks());
         if (Persist) Tried("sessions not looked at", LookAtSessions);
         Tried("deliveries not followed", FollowDeliveries);
@@ -692,10 +695,12 @@ internal sealed partial class Store : IChanges
         try
         {
             // part 2
+            Tried("waiting runs not saved", () => SaveKept());
             var resumed = ResumeWaiting();
             var missed = report.Offline ? [] : CatchUpRuns(report.Events, resumed);
             plan = await PlanRuns(report, resumed, missed);
             StartPlanned(plan);
+            ForgetWithdrawn();
             // part 2 end
         }
         catch (Exception e) when (IsFileTrouble(e)) { EventLog.Error("store", "the runs of a check were not saved", e); }  // its pop-ups still show

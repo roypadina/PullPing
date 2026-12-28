@@ -59,6 +59,7 @@ internal sealed partial class Store
         if (admitted.Result == AdmissionResult.Stale && AutomationMatcher.Current(rule!.Id, admitted.File!.Automations, t) is { } now && now.BackgroundAction == action)
             admitted = AutomationStore.Admit(start with { Automation = now });
         Reload();
+        if (admitted.Result == AdmissionResult.Failed && auto && rule is not null && e is not null && way.From.Count == 0) { Keep([new(rule.Id, e)]); return; }
         if (!admitted.Go)
         {
             EventLog.Info("background", $"run not started: {admitted.Reason}");

@@ -73,7 +73,7 @@ internal sealed partial class Store
             if (now.Heads is not null) Change(file => file.Heads = null);  // turned on again: what arrived meanwhile is no backlog
             return [];
         }
-        var busy = now.QueuedRuns.Select(x => x.Event.PrID).Concat(now.Deliveries.Select(x => x.PrID)).Concat(now.WaitingRuns.Concat(now.StackRuns).Select(x => x.Event.PrID))
+        var busy = now.QueuedRuns.Concat(kept).Select(x => x.Event.PrID).Concat(now.Deliveries.Select(x => x.PrID)).Concat(now.WaitingRuns.Concat(now.StackRuns).Select(x => x.Event.PrID))
             .Concat(started.Select(x => x.Pr.Id)).ToValueSet();
         var heads = now.Heads;
         var missed = CatchUp.Missed(ref heads, Tracked.Prs, now.Automations, now.Runs, busy, events, Accounts, now.Sessions, Now, IsPaused, now.LimitOf(Limit.CatchUpMinutes));
@@ -119,17 +119,38 @@ internal sealed partial class Store
         return new(start, plan.Offers, replay, plan.HeadsUp, agents, stacks) { From = from, PastCooldown = past.Select(RunPlan.Key).ToValueSet() };
     }
 
-    /// <summary>Ids that `AsItWas` gave out: each once, or a new request of a later day would count as the old one.</summary>
+    /// <summary>"item|id" that `AsItWas` gave out (two items asked for in one check share the id): each once, or a new request of a later day would count as the old one.</summary>
     private readonly HashSet<string> cameBack = new(StringComparer.Ordinal);
     /// <summary>"rr:dana:TIME" and "assign:dana:TIME" carry the time of the check. Seen again after an end before the state was saved, it is the event the run was started for.</summary>
     private PREvent AsItWas(PREvent e)
     {
-        static string? Stem(string id) => id.Length > 21 && (id.StartsWith("rr:", StringComparison.Ordinal) || id.StartsWith("assign:", StringComparison.Ordinal)) ? id[..^21] : null;
         if (Stem(e.Id) is not { } stem) return e;
         var (old, account) = (atLaunch.Prs.Find(e.PrID), Tracked.Prs.Find(e.PrID)?.AccountID ?? default);
         var from = atLaunch.LastPollAt.TryGetValue(account, out var at) ? at : Dates.DistantPast;
-        return AutomationFile.Runs.LastOrDefault(r => r.PrID == e.PrID && r.At >= from && r.At < launchedAt && Stem(r.EventID) == stem && old?.SeenEventIDs.Contains(r.EventID) != true) is { } run && cameBack.Add(run.EventID)
+        return AutomationFile.Runs.LastOrDefault(r => r.PrID == e.PrID && r.At >= from && Earlier(r) && Stem(r.EventID) == stem && old?.SeenEventIDs.Contains(r.EventID) != true) is { } run && cameBack.Add(RunKey(run))
             ? e with { Id = run.EventID } : e;
+    }
+
+    private static string RunKey(RunRecord r) => $"{r.PrID}|{r.EventID}";
+    /// <summary>Of a request from before this launch: started then, or waiting then and started since.</summary>
+    private bool Earlier(RunRecord r) => r.At < launchedAt || waitedAtLaunch.Contains(RunKey(r));
+    private static string? Stem(string id) => id.Length > 21 && (id.StartsWith("rr:", StringComparison.Ordinal) || id.StartsWith("assign:", StringComparison.Ordinal)) ? id[..^21] : null;
+
+    /// <summary>
+    /// After each check: a request whose run is older than this launch, on an item that was read since and does not ask any more, was withdrawn. The next one is a new
+    /// one. Not for teams: GitHub's search names those late. A request withdrawn and made again before the first check cannot be told from the old one, and an item the saved state
+    /// did not know yet is not read any more once its request is gone: there the next request is still taken for the old one, once.
+    /// </summary>
+    private void ForgetWithdrawn()
+    {
+        foreach (var run in AutomationFile.Runs.Where(x => Earlier(x) && !cameBack.Contains(RunKey(x))))
+        {
+            if (Stem(run.EventID) is not { } stem || stem.StartsWith("rr:team/", StringComparison.Ordinal) || Tracked.Prs.Find(run.PrID) is not { } pr) continue;
+            if (atLaunch.Prs.Find(run.PrID) is { } old && pr.UpdatedAt <= old.UpdatedAt) continue;  // not read since
+            var login = stem[(stem.IndexOf(':') + 1)..];
+            bool Me(string x) => string.Equals(x, login, StringComparison.OrdinalIgnoreCase);
+            if (!(stem.StartsWith("rr:", StringComparison.Ordinal) ? pr.Reviewers.Any(x => x.Requested && Me(x.Login)) : pr.Assignees.Any(Me))) cameBack.Add(RunKey(run));
+        }
     }
 
     private static string EventKey(PREvent e) => $"{e.PrID}|{e.Id}";
@@ -146,8 +167,6 @@ internal sealed partial class Store
         var starting = from.Values.SelectMany(x => x).ToValueList();
         ValueList<QueuedRun> gone = [];
         bool Gone(QueuedRun q) => gone.Any(x => QueueEntry.Of(x).Is(q));
-        // The same wait of the same rule: a newer event may have replaced the one that waited.
-        static bool Same(QueuedRun a, QueuedRun b) => a.AutomationID == b.AutomationID && a.Event.PrID == b.Event.PrID && a.FirstReview is null == b.FirstReview is null;
         var saved = Change(file =>
         {
             var disk = file.QueuedRuns;
@@ -158,10 +177,8 @@ internal sealed partial class Store
         if (!saved)
         {
             // What waited before still does. The rest is known here only.
-            const string why = "not started: PullPing could not save its run queue";
-            foreach (var m in plan.Auto) Note(m, from[RunPlan.Key(m)].Count == 0 ? why : why + "; it goes on waiting");
-            foreach (var q in plan.Queued.Where(x => !all.Any(QueueEntry.Of(x).Is)))
-                if (Tracked.Prs.Find(q.Event.PrID) is { } pr && RuleOf(q.AutomationID) is { } rule) Note(rule, pr, q.Event.Kind, why);
+            foreach (var m in plan.Auto.Where(x => from[RunPlan.Key(x)].Count > 0)) Note(m, NotSaved);
+            Keep([.. plan.Auto.Where(x => from[RunPlan.Key(x)].Count == 0).Select(x => new QueuedRun(x.Automation.Id, x.Event)), .. plan.Queued.Where(x => !all.Any(QueueEntry.Of(x).Is))]);
             return [];
         }
 
@@ -188,6 +205,53 @@ internal sealed partial class Store
             if (Tracked.Prs.Find(q.Event.PrID) is { } pr && RuleOf(q.AutomationID) is { } rule)
                 Note(rule, pr, q.Event.Kind, "queued run dropped: no longer matches or may not run (rule off, already ran, pull request muted or gone)");
         return plan.Auto.RemoveAll(m => gone.Any(q => q.AutomationID == m.Automation.Id && q.Event.PrID == m.Pr.Id) || from[RunPlan.Key(m)].Any(entry => gone.Any(entry.Is)));
+    }
+
+    /// <summary>The same wait of the same rule: a newer event may have replaced the one that waited.</summary>
+    private static bool Same(QueuedRun a, QueuedRun b) => a.AutomationID == b.AutomationID && a.Event.PrID == b.Event.PrID && a.FirstReview is null == b.FirstReview is null;
+
+    // MARK: Runs that could not be saved
+
+    private const string NotSaved = "waits: PullPing could not save its run queue and tries again in a moment";
+    /// <summary>How long the state is held back for them. After that a rule file nobody can write must not cost the rest of the state too.</summary>
+    private const double KeepLimit = 600;
+
+    /// <summary>
+    /// Automatic runs that no file knows, because another program held the rule file. `SaveKept` puts them into its queue, and the next plan decides about them as
+    /// about any queued run. Until then the state is held back (`StateStore.Hold`): when PullPing ends first, the next start finds their events again.
+    /// </summary>
+    private readonly List<QueuedRun> kept = [];
+    private IDisposable? keptHold;
+    private DateTimeOffset keptSince;
+
+    private void Keep(ValueList<QueuedRun> runs)
+    {
+        if (runs.Count == 0) return;
+        foreach (var q in runs)
+            if (Tracked.Prs.Find(q.Event.PrID) is { } pr && RuleOf(q.AutomationID) is { } rule) Note(rule, pr, q.Event.Kind, NotSaved);
+        if (kept.Count == 0) (keptHold, keptSince) = (State.Hold(), Clock.Now);
+        kept.AddRange(runs);
+    }
+
+    /// <summary>On the clock, before a check is handled, and on Quit. True: there were some and they are in the file now.</summary>
+    private bool SaveKept()
+    {
+        if (kept.Count == 0) return false;
+        var saved = Change(file =>
+        {
+            foreach (var q in kept)
+            {
+                if (file.QueuedRuns.Any(x => Same(x, q) && x.Event.At > q.Event.At)) continue;
+                file.QueuedRuns = file.QueuedRuns.RemoveAll(x => Same(x, q)).Add(q);
+            }
+        });
+        if (saved) kept.Clear();
+        if (saved || Clock.Now.Since(keptSince) > KeepLimit)
+        {
+            keptHold?.Dispose();
+            keptHold = null;
+        }
+        return saved;
     }
 
     /// <summary>Heads-ups, then the stacks' runs aside (`HoldStacks`), `StartAutomatic` for the rest, `ReleaseStacks`.</summary>
@@ -476,8 +540,7 @@ internal sealed partial class Store
                 file.QueuedRuns = file.QueuedRuns.RemoveAll(x => from(m).Any(entry => entry.Is(x)));
             }
         });
-        if (saved) return;
-        foreach (var m in matches.Where(x => from(x).Count == 0)) Note(m, "not started: PullPing could not save its run queue");
+        if (!saved) Keep(matches.Where(x => from(x).Count == 0).Select(x => new QueuedRun(x.Automation.Id, x.Event)).ToValueList());
     }
 
     /// <summary>Starts one run for each held stack that went quiet (`Stacks.Release`).</summary>
@@ -881,13 +944,19 @@ internal sealed partial class Store
             {
                 if (why is null) { Links(x); if (newID is not null) x.Runs = x.Runs.Select(y => y.RunID == runID ? y with { SessionID = newID } : y).ToValueList(); }
                 // The session that was to take over did not start: the event is the old one's again.
-                else if (s.Replaces is { } replaced) GiveBack(x, replaced);
+                else if (s.Replaces is { } replaced) GiveBack(x, replaced, s.At);
             });
             Started(s, a, click, scenario, why, session, null);
         }
     }
 
-    private static void GiveBack(AutomationFile file, string key) => file.Deliveries = file.Deliveries.Select(x => x.Key == key ? x with { TookOverAt = null } : x).ToValueList();
+    /// <param name="at">When the session that did not start was to take over. A later take-over stays.</param>
+    private static void GiveBack(AutomationFile file, string key, DateTimeOffset at) =>
+        file.Deliveries = file.Deliveries.Select(x => x.Key == key && x.TookOverAt <= at ? x with { TookOverAt = null } : x).ToValueList();
+    private void GiveBack(string key, DateTimeOffset at)
+    {
+        if (!Change(x => GiveBack(x, key, at))) unsaved.Add(() => GiveBack(key, at));
+    }
 
     /// <summary>Opens the window of an admitted run. Whatever goes wrong is its error: the run must not stay "Starting".</summary>
     private async Task<(string? Error, string Note)> Open(LaunchPlan plan)
@@ -925,8 +994,19 @@ internal sealed partial class Store
         if (delivery is not null || s.Replaces is not null) FollowDeliveries();
     }
 
-    /// <summary>What could not be saved while another program held the rule file: the clock tries it once more. `Admit` still decides, so nothing starts twice.</summary>
+    /// <summary>Outcomes that could not be saved while another program held the rule file: the clock tries them again, and Quit once.</summary>
     private readonly List<Action> unsaved = [];
+    private void SaveUnsaved()
+    {
+        var again = unsaved.ToArray();
+        unsaved.Clear();
+        foreach (var work in again)
+        {
+            // Quit does not wait a second for each of them.
+            if (stopped && unsaved.Count > 0) return;
+            Tried("not saved a second time", work);
+        }
+    }
 
     /// <summary>Nothing was saved, so nothing starts.</summary>
     private void NotAdmitted(RunStart s, Admitted no, string click)
@@ -938,16 +1018,17 @@ internal sealed partial class Store
             again();
             return;
         }
-        if (no.Result == AdmissionResult.Failed && s is { Auto: true, From.Count: 0, Again: { } later }) { unsaved.Add(later); return; }
-        if (s.Replaces is { } replaced) Change(x => GiveBack(x, replaced));
+        if (no.Result == AdmissionResult.Failed && s is { Auto: true, From.Count: 0, Event: { } e }) { Keep([new(s.Saved.Id, e)]); return; }
+        if (s.Replaces is { } replaced) GiveBack(replaced, s.At);
         // Started or cancelled by the command line or another copy a moment ago: that one says what happened. Switched off: it waits.
         var taken = no.File is { } file && s.From.Any(entry => !file.QueuedRuns.Any(entry.Is) && !file.WaitingRuns.Any(entry.Is) && !file.StackRuns.Any(entry.Is));
         if (!taken && no.File?.Enabled != false)
         {
             EventLog.Info("agent", $"run not admitted: {no.Reason}");
+            // Not saved for now: what waited goes on waiting, and each try would beep.
+            if (s.Auto && no.Result == AdmissionResult.Failed) { Note(s.Automation, s.Pr, s.Event?.Kind, NotSaved); Reload(); return; }
             RunFailed($"{s.Automation.Name} didn't run", $"{s.Pr.Ref.InWords}: {no.Reason}", s.Automation.Id, s.Pr.Id, no.Reason);
             if (s.Auto) Note(s.Automation, s.Pr, s.Event?.Kind, $"not started: {no.Reason}");
-            // Not saved for now: what waited goes on waiting.
             if (no.Result != AdmissionResult.Failed) Leave(s.From);
         }
         Reload();
