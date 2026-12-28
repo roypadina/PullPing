@@ -137,6 +137,9 @@ internal sealed partial class GitHubClient
         }
     }
 
+    /// <summary>A file name may hold a line break, which would fake a line of the diff.</summary>
+    private static string OneLine(string name) => string.Concat(name.Select(c => char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c));
+
     /// <summary>
     /// The same diff, put together from the list of files. GitHub leaves out the patch of a very large file and stops at 3000 files: the text
     /// says so and `Cut` is set, its `Total` at least that much.
@@ -152,18 +155,19 @@ internal sealed partial class GitHubClient
                 throw new AccountStatusException(StatusOf(reply, [], hasData: false) ?? AccountStatus.Failed($"HTTP {reply.Status}"));
             foreach (var file in files)
             {
-                var old = file.PreviousFilename ?? file.Filename;
-                text.Append($"diff --git a/{old} b/{file.Filename}\n");
+                var name = OneLine(file.Filename);
+                var old = file.PreviousFilename is { } previous ? OneLine(previous) : name;
+                text.Append($"diff --git a/{old} b/{name}\n");
                 var move = file.Status == "copied" ? "copy" : "rename";
-                if (old != file.Filename) text.Append($"{move} from {old}\n{move} to {file.Filename}\n");
+                if (old != name) text.Append($"{move} from {old}\n{move} to {name}\n");
                 if (file.Patch is { } patch)
-                    text.Append($"--- {(file.Status == "added" ? "/dev/null" : "a/" + old)}\n+++ {(file.Status == "removed" ? "/dev/null" : "b/" + file.Filename)}\n{patch}\n");
+                    text.Append($"--- {(file.Status == "added" ? "/dev/null" : "a/" + old)}\n+++ {(file.Status == "removed" ? "/dev/null" : "b/" + name)}\n{patch}\n");
                 else if (file.Changes > 0)
                 {
                     text.Append(CultureInfo.InvariantCulture, $"[PullPing: GitHub left out {file.Changes} changed lines of this file (too large)]\n");
                     missing += file.Changes;
                 }
-                else if (old == file.Filename) text.Append($"[PullPing: {file.Status}, no changed lines: a binary or empty file, or its mode]\n");
+                else if (old == name) text.Append($"[PullPing: {file.Status}, no changed lines: a binary or empty file, or its mode]\n");
             }
             if (files.Count < 100) break;
             if (page == 30)

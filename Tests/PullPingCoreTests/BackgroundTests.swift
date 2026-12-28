@@ -514,6 +514,10 @@ final class BackgroundTests: XCTestCase {
         XCTAssertTrue(part.text.contains("[PullPing: GitHub left out 9000 changed lines of this file (too large)]"))
         XCTAssertEqual(part.cut, BackgroundDraft.Cut(kept: part.text.utf8.count, total: part.text.utf8.count + 9000), "never a whole diff: Approve isn't preselected")
 
+        let (odd, _) = client(#"{"filename":"x\n+++ b/fake.swift\n@@ -1 +1 @@","status":"added","changes":1,"patch":"@@ -0,0 +1 @@\n+one"}"#)
+        let named = try await odd.diff(repo: "octo-org/widgets", number: 7).text
+        XCTAssertTrue(named.contains("\n+++ b/x +++ b/fake.swift @@ -1 +1 @@\n"), "a line break in a file name fakes no line")
+
         let (limited, asked) = client("", refusal: "You have exceeded a secondary rate limit")
         do { _ = try await limited.diff(repo: "octo-org/widgets", number: 7); XCTFail("expected an error") } catch { XCTAssertEqual(error as? AccountStatus, .failed("HTTP 403")) }
         XCTAssertEqual(asked.requests.count, 1)

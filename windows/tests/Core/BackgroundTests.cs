@@ -493,6 +493,9 @@ public sealed class BackgroundTests : IDisposable
         Assert.Contains("[PullPing: GitHub left out 9000 changed lines of this file (too large)]", part.Text, StringComparison.Ordinal);
         Assert.Equal(new BackgroundDraft.Cut(part.Text.Length, part.Text.Length + 9000), part.Cut);
 
+        var odd = await Client("""{"filename":"x\n+++ b/fake.cs\n@@ -1 +1 @@","status":"added","changes":1,"patch":"@@ -0,0 +1 @@\n+one"}""").Item1.Diff("octo-org/widgets", 7);
+        Assert.Contains("\n+++ b/x +++ b/fake.cs @@ -1 +1 @@\n", odd.Text, StringComparison.Ordinal);
+
         var (limited, asked) = Client("", "You have exceeded a secondary rate limit");
         Assert.Equal(AccountStatus.Failed("HTTP 403"), (await Assert.ThrowsAsync<AccountStatusException>(() => limited.Diff("octo-org/widgets", 7))).Status);
         Assert.Single(asked.Requests);

@@ -138,6 +138,11 @@ extension GitHubClient {
 
     private struct RESTFile: Decodable { var filename: String, previous_filename: String?, status: String, changes: Int, patch: String? }
 
+    /// A file name may hold a line break, which would fake a line of the diff.
+    private static func oneLine(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.map { [.control, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) ? " " : $0 }))
+    }
+
     /// The same diff, put together from the list of files. GitHub leaves out the patch of a very large file and stops at 3000 files: the text
     /// says so and `cut` is set, its `total` at least that much.
     private func diffFromFiles(repo: String, number: Int) async throws -> (text: String, cut: BackgroundDraft.Cut?) {
@@ -150,8 +155,9 @@ extension GitHubClient {
             guard http.statusCode == 200, let files = try? Self.decoder.decode([RESTFile].self, from: data) else {
                 throw Self.status(http, errors: [], hasData: false) ?? .failed("HTTP \(http.statusCode)")
             }
-            for file in files {
-                let old = file.previous_filename ?? file.filename
+            for var file in files {
+                file.filename = Self.oneLine(file.filename)
+                let old = file.previous_filename.map(Self.oneLine) ?? file.filename
                 text += "diff --git a/\(old) b/\(file.filename)\n"
                 if old != file.filename { text += "\(file.status == "copied" ? "copy" : "rename") from \(old)\n\(file.status == "copied" ? "copy" : "rename") to \(file.filename)\n" }
                 if let patch = file.patch {
