@@ -10,6 +10,24 @@ internal sealed partial class GitHub
         internal int Status => status;
     }
 
+    private static JsonObject Posted(Item item, Account account)
+    {
+        if (!item.IsPull)
+            return new JsonObject
+            {
+                ["comments"] = Nodes(item.Comments.TakeLast(50).Select(x => new JsonObject
+                {
+                    ["body"] = x.Value.Str("body") ?? "", ["createdAt"] = x.Value.Str("createdAt"), ["viewerDidAuthor"] = Same(x.Value.Str("author"), account.Login)
+                }))
+            };
+        var mine = item.Reviews.LastOrDefault(x => Same(x.Value.Str("author"), account.Login)).Value;
+        return new JsonObject
+        {
+            ["viewerLatestReview"] = mine is null ? null : new JsonObject { ["state"] = ReviewState(mine), ["body"] = mine.Str("body") ?? "", ["submittedAt"] = mine.Str("submittedAt"),
+                ["commit"] = mine.Str("commitOid") is { } oid ? new JsonObject { ["oid"] = oid } : null }
+        };
+    }
+
     private JsonObject Mutation(string operation, JsonNode? input, Account account, JsonArray errors)
     {
         var field = operation switch

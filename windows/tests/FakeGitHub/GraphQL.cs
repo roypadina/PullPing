@@ -10,7 +10,7 @@ internal sealed partial class GitHub
     {
         "Me", "Discover", "Page", "Stamps", "Refresh", "Items",
         "DiscoverDiscussions", "DiscussionStamps", "RefreshDiscussions", "LastWords",
-        "Discussion", "IssueDiscussion", "DiscussionThread", "Head",
+        "Discussion", "IssueDiscussion", "DiscussionThread", "Head", "Posted",
         "AddReview", "AddComment", "AddDiscussionComment"
     };
 
@@ -54,12 +54,14 @@ internal sealed partial class GitHub
             case "IssueDiscussion":
             case "DiscussionThread":
             case "Head":
+            case "Posted":
                 data["node"] = One(vars.Str("id"), account, errors, ["node"], item => operation switch
                 {
                     "Discussion" when item.IsPull => PullDiscussion(item, account),
                     "IssueDiscussion" when !item.IsPull && !item.IsDiscussion => IssueDiscussion(item),
                     "DiscussionThread" when item.IsDiscussion => DiscussionThread(item),
                     "Head" when item.IsPull => new JsonObject { ["headRefOid"] = item.Head, ["state"] = item.State },
+                    "Posted" => Posted(item, account),
                     _ => new JsonObject()
                 });
                 break;

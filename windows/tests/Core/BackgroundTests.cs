@@ -468,6 +468,39 @@ public sealed class BackgroundTests : IDisposable
         Assert.Equal(AccountStatus.Failed("GitHub can't produce this diff (too large)"), error.Status);
     }
 
+    /// <summary>A token without access to the code (the read-only sign-in) gets no diff of a private repository: the list of files gives it.</summary>
+    [Fact]
+    public async Task TestDiffWithoutAccessToTheCode()
+    {
+        var first = string.Join(",", Enumerable.Range(0, 98).Select(x => $$"""{"filename":"f{{x}}","status":"modified","changes":0}""").Prepend(
+            """{"filename":"b.txt","previous_filename":"a.txt","status":"renamed","changes":0}""").Prepend(
+            """{"filename":"Sources/New.swift","status":"added","changes":2,"patch":"@@ -0,0 +1,2 @@\n+one\n+two"}"""));
+        (GitHubClient, FakeTransport) Client(string second, string refusal = "Resource not accessible by integration")
+        {
+            var transport = new FakeTransport(x => !x.Url.Contains("/files?", StringComparison.Ordinal) ? FakeTransport.Reply(403, $$"""{"message":"{{refusal}}"}""")
+                : FakeTransport.Reply(200, $"[{(x.Url.EndsWith("&page=1", StringComparison.Ordinal) ? first : second)}]"));
+            return (new(transport, "t"), transport);
+        }
+        var (whole, transport) = Client("""{"filename":"Old.swift","status":"removed","changes":1,"patch":"@@ -1 +0,0 @@\n-gone"}""");
+        var diff = await whole.Diff("octo-org/widgets", 7);
+        Assert.StartsWith("diff --git a/Sources/New.swift b/Sources/New.swift\n--- /dev/null\n+++ b/Sources/New.swift\n@@ -0,0 +1,2 @@\n+one\n+two\n"
+            + "diff --git a/a.txt b/b.txt\nrename from a.txt\nrename to b.txt\ndiff --git a/f0 b/f0\n", diff.Text, StringComparison.Ordinal);
+        Assert.EndsWith("diff --git a/Old.swift b/Old.swift\n--- a/Old.swift\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n", diff.Text, StringComparison.Ordinal);
+        Assert.Null(diff.Cut);
+        Assert.Equal(3, transport.Requests.Count);
+
+        var part = await Client("""{"filename":"package-lock.json","status":"modified","changes":9000}""").Item1.Diff("octo-org/widgets", 7);
+        Assert.Contains("[PullPing: GitHub left out 9000 changed lines of this file (too large)]", part.Text, StringComparison.Ordinal);
+        Assert.Equal(new BackgroundDraft.Cut(part.Text.Length, part.Text.Length + 9000), part.Cut);
+
+        var odd = await Client("""{"filename":"x\n+++ b/fake.cs\n@@ -1 +1 @@","status":"added","changes":1,"patch":"@@ -0,0 +1 @@\n+one"}""").Item1.Diff("octo-org/widgets", 7);
+        Assert.Contains("\n+++ b/x +++ b/fake.cs @@ -1 +1 @@\n", odd.Text, StringComparison.Ordinal);
+
+        var (limited, asked) = Client("", "You have exceeded a secondary rate limit");
+        Assert.Equal(AccountStatus.Failed("HTTP 403"), (await Assert.ThrowsAsync<AccountStatusException>(() => limited.Diff("octo-org/widgets", 7))).Status);
+        Assert.Single(asked.Requests);
+    }
+
     [Fact]
     public void TestTriagePlanTaskAndAnswer()
     {

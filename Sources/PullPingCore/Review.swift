@@ -82,6 +82,18 @@ extension GitHubClient {
     }
     """
 
+    /// My latest review of a pull request, or the newest comments of an issue or a discussion (`isPosted`).
+    static let postedQuery = """
+    query Posted($id: ID!) {
+      node(id: $id) {
+        ... on PullRequest { viewerLatestReview { state body submittedAt commit { oid } } }
+        ... on Issue { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
+        ... on Discussion { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
+      }
+      rateLimit { cost remaining resetAt }
+    }
+    """
+
     /// The discussion of a pull request (node id) as Markdown for `discussion.md`, and its head commit.
     public func backgroundContext(prID: String) async throws -> BackgroundContext {
         let data: DiscussionData = try await run(Self.discussionQuery, ["id": prID])
@@ -118,8 +130,54 @@ extension GitHubClient {
         let data: Data, http: HTTPURLResponse
         do { (data, http) = try await transport.send(request) } catch { throw Self.status(for: error) }
         if http.statusCode == 406 || http.statusCode == 422 { throw AccountStatus.failed("GitHub can't produce this diff (too large)") }
+        // On a private repository GitHub gives a diff only to a token that may read the code. Its list of files needs just Pull requests: Read.
+        if http.statusCode == 403, String(decoding: data, as: UTF8.self).contains("Resource not accessible") { return try await diffFromFiles(repo: repo, number: number) }
         if let status = Self.status(http, errors: [], hasData: true) { throw status }
         return BackgroundPlanner.capped(data, cap: BackgroundPlanner.diffCap, what: "diff")
+    }
+
+    private struct RESTFile: Decodable { var filename: String, previous_filename: String?, status: String, changes: Int, patch: String? }
+
+    /// A file name may hold a line break, which would fake a line of the diff.
+    private static func oneLine(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.map { [.control, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) ? " " : $0 }))
+    }
+
+    /// The same diff, put together from the list of files. GitHub leaves out the patch of a very large file and stops at 3000 files: the text
+    /// says so and `cut` is set, its `total` at least that much.
+    private func diffFromFiles(repo: String, number: Int) async throws -> (text: String, cut: BackgroundDraft.Cut?) {
+        var text = "", missing = 0
+        for page in 1...30 {
+            var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/pulls/\(number)/files?per_page=100&page=\(page)")!)
+            request.setValue("bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            let (data, http) = try await send(request)
+            guard http.statusCode == 200, let files = try? Self.decoder.decode([RESTFile].self, from: data) else {
+                throw Self.status(http, errors: [], hasData: false) ?? .failed("HTTP \(http.statusCode)")
+            }
+            for var file in files {
+                file.filename = Self.oneLine(file.filename)
+                let old = file.previous_filename.map(Self.oneLine) ?? file.filename
+                text += "diff --git a/\(old) b/\(file.filename)\n"
+                if old != file.filename { text += "\(file.status == "copied" ? "copy" : "rename") from \(old)\n\(file.status == "copied" ? "copy" : "rename") to \(file.filename)\n" }
+                if let patch = file.patch {
+                    text += "--- \(file.status == "added" ? "/dev/null" : "a/\(old)")\n+++ \(file.status == "removed" ? "/dev/null" : "b/\(file.filename)")\n\(patch)\n"
+                } else if file.changes > 0 {
+                    text += "[PullPing: GitHub left out \(file.changes) changed lines of this file (too large)]\n"
+                    missing += file.changes
+                } else if old == file.filename {
+                    text += "[PullPing: \(file.status), no changed lines: a binary or empty file, or its mode]\n"
+                }
+            }
+            if files.count < 100 { break }
+            if page == 30 {
+                text += "[PullPing: GitHub lists at most 3000 files; the rest is missing]\n"
+                missing += 1
+            }
+        }
+        var (diff, cut) = BackgroundPlanner.capped(Data(text.utf8), cap: BackgroundPlanner.diffCap, what: "diff")
+        if missing > 0 { cut = BackgroundDraft.Cut(kept: cut?.kept ?? text.utf8.count, total: text.utf8.count + missing) }
+        return (diff, cut)
     }
 
     /// The pull request's head commit and whether it is open, fresh, right before a post.
@@ -182,6 +240,43 @@ extension GitHubClient {
         if http.statusCode == 401 { throw AccountStatus.badToken }
         if let permission, decoded?.errors?.contains(where: { $0.message.contains("Resource not accessible") }) == true { throw AccountStatus.missingPermission(permission) }
         throw AccountStatus.failed(decoded?.errors?.first.map { PromptTemplate.clean($0.message, max: 300) } ?? "HTTP \(http.statusCode)")
+    }
+
+    /// Is this draft on GitHub already? A post whose answer got lost (a dropped connection) must not go out twice. Matches my own review
+    /// (same text, verdict and commit) or comment (same text), written since the draft was made.
+    public func isPosted(_ draft: BackgroundDraft, event: DraftPost.Event, body: String) async throws -> Bool {
+        let data: PostedData = try await run(Self.postedQuery, ["id": draft.prID])
+        func same(_ text: String?, _ at: Date?) -> Bool {
+            guard let at, at >= draft.createdAt.addingTimeInterval(-300) else { return false }  // GitHub's clock and this Mac's differ
+            return Self.plain(text ?? "") == Self.plain(body)
+        }
+        if draft.action == .triage {
+            return data.node?.comments?.items.contains { $0.viewerDidAuthor == true && same($0.body, $0.createdAt) } ?? false
+        }
+        guard let review = data.node?.viewerLatestReview else { return false }
+        let state = switch event { case .comment: "COMMENTED"; case .requestChanges: "CHANGES_REQUESTED"; case .approve: "APPROVED" }
+        // nil: a token without Contents: Read isn't told the commit.
+        return review.state == state && (review.commit?.oid ?? draft.head) == draft.head && same(review.body, review.submittedAt)
+    }
+
+    private static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Posts the draft, once: when it fails, GitHub is asked whether it arrived all the same. Throws GitHub's refusal, or `DraftPost.Unanswered`
+    /// when nobody can tell. Ask `isPosted` first.
+    public func post(_ draft: BackgroundDraft, event: DraftPost.Event, body: String) async throws {
+        do {
+            if draft.action == .triage {
+                _ = try await postReply(draft, body: body)
+            } else {
+                _ = try await postReview(prID: draft.prID, commitOID: draft.head, event: event, body: body)
+            }
+        } catch {
+            if (error as? AccountStatus) == .badToken { throw error }  // it had no effect, and asking would fail too
+            guard let arrived = try? await isPosted(draft, event: event, body: body) else { throw DraftPost.Unanswered() }
+            if !arrived { throw error }
+        }
     }
 
     /// A discussion's `discussion.md`, as `markdown(_ pr:)`; replies one heading level under their comment.
@@ -275,6 +370,14 @@ struct DiscussionThreadData: Decodable {
 
 struct HeadData: Decodable {
     struct Node: Decodable { var headRefOid: String?; var state: String? }
+    var node: Node?
+}
+
+struct PostedData: Decodable {
+    struct Commit: Decodable { var oid: String? }
+    struct Review: Decodable { var state: String?; var body: String?; var submittedAt: Date?; var commit: Commit? }
+    struct Comment: Decodable { var body: String?; var createdAt: Date?; var viewerDidAuthor: Bool? }
+    struct Node: Decodable { var viewerLatestReview: Review?; var comments: Nodes<Comment>? }
     var node: Node?
 }
 

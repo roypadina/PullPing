@@ -2042,13 +2042,15 @@ final class Store {
         }
         let connection = github.connect(account), client = GitHubClient(transport: connection, token: connection.token)
         do {
-            if triage {
-                _ = try await client.postReply(draft, body: body)
-            } else {
-                let now = try await client.pullRequestHead(prID: draft.prID)
-                if let reason = DraftPost.refusal(event, body: body, draftHead: draft.head, head: now.head, open: now.open) { return reason }
-                _ = try await client.postReview(prID: draft.prID, commitOID: draft.head, event: event, body: body)
+            if try await !client.isPosted(draft, event: event, body: body) {
+                if !triage {
+                    let now = try await client.pullRequestHead(prID: draft.prID)
+                    if let reason = DraftPost.refusal(event, body: body, draftHead: draft.head, head: now.head, open: now.open) { return reason }
+                }
+                try await client.post(draft, event: event, body: body)
             }
+        } catch is DraftPost.Unanswered {
+            return DraftPost.Unanswered.text
         } catch {
             return "GitHub didn't take it: \((error as? AccountStatus)?.word ?? error.localizedDescription)"
         }

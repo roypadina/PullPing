@@ -129,7 +129,7 @@ extension AutomationFile {
 extension Automation {
     /// Its own number; nil = the default. The handler's stored `maxRunsPerPR` never counted (a click had no limit), so it is not read.
     public func own(_ l: Limit) -> Int? {
-        l == .maxRunsPerPR && id != Automation.handlerID ? maxRunsPerPR : limits?[l.rawValue].map(l.read)
+        l == .maxRunsPerPR && id != Automation.handlerID ? maxRunsPerPR.map(l.read) : limits?[l.rawValue].map(l.read)
     }
 
     /// Its own number as stored or typed, also one out of range.

@@ -37,7 +37,7 @@ enum GuideApp {
                   title: "PullPing lives in the menu bar",
                   text: "Click its icon to see what needs you: reviews to do and your pull requests to fix or merge. The number counts them. Right-click the icon for its menu, where PullPing Guide opens this guide again.",
                   picture: "The menu bar icon with 3 waiting, and its panel with a review request and a pull request to fix.", art: .menuBar),
-        GuidePage(tour: "accounts", introduced: "0.8.0", updated: "NEXT", changed: "Sign in with GitHub can be read-only.",
+        GuidePage(tour: "accounts", introduced: "0.8.0", updated: "0.18.0", changed: "Sign in with GitHub can be read-only.",
                   title: "Add your GitHub accounts",
                   text: "In Settings › Accounts, click Add Account… and choose Sign in with GitHub or Personal Access Token. Read-Only lets PullPing read but not post. Add a work account too and label each one. Tokens stay in your login keychain.",
                   picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts),
@@ -70,6 +70,10 @@ enum GuideApp {
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
     /// standard page that points existing users at the tour.
     static let news: [GuidePage] = [
+        GuidePage(news: "limits", introduced: "0.18.0",
+                  title: "Set how often an agent runs",
+                  text: "Settings › Automations › Limits has them all: runs per pull request, time between runs, failed starts and more. Settings › Rules gives a rule numbers of its own. With No limit, every matching event starts an agent.",
+                  picture: "Settings, Automations, Limits: at most 10 runs per pull request, 10 minutes between runs, 3 failed starts before a rule stops.", art: .limits, guide: "agents"),
         GuidePage(news: "new-look", introduced: "0.15.0", updated: "0.16.0", changed: "Pull requests, issues and discussions each have their own tile.",
                   title: "What it is, and why it needs you",
                   text: "Each item's tile and first word say what it is: pull request, issue or discussion. The first pill, filled in its colour, says why it needs you: red to fix, yellow for your turn, green for ready.",
@@ -86,11 +90,6 @@ enum GuideApp {
                   title: "See what waits for your reply",
                   text: "Needs Me now lists open issues and discussions in your repositories where someone else wrote last, until you reply. The menu bar number can go up once with this update. Settings › Menu Bar can turn them off.",
                   picture: "Needs Me: an issue waiting for a reply.", art: .waitingReply, guide: "needs-me"),
-        GuidePage(news: "digest", introduced: "0.9.0", updated: "0.10.0", changed: "Click a row to open it; nothing moves other pop-ups any more.",
-                  title: "Several pop-ups arrive as one group",
-                  text: "Two or more notifications share one card, newest first, and nothing moves under your pointer. Click a row to see its buttons; fixes and Run offers start open. Settings › Pop-ups › Updates in a group can keep every row open.",
-                  picture: "A group of four pull request updates: the review request opened by a click, with Snooze and Dismiss; the changes-requested row open on its own; two rows closed; and Open PullPing.",
-                  art: .popupDigest, guide: "pop-up-style"),
         GuidePage(news: "discussions", introduced: "0.15.0",
                   title: "Discussions have a list of their own",
                   text: "Turn on Track Discussions in Settings › Repositories to follow the discussions in the repositories you watch. New ones are a banner; replies notify where you take part. Your agent can draft a reply, and only you post it.",
@@ -115,15 +114,15 @@ enum GuideApp {
                   title: "No access to your code needed",
                   text: "A fine-grained token now works without Contents: Read, and PullPing still knows your own pushes and the commit you reviewed. You can remove that permission from your token. Classic tokens work as before.",
                   picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts, guide: "accounts"),
-        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.16.0", changed: "Lists the fixes in this update",
+        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.18.0", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "Resume is offered only for a session that worked on the item, and New Session always starts a new one. A check replaced by a newer run no longer shows as CI failed. The Snooze menu works from the keyboard.",
-                  picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents)
+                  text: "An opened pop-up shows the whole title and quote. A draft is not posted twice when the connection drops while you post it. A background review works with a token that can't read your code; All Release Notes has the rest.",
+                  picture: "A notification panel: a review request.", art: .notifications)
     ]
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupLadder, popupDigest, openWithoutShowing, discussion, merged, ruleDelay, waitingReply, repositories }
+enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupLadder, openWithoutShowing, discussion, merged, ruleDelay, waitingReply, repositories, limits }
 
 /// One page's picture: PullPing's own rows and notification panels with made-up pull requests, or a drawn copy of a
 /// menu, the sidebar or a form with the app's real labels. Never the user's accounts or pull requests, inert, fits 512 × 250.
@@ -148,7 +147,7 @@ struct GuidePicture: View {
         case .waitingReply: waitingReply
         case .repositories: repositories
         case .popupLadder: popupLadder
-        case .popupDigest: popup(.review, .digest, scale: 0.35, rows: 4, open: 0)
+        case .limits: limits
         }
     }
 
@@ -312,6 +311,21 @@ struct GuidePicture: View {
         .frame(width: 440)
     }
 
+    /// The first rows of Settings › Automations › Limits, with their defaults.
+    private var limits: some View {
+        PDGroup("Limits") {
+            ForEach([Limit.maxRunsPerPR, .minutesBetweenRuns, .failedStarts], id: \.self) { limit in
+                PDLine(limit.title()) {
+                    HStack(spacing: 8) {
+                        if limit == .maxRunsPerPR { Picker(limit.title(), selection: .constant(0)) { Text("At most").tag(0) }.labelsHidden().fixedSize() }
+                        NumberField(limit.title(), value: .constant(limit.builtIn), in: limit.range, unit: limit.unit(limit.builtIn))
+                    }
+                }
+            }
+        }
+        .frame(width: 460)
+    }
+
     private func repositoryRow(_ name: String, level: String) -> some View {
         HStack(spacing: 8) {
             Text(verbatim: name)
@@ -465,14 +479,12 @@ struct GuidePicture: View {
     }
 
     /// A real panel of `c` in `style`, as it first appears (Capsule and Island collapsed), without its transparent inset.
-    /// The group block: a burst of `rows` items, `open` (an index) opened by a click.
-    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat, rows: Int = 2, open: Int? = nil) -> some View {
-        let model = style == .digest ? PanelModel.sampleDigest(rows) : PanelModel.sample(c)
+    private func popup(_ c: PopupCase, _ style: AlertStyle, scale: CGFloat) -> some View {
+        let model = PanelModel.sample(c)
         model.style = style
         let view = NotificationContent(model: model, onOpen: {}, onSnooze: { _ in }, onMute: {}, onDismiss: {}, onHover: { _ in })
-        model.block.expanded = open.map { model.rows[$0].pr.id }
         // An open card sizes to its text inside the panel's frame: the sample's card is under 215 pt.
-        let height = style == .digest ? model.block.height(view.content.rows) : style.notice.collapsedHeight ?? 215
+        let height = style.notice.collapsedHeight ?? 215
         return view
             .frame(width: Theme.panelWidth, height: height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)

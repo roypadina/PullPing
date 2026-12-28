@@ -393,6 +393,36 @@ final class BackgroundTests: XCTestCase {
         }
     }
 
+    /// Refused and not there: GitHub's words. There with the same text and verdict: posted, though the answer was an error.
+    func testAFailedReviewIsLookedUp() async throws {
+        let draft = BackgroundDraft(runID: "0f3c1234-aaaa", action: .review, prID: "PR_7", repo: "octo-org/widgets", number: 7,
+                                    url: URL(string: "https://github.com/octo-org/widgets/pull/7")!, title: "Add cache", accountID: UUID(), login: "dana",
+                                    head: "abc1234", agent: .claude, sessionID: session, cwd: "/tmp", notCloned: false, createdAt: t0,
+                                    summary: "s", verdict: .approve, body: "b")
+        func client(_ review: String, refusal: String = #"{"errors":[{"message":"Can not approve your own pull request"}]}"#, status: Int = 200) -> (GitHubClient, FakeTransport) {
+            let transport = FakeTransport { request in
+                FakeTransport.operation(request).name == "Posted" ? (200, [:], Data(#"{"data":{"node":{"viewerLatestReview":\#(review)}}}"#.utf8)) : (status, [:], Data(refusal.utf8))
+            }
+            return (GitHubClient(transport: transport, token: "t"), transport)
+        }
+        let at = t0.addingTimeInterval(30).ISO8601Format()
+        for review in ["null", #"{"state":"COMMENTED","body":"Fine.","submittedAt":"\#(at)"}"#, #"{"state":"APPROVED","body":"Other.","submittedAt":"\#(at)"}"#,
+                       #"{"state":"APPROVED","body":"Fine.","submittedAt":"\#(at)","commit":{"oid":"an older one"}}"#] {
+            let (client, transport) = client(review)
+            do { try await client.post(draft, event: .approve, body: "Fine."); XCTFail("expected a refusal: \(review)") } catch {
+                XCTAssertEqual(error as? AccountStatus, .failed("Can not approve your own pull request"))
+            }
+            XCTAssertEqual(transport.operations(), ["AddReview", "Posted"])
+        }
+        let (there, _) = client(#"{"state":"APPROVED","body":"Fine.","submittedAt":"\#(at)"}"#, refusal: "Bad gateway", status: 502)
+        try await there.post(draft, event: .approve, body: "Fine.")
+        let (pinned, _) = client(#"{"state":"APPROVED","body":"Fine.","submittedAt":"\#(at)","commit":{"oid":"abc1234"}}"#)
+        try await pinned.post(draft, event: .approve, body: "Fine.")
+        let (rejected, transport) = client("null", refusal: "{}", status: 401)
+        do { try await rejected.post(draft, event: .approve, body: "Fine."); XCTFail("expected badToken") } catch { XCTAssertEqual(error as? AccountStatus, .badToken) }
+        XCTAssertEqual(transport.operations(), ["AddReview"])
+    }
+
     func testContextFetch() async throws {
         let discussion = #"""
             {"data":{"node":{"number":7,"title":"Add cache","url":"https://github.com/octo-org/widgets/pull/7","state":"OPEN","isDraft":false,
@@ -445,6 +475,52 @@ final class BackgroundTests: XCTestCase {
         do { _ = try await tooLarge.diff(repo: "octo-org/widgets", number: 7); XCTFail("expected an error") } catch {
             XCTAssertEqual(error as? AccountStatus, .failed("GitHub can't produce this diff (too large)"))
         }
+    }
+
+    /// A token without access to the code (the read-only sign-in) gets no diff of a private repository: the list of files gives it.
+    func testDiffWithoutAccessToTheCode() async throws {
+        let full = (0..<98).map { #"{"filename":"f\#($0)","status":"modified","changes":0}"# }
+        let first = [#"{"filename":"Sources/New.swift","status":"added","changes":2,"patch":"@@ -0,0 +1,2 @@\n+one\n+two"}"#,
+                     #"{"filename":"b.txt","previous_filename":"a.txt","status":"renamed","changes":0}"#] + full
+        func client(_ second: String, refusal: String = "Resource not accessible by integration") -> (GitHubClient, FakeTransport) {
+            let transport = FakeTransport { request in
+                guard request.url!.path.hasSuffix("/files") else { return (403, [:], Data(#"{"message":"\#(refusal)"}"#.utf8)) }
+                return (200, [:], Data("[\(request.url!.query!.hasSuffix("page=1") ? first.joined(separator: ",") : second)]".utf8))
+            }
+            return (GitHubClient(transport: transport, token: "t"), transport)
+        }
+        let (whole, transport) = client(#"{"filename":"Old.swift","status":"removed","changes":1,"patch":"@@ -1 +0,0 @@\n-gone"}"#)
+        let diff = try await whole.diff(repo: "octo-org/widgets", number: 7)
+        XCTAssertTrue(diff.text.hasPrefix("""
+            diff --git a/Sources/New.swift b/Sources/New.swift
+            --- /dev/null
+            +++ b/Sources/New.swift
+            @@ -0,0 +1,2 @@
+            +one
+            +two
+            diff --git a/a.txt b/b.txt
+            rename from a.txt
+            rename to b.txt
+            diff --git a/f0 b/f0
+
+            """), diff.text)
+        XCTAssertTrue(diff.text.hasSuffix("diff --git a/Old.swift b/Old.swift\n--- a/Old.swift\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n"), diff.text)
+        XCTAssertNil(diff.cut)
+        XCTAssertEqual(DiffLines.parse(diff.text), ["Sources/New.swift": [1...2]])
+        XCTAssertEqual(transport.requests.map { $0.url!.query ?? "" }, ["", "per_page=100&page=1", "per_page=100&page=2"])
+
+        let (large, _) = client(#"{"filename":"package-lock.json","status":"modified","changes":9000}"#)
+        let part = try await large.diff(repo: "octo-org/widgets", number: 7)
+        XCTAssertTrue(part.text.contains("[PullPing: GitHub left out 9000 changed lines of this file (too large)]"))
+        XCTAssertEqual(part.cut, BackgroundDraft.Cut(kept: part.text.utf8.count, total: part.text.utf8.count + 9000), "never a whole diff: Approve isn't preselected")
+
+        let (odd, _) = client(#"{"filename":"x\n+++ b/fake.swift\n@@ -1 +1 @@","status":"added","changes":1,"patch":"@@ -0,0 +1 @@\n+one"}"#)
+        let named = try await odd.diff(repo: "octo-org/widgets", number: 7).text
+        XCTAssertTrue(named.contains("\n+++ b/x +++ b/fake.swift @@ -1 +1 @@\n"), "a line break in a file name fakes no line")
+
+        let (limited, asked) = client("", refusal: "You have exceeded a secondary rate limit")
+        do { _ = try await limited.diff(repo: "octo-org/widgets", number: 7); XCTFail("expected an error") } catch { XCTAssertEqual(error as? AccountStatus, .failed("HTTP 403")) }
+        XCTAssertEqual(asked.requests.count, 1)
     }
 
     // MARK: Triage (issues in my repositories)

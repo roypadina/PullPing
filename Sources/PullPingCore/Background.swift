@@ -557,6 +557,11 @@ public enum DraftPost {
         "@\(login) is signed in read-only, so PullPing can't post this. In Settings → Accounts, add or turn on @\(login) with the Read and Write sign-in or a token that may write."
     }
 
+    /// The connection broke while a draft was posted, and GitHub can't be asked whether it arrived.
+    public struct Unanswered: Error {
+        public static let text = "No answer from GitHub, so this may be posted already. When you're back online, press Post again: PullPing looks first and never posts the same text twice."
+    }
+
     /// Why this post is refused, or nil. Approve and Request Changes need the pull request open and still at the draft's commit;
     /// a comment is pinned to that commit even when it moved. `issue`: a triage reply.
     public static func refusal(_ event: Event, body: String, draftHead: String, head: String, open: Bool, issue: Bool = false) -> String? {

@@ -271,7 +271,8 @@ internal static class DraftText
             {
                 var notes = new List<(string, bool)>();
                 if (draft.NotCloned) notes.Add((draft.Triage ? $"Not cloned on this PC: drafted from the {draft.ItemNoun} only." : "Not cloned on this PC: drafted from the diff and the discussion only.", false));
-                if (draft.DiffCut is { } diff) notes.Add(($"The diff was cut: the agent saw {Size(diff.Kept)} of {Size(diff.Total)}. Read the rest on GitHub before you approve.", true));
+                if (draft.DiffCut is { } diff) notes.Add(((Size(diff.Kept) == Size(diff.Total) ? "Part of the diff is missing: a file too large for GitHub's list."
+                    : $"The diff was cut: the agent saw {Size(diff.Kept)} of {Size(diff.Total)}.") + " Read the rest on GitHub before you approve.", true));
                 if (draft.DiscussionCut is { } talk) notes.Add(($"The discussion was cut: the agent saw {Size(talk.Kept)} of {Size(talk.Total)}.", false));
                 return notes.ToValueList();
             }

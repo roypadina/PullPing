@@ -420,7 +420,8 @@ public sealed class LimitsTests : IDisposable
     [Fact]
     public void TestAHandWrittenNumberOutOfRangeIsTheNearest()
     {
-        var a = Loaded(Rule() with { Limits = ValueMap.Of(("minutesBetweenRuns", 0), ("future", 5)) });
+        var a = Loaded(Rule() with { MaxRunsPerPR = 0, Limits = ValueMap.Of(("minutesBetweenRuns", 0), ("future", 5)) });
+        Assert.Equal(1, a.LimitOf(Limit.MaxRunsPerPR));
         Assert.Equal(1, a.LimitOf(Limit.MinutesBetweenRuns));
         Assert.False(a.Fits(Limit.MinutesBetweenRuns));
         Assert.Equal(5, a.Limits?.GetValueOrDefault("future"));

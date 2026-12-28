@@ -331,7 +331,7 @@ your version; it never turns on automatic runs or the search through your agent 
   "resume this session when the pull request is approved or commented on". A hook runs once and is then removed;
   an unused one expires after 14 days (both can be changed).
 
-<img src="docs/screenshots/settings-automations.png" alt="Settings, the Automations page: the Copy Setup Prompt note, Run Automations on, Automatic runs set to Open Without Showing, Handle with Agent on, Open With with Terminal (the default) and Ghostex, and Background Runs off" width="560">
+<img src="docs/screenshots/settings-automations.png" alt="Settings, the Automations page: the Copy Setup Prompt note, Run Automations on, Automatic runs set to Open Without Showing, the Limits with their defaults, and Handle with Agent on" width="560">
 &nbsp;
 <img src="docs/screenshots/rule-editor.png" alt="Settings, the Rules page: Handle with Agent and three rules in a list, and beside it the chosen rule's editor with its name, events, which pull requests (Mine, octo-org/widgets), Ask mode, Revert and Save" width="560">
 
@@ -386,7 +386,7 @@ session (`session set --focus`, or its menu under Linked Sessions) can choose it
 when a run resumes it. Ghostex keeps the new session off-screen; Terminal and iTerm2 open with `open -g`, Ghostty without `activate` (the app does not come forward, but if it is already in front, its new window takes the keyboard); a custom command opens as
 its line says.
 
-**Limits.** Every number that decides how often an agent runs is a setting, in **Settings → Automations → Limits** or as
+**Limits.** Every number that decides how often an agent runs is a setting, in **Settings → Automations → Limits** (for background runs: **Background Runs**, on the same page) or as
 `pullping settings set limits.<name> <n>`. A new rule uses these defaults, so a change there changes every rule that uses
 them. A rule can have its own number instead (**Settings → Rules → Limits**, or the option), and so can a hook or Handle
 with Agent. Rules from an older version keep the number of runs they had until you choose **Use the default**.
@@ -553,7 +553,8 @@ and the verdict it suggests, and **Review Draft…**, **Open Session** and **Dis
 **Approve** (the agent's suggestion is preselected; when the diff was cut at 400 KB the window says how much the agent
 saw and preselects Comment), and click Post. PullPing posts it as one review with the account
 that tracks the pull request (when that one is [read-only](#accounts-and-tokens), with another account of the same person), pinned to the commit the agent reviewed. Return only ever posts a comment; Approve and
-Request changes are refused once the pull request moved past that commit (**Run Again** drafts a new review). The
+Request changes are refused once the pull request moved past that commit (**Run Again** drafts a new review). When the
+connection breaks while you post, PullPing asks GitHub whether the review arrived, so the same text is not posted twice. The
 first post per account asks once, since until then PullPing only read from GitHub. **Open Session** resumes the
 agent's session in a terminal, without a prompt, where you can ask it more.
 
@@ -790,7 +791,7 @@ only through the toggle you turn on yourself.
 - a random ID made on your Mac (not tied to you, your Mac or your GitHub accounts), the day, the app version and build, the macOS major version (for example 27), Apple Silicon or Intel, and your language;
 - how long ago you first ran a version with the Ko-fi card (about when you installed), in ranges (0, 1, 2–7, 8–30, 31–90, 91+ days);
 - which of my other apps are installed on this Mac: only their names, checked against a fixed list of my apps (for example MeetAlert or PullPing);
-- which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as how many accounts, the check interval, phone push on/off, Ignore bots, the pop-up style per case and how many rules; also the mark-as-read delay, the per-reason notification styles summed up (how many are alerts or off), phone push choices counted, whether a phone token or fallback is set, accounts turned off or signed in with OAuth, the agent handler (on, Claude or Codex, ask or auto), automatic-run focus, background runs and their daily cap (default or changed), how many open targets and prompt overrides, rule modes counted, how many rules and hooks have their own show/keep focus, the handler's focus, how many hooks, how many rules wait before starting or act on discussions or on watched pull requests, whether discussions are tracked, whether every pull request in watched repositories is tracked, whether My Repositories is at Everything and how many repositories are, whether issues opened by bots count, how many kinds of update are ticked, how many repositories have their own update list and how updates show ([the full list](Sources/PullPing/UsageSettings.swift), `usageSettings()`);
+- which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as how many accounts, the check interval, phone push on/off, Ignore bots, the pop-up style per case and how many rules; also the mark-as-read delay, the per-reason notification styles summed up (how many are alerts or off), phone push choices counted, whether a phone token or fallback is set, accounts turned off or signed in with OAuth, the agent handler (on, Claude or Codex, ask or auto), automatic-run focus, background runs and their daily cap (default or changed), the limits (runs per pull request: default, changed or none; how many others are changed, and how many rules have their own), how many open targets and prompt overrides, rule modes counted, how many rules and hooks have their own show/keep focus, the handler's focus, how many hooks, how many rules wait before starting or act on discussions or on watched pull requests, whether discussions are tracked, whether every pull request in watched repositories is tracked, whether My Repositories is at Everything and how many repositories are, whether issues opened by bots count, how many kinds of update are ticked, how many repositories have their own update list and how updates show ([the full list](Sources/PullPing/UsageSettings.swift), `usageSettings()`);
 - how PullPing was installed (Homebrew, downloaded into Applications, or elsewhere; found from Homebrew's folder names and links, no file is read) and its update settings (automatic checks on, off or not asked yet, automatic install on/off, whether you skipped a version);
 - counts since the last report: launches, launches after a run that did not quit normally (a crash, force quit or power loss), Settings, the Guide and What's New opened by you, pop-ups shown, opened, snoozed, muted and closed, main windows opened, agent runs started, and which button you chose on the feedback and Ko-fi cards.
 

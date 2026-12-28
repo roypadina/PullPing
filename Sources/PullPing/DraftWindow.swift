@@ -71,7 +71,8 @@ struct DraftView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 if let cut = draft.diffCut {
-                    Label("The diff was cut: the agent saw \(kb(cut.kept)) of \(kb(cut.total)). Read the rest on GitHub before you approve.", systemImage: "exclamationmark.triangle")
+                    Label((kb(cut.kept) == kb(cut.total) ? "Part of the diff is missing: a file too large for GitHub's list." : "The diff was cut: the agent saw \(kb(cut.kept)) of \(kb(cut.total)).")
+                          + " Read the rest on GitHub before you approve.", systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(Theme.needsYou)
                 }
                 if let cut = draft.discussionCut {

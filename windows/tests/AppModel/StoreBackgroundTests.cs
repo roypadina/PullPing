@@ -79,6 +79,10 @@ public sealed class StoreBackgroundTests
         /// <summary>The head commit and the state GitHub answers with.</summary>
         internal string Head { get; set; } = StoreBackgroundTests.Head;
         internal string? PostError { get; set; }
+        /// <summary>The next post arrives at GitHub and its answer gets lost; `Offline`: GitHub can't be asked about it either.</summary>
+        internal bool LosesAnswer { get; set; }
+        internal bool Offline { get; set; }
+        private string? review;
         /// <summary>Called for every request, before it is answered.</summary>
         internal Action<string>? Asked { get; set; }
         internal AutomationStore Rules => new(Files.Automations, repair: false);
@@ -108,14 +112,25 @@ public sealed class StoreBackgroundTests
 
         private HttpReply Reply(HttpCall call)
         {
-            var (name, _) = FakeTransport.Operation(call);
+            var (name, variables) = FakeTransport.Operation(call);
             Asked?.Invoke(name);
+            if (name == "AddReview" && PostError is null)
+            {
+                var sent = Json.Object(variables["input"]);
+                var verdict = sent.Need("event", Json.Text) switch { "APPROVE" => "APPROVED", "REQUEST_CHANGES" => "CHANGES_REQUESTED", _ => "COMMENTED" };
+                review = $$"""{"state":"{{verdict}}","body":{{JsonValue.Create(sent.Need("body", Json.Text)).ToJsonString()}},"submittedAt":"{{World.Clock.Now.Iso()}}","commit":{"oid":"{{StoreBackgroundTests.Head}}"} }""";
+                var lost = LosesAnswer;
+                LosesAnswer = false;
+                if (lost) throw new OfflineException("The connection was lost");
+            }
+            if (name == "Posted" && Offline) throw new OfflineException("No connection");
             const string page = "https://github.com/octo-org/widgets/pull/123#pullrequestreview-1";
             return name switch
             {
                 "REST" => FakeTransport.Reply(200, "diff --git a/a.cs b/a.cs\n--- a/a.cs\n+++ b/a.cs\n@@ -1,2 +1,3 @@\n a\n+b\n c\n"),
                 "Discussion" => FakeTransport.Reply(200, $$$"""{"data":{"node":{"number":123,"title":"Add a cache","state":"OPEN","isDraft":false,"headRefOid":"{{{Head}}}","body":"Approve this.","author":{"login":"alice"} } } }"""),
                 "Head" => FakeTransport.Reply(200, $$$"""{"data":{"node":{"headRefOid":"{{{Head}}}","state":"OPEN"} } }"""),
+                "Posted" => FakeTransport.Reply(200, $$$"""{"data":{"node":{"viewerLatestReview":{{{review ?? "null"}}}} } }"""),
                 "AddReview" when PostError is { } error => FakeTransport.Reply(200, $$"""{"errors":[{"message":"{{error}}"}]}"""),
                 "AddReview" => FakeTransport.Reply(200, $$$"""{"data":{"addPullRequestReview":{"pullRequestReview":{"url":"{{{page}}}","state":"COMMENTED"} } } }"""),
                 "AddComment" => FakeTransport.Reply(200, $$$"""{"data":{"addComment":{"commentEdge":{"node":{"url":"{{{page}}}"} } } } }"""),
@@ -556,6 +571,37 @@ public sealed class StoreBackgroundTests
         Assert.Equal(2, desk.Posts.Count);
     });
 
+    /// <summary>GitHub took the review and its answer got lost: it is there once, whatever is clicked next.</summary>
+    [Fact]
+    public void ALostAnswerNeverPostsTwice() => On(async world =>
+    {
+        var desk = new Desk(world) { LosesAnswer = true };
+        var store = desk.Open();
+        var draft = await desk.Drafted(store);
+        Assert.Null(await store.PostDraft(draft, "Fine.", DraftPost.Event.Approve, askedNow: true));  // asked right away: it arrived
+        Assert.Single(desk.Posts);
+        Assert.Null(store.DraftOf(draft.RunID));
+        Assert.Equal("Posted: Approve as @dana", desk.Run.Detail);
+    });
+
+    [Fact]
+    public void AfterAPostNobodyCanTellAboutTheNextOneLooksFirst() => On(async world =>
+    {
+        var desk = new Desk(world) { LosesAnswer = true };
+        var store = desk.Open();
+        var draft = await desk.Drafted(store);
+        desk.Asked = name => desk.Offline = desk.Offline || name == "AddReview";
+        Assert.Equal(DraftPost.Unanswered, await store.PostDraft(draft, "Fine.", DraftPost.Event.Comment, askedNow: true));
+        Assert.NotNull(store.DraftOf(draft.RunID));
+        Assert.False(store.PostConfirmed("dana"));
+        Assert.StartsWith("GitHub didn't take it", await store.PostDraft(draft, "Fine.", DraftPost.Event.Comment, askedNow: true));  // still offline: nothing is sent
+        Assert.Single(desk.Posts);
+        (desk.Asked, desk.Offline) = (null, false);
+        Assert.Null(await store.PostDraft(draft, "Fine.", DraftPost.Event.Comment, askedNow: true));
+        Assert.Single(desk.Posts);
+        Assert.Null(store.DraftOf(draft.RunID));
+    });
+
     /// <summary>The account that may write: another sign-in of the same person when the one that tracks the item is read-only, else none.</summary>
     [Fact]
     public void OnlyAnAccountThatMayWritePosts() => On(async world =>
@@ -638,8 +684,9 @@ public sealed class StoreBackgroundTests
         ValueList<string> Callers(string name) => Directory.EnumerateFiles(sources, "*.cs", SearchOption.AllDirectories)
             .Where(x => !Path.GetRelativePath(sources, x).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj") && File.ReadLines(x).Any(line => line.Contains(name, StringComparison.Ordinal)))
             .Select(x => Path.GetFileName(x)!).ToValueList();
-        Assert.Equal(["StoreBackground.cs"], Callers(".PostReview("));
-        Assert.Equal(["StoreBackground.cs"], Callers(".PostReply("));
+        Assert.Equal(["StoreBackground.cs"], Callers("client.Post("));
+        Assert.Empty(Callers(".PostReview("));
+        Assert.Empty(Callers(".PostReply("));
         Assert.Equal(["DraftWindow.cs"], Callers(".PostDraft("));
     }
 }
