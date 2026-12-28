@@ -222,6 +222,10 @@ public actor Poller {
             func held(_ old: TrackedPR, _ state: TrackedState) -> Bool {
                 old.isPullRequest && old.accountID != account.id && viaList(old.id) && (!old.isListOnly || polled(old.accountID, state))
             }
+            // My team was asked, and that is the team of another account that still looks: this one's search says nothing about it.
+            func askedElsewhere(_ old: TrackedPR, _ state: TrackedState) -> Bool {
+                old.accountID != account.id && old.roles.contains(.teamReviewRequested) && polled(old.accountID, state)
+            }
             // Another account had it from the list alone: it starts over here, or a request for my review would count as old.
             func takesOver(_ old: TrackedPR, _ state: TrackedState) -> Bool { old.isListOnly && old.accountID != account.id && !held(old, state) }
             // CI is not waited for on a list-only PR, unless its result was asked for (an update ticked at level Everything, a rule, a
@@ -252,7 +256,7 @@ public actor Poller {
                 if held(old, before) { return false }
                 return old.updatedAt != stamp.updatedAt || old.state != stamp.state || (old.state == .open && old.ci == .pending && waitsForCI(old))
                     || (old.isListOnly && stamp.inPulls) || takesOver(old, before)
-                    || (stamp.inRequested != old.roles.contains(.teamReviewRequested) && !old.roles.contains(.reviewRequested))
+                    || (stamp.inRequested != old.roles.contains(.teamReviewRequested) && !old.roles.contains(.reviewRequested) && !askedElsewhere(old, before))
                     || (old.state == .open && old.roles.contains(.author) && old.mergeState == "UNKNOWN")
                     || (old.state == .open && !old.isIssue && (old.autoMerge == nil || old.baseRef == nil))
                     || (old.state == .open && !old.isIssue && old.ci == .failure && old.createdAt == nil)
@@ -310,7 +314,8 @@ public actor Poller {
                                                      watchedSince: (snapshot.isIssue ? IssueWatch.since(snapshot.repo, patterns: watchPatterns, since: watchSince,
                                                                                                        excluded: s.excludedIssueRepos, now: t) : pullsSince)
                                                         .map { max($0, lastPoll) },
-                                                     ownLogins: ownLogins, ignoreBots: s.ignoreBots, foundByList: list, now: t)
+                                                     ownLogins: ownLogins, ignoreBots: s.ignoreBots, foundByList: list,
+                                                     askedElsewhere: entry.map { askedElsewhere($0, state) } ?? false, now: t)
                     if let previous {
                         pr.keepChoices(of: previous)
                         Attention.endDismissal(&pr, by: new, ownLogins: ownLogins)  // as in `diff`

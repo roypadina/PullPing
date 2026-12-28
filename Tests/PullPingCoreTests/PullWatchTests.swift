@@ -394,6 +394,53 @@ final class PullWatchTests: XCTestCase {
         XCTAssertEqual(Attention.needReason(pr), .toReview)
     }
 
+    /// Both accounts are part of it, and only erin is in the team that was asked. Told once; dana's polls neither end the request nor read it again.
+    func testATeamRequestOfOneAccountIsToldOnce() async throws {
+        box.settings.trackPullRequests = false
+        /// dana is outside the organization and sees no team.
+        func change(_ minutes: Double, teams: [String] = ["core"], asked: Bool = true) {
+            for github in [github, erins] {
+                github.prs["PR_1"] = .init(updatedAt: at(minutes), node: prNode("PR_1", number: 1, author: "alice", updatedAt: at(minutes), teams: github === erins ? teams : []))
+                github.involved = ["PR_1"]
+            }
+            erins.requested = asked ? ["PR_1"] : []
+        }
+        func told(_ report: PollReport) -> [String] { report.events.filter { $0.kind == .reviewRequested }.map(\.summary) }
+        change(-60, teams: [], asked: false)
+        _ = await both(0)
+        change(1)
+        let first = await both(3)
+        XCTAssertEqual(told(first), ["via team core"])
+        let reads = refreshed().count + refreshed(erins).count
+        for minutes in [6.0, 9, 12] {
+            let again = await both(minutes)
+            XCTAssertEqual(told(again), [])
+        }
+        XCTAssertEqual(refreshed().count + refreshed(erins).count, reads, "nothing changed, nothing is read")
+        for minutes in [15.0, 18, 21] {  // somebody pushes: whoever reads it first
+            change(minutes - 1)
+            let pushed = await both(minutes)
+            XCTAssertEqual(told(pushed), [])
+            let pr = try XCTUnwrap(store.state.prs["PR_1"])
+            XCTAssertTrue(pr.roles.contains(.teamReviewRequested))
+            XCTAssertEqual(pr.accountID, erin.id)
+            XCTAssertEqual(pr.requestedTeams, ["core"])
+        }
+        change(23, teams: [], asked: false)  // the team reviewed it
+        _ = await both(24)
+        XCTAssertEqual(store.state.prs["PR_1"]?.roles.contains(.teamReviewRequested), false)
+        change(26)
+        let next = await both(27)
+        XCTAssertEqual(told(next), ["via team core"], "asked again")
+        // erin's account is switched off: nobody says any more that the request stands.
+        var off = erin
+        off.enabled = false
+        clock.now = at(30)
+        _ = await poller.pollAll(accounts: [account, off], reason: .timer)
+        XCTAssertEqual(store.state.prs["PR_1"]?.accountID, account.id)
+        XCTAssertEqual(store.state.prs["PR_1"]?.roles.contains(.teamReviewRequested), false)
+    }
+
     /// Both accounts see it through the list only: one reads and announces it; when that account is off, the other goes on.
     func testOneAccountReadsAListOnlyPullRequest() async throws {
         _ = await both(0)
