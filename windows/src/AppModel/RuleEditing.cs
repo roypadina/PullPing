@@ -241,6 +241,10 @@ internal static class RuleText
     /// <summary>The Opens line shows.</summary>
     internal static bool Opens(Automation rule) => rule.Mode == RunMode.Auto && rule.Background is null;
 
+    /// <summary>What an automatic rule can do that a user has to know. Not in `ModeHelp`: a long caption folds, and this must be seen.</summary>
+    internal static string AutoWarning(RuleDraft draft) => draft.Rule.Mode != RunMode.Auto ? ""
+        : (draft.Edited.Actors.Count == 0 ? "Runs for events by anyone who can comment on the repository. Add logins to limit it.\n" : "") + EveryComputer;
+
     internal static string ModeHelp(RuleDraft draft)
     {
         var rule = draft.Rule;
@@ -248,8 +252,6 @@ internal static class RuleText
         {
             rule.Mode == RunMode.Ask ? "Wait before starting is for rules that run automatically: a Run button starts at once."
                 : $"Wait before starting: 0 starts at once, 7 days at most. More events in that time are the same run, and it starts only if the {rule.ItemNoun} still asks for it.",
-            rule.Mode == RunMode.Auto ? EveryComputer : null,
-            rule.Mode == RunMode.Auto && draft.Edited.Actors.Count == 0 ? "Runs for events by anyone who can comment on the repository. Add logins to limit it." : null,
             Opens(rule) ? "Opens: Open Without Showing starts the session without bringing its app forward. A linked session's own choice wins (Linked Sessions). A custom command opens as its line says." : null,
         }.OfType<string>());
     }

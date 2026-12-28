@@ -14,7 +14,7 @@ internal sealed class SettingsWindow : PDWindow
     internal SettingsWindow(Store store) : base("PullPing Settings", new Border(), 940, 660)
     {
         this.store = store;
-        MinHeight = Math.Min(480, SystemParameters.WorkArea.Height);
+        MinHeight = Math.Min(480, PDScreen.Room().Height);
         MinWidth = MaxWidth = Width;
         settings = Make(store, store.SettingsPage, this, page => store.SettingsPage = page);
         Content = settings;

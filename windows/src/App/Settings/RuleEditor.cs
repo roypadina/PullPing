@@ -111,8 +111,15 @@ internal sealed class RuleEditor
             row.IsEnabled = state.Active;
         });
 
+        var warning = PD.Text("", PDFont.Caption, PDColor.SecondaryInk, wrap: true);
+        var warningLine = new PDBlock(warning);
         var group = new PDGroup("", ModeHelp(), null,
             Radio("Mode", RuleText.Modes, () => Rule.Mode, value => Edit(rule => rule with { Mode = value })),
+            Watch(warningLine, () => RuleText.AutoWarning(Draft), words =>
+            {
+                warning.Text = words;
+                warningLine.Visibility = words.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }),
             waitRow,
             Picker("Opens", () =>
             {

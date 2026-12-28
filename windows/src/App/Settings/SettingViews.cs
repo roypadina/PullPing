@@ -65,7 +65,7 @@ internal static class SettingViews
 
     internal static FrameworkElement Caption(Store store, PDGroup group, Func<string> read)
     {
-        var words = group.Children.OfType<TextBlock>().Single();
+        var words = group.Children.OfType<PDCaption>().Single();
         return Watch(store, group, read, caption =>
         {
             group.Caption = caption;
