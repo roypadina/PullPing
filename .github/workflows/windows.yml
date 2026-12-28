@@ -1,0 +1,49 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", "vectors/**", "external/**", ".github/workflows/windows.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["windows/**", "vectors/**", "external/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      TESTINGPLATFORM_TELEMETRY_OPTOUT: "1"
+      PULLPING_HOME: ${{ github.workspace }}\test-home
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: windows/global.json
+
+      - name: Build
+        run: dotnet build PullPing.slnx -v q
+
+      - name: Test the core
+        run: tests\Core\bin\Debug\net10.0\PullPing.Core.Tests.exe
+
+      - name: Test the app's logic
+        run: tests\AppModel\bin\Debug\net10.0\PullPing.AppModel.Tests.exe
+
+      - name: Test the windows
+        run: tests\Windows\bin\Debug\net10.0-windows10.0.19041.0\PullPing.Windows.Tests.exe
+
+      - name: Package
+        shell: bash
+        run: bash Scripts/build.sh
