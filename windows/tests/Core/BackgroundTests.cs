@@ -62,7 +62,9 @@ public sealed class BackgroundTests : IDisposable
     internal static void PrintChildArguments()
     {
         if (Environment.GetEnvironmentVariable(EchoRole) != "1") return;
-        foreach (var argument in Environment.GetCommandLineArgs().Skip(1)) Console.Out.WriteLine(argument);
+        // UTF-8 bytes, as the test reads them. Console.Out would use the console's code page, which is UTF-8 only if a test ran pullping.exe before.
+        using (var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)))
+            foreach (var argument in Environment.GetCommandLineArgs().Skip(1)) output.WriteLine(argument);
         Console.Error.Write(Console.In.ReadToEnd());
         Environment.Exit(0);
     }
