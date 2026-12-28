@@ -262,20 +262,21 @@ public sealed class ActivityLogTests : IDisposable
         var next = ActivityEntry.OfUsage(ActivityEntry.UsageAction.WindowOpened, T0.Plus(1));
         ActivityLog.Write([old, recent], File);
         var log = new ActivityLog(File);
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var started = new ManualResetEventSlim();
         var compacted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancel = TestContext.Current.CancellationToken;
         Task write;
         using (Files.Lock(File + ".lock", TimeSpan.Zero))
         {
             log.Compact(30, T0, _ => compacted.SetResult());
-            write = Task.Run(() =>
+            // A thread of its own, and no await: on a busy machine the pool can be later than the 2 seconds a writer waits.
+            write = Task.Factory.StartNew(() =>
             {
-                started.SetResult();
+                started.Set();
                 ActivityLog.Write([next], File);
-            }, cancel);
-            await started.Task.WaitAsync(cancel);
-            await Task.Delay(100, cancel);
+            }, cancel, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            started.Wait(cancel);
+            Thread.Sleep(100);
             Assert.False(write.IsCompleted);
             Assert.False(compacted.Task.IsCompleted);
             Assert.Equal<ValueList<ActivityEntry>>([old, recent], ActivityLog.Read(File));

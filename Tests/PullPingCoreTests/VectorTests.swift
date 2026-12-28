@@ -1163,6 +1163,8 @@ private func written(_ value: some Encodable, _ encoder: JSONEncoder) -> String 
     return String(decoding: try! sorting.encode(tree(value, encoder)), as: UTF8.self)
 }
 
+private func before(_ a: JSONValue, _ b: JSONValue) -> Bool { (a.text ?? "") < (b.text ?? "") }
+
 /// Sets sorted by their text, unknown words after the known ones as they came; [account id, value, …] sorted by the id.
 private func inOrder(_ value: JSONValue, key: String = "") -> JSONValue {
     switch value {
@@ -1175,9 +1177,12 @@ private func inOrder(_ value: JSONValue, key: String = "") -> JSONValue {
             func known(_ v: JSONValue) -> Bool { v.text.map { key == "kinds" ? EventKind(rawValue: $0) != nil : AutomationTarget(rawValue: $0) != nil } ?? false }
             return .array(list.filter(known).sorted { $0.text! < $1.text! } + list.filter { !known($0) })
         case "roles", "ignoredIDs", "baselinedAccounts", "baselinedIssueAccounts", "baselinedDiscussionAccounts", "mutedRepos", "badgeReasons", "phoneMine", "phoneOthers", "updateKinds":
-            return .array(list.sorted { $0.text ?? "" < $1.text ?? "" })
+            return .array(list.sorted(by: before))
         case "lastPollAt", "watchedSince", "discussionsSince", "discussionsPolledAt", "pullsSince":
-            return .array(stride(from: 0, to: list.count - 1, by: 2).map { [list[$0], list[$0 + 1]] }.sorted { $0[0].text ?? "" < $1[0].text ?? "" }.flatMap { $0 })
+            var pairs: [[JSONValue]] = []
+            for i in stride(from: 0, to: list.count - 1, by: 2) { pairs.append([list[i], list[i + 1]]) }
+            pairs.sort { before($0[0], $1[0]) }
+            return .array(Array(pairs.joined()))
         default: return .array(list)
         }
     default: return value

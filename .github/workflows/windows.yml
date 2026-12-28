@@ -39,9 +39,11 @@ jobs:
         run: tests\Core\bin\Debug\net10.0\PullPing.Core.Tests.exe
 
       - name: Test the app's logic
+        if: ${{ !cancelled() }}  # one red suite does not hide the next
         run: tests\AppModel\bin\Debug\net10.0\PullPing.AppModel.Tests.exe
 
       - name: Test the windows
+        if: ${{ !cancelled() }}  # one red suite does not hide the next
         run: tests\Windows\bin\Debug\net10.0-windows10.0.19041.0\PullPing.Windows.Tests.exe
 
       - name: Package

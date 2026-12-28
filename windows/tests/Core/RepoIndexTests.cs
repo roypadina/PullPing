@@ -139,6 +139,7 @@ public sealed class RepoIndexTests : IDisposable
         var repo = await Clone("Code/repo", "git@github.com:o/r.git");
         var linked = home["Code", "repo-rel"];
         await Git(repo, "worktree", "add", "-q", "-b", "rel", linked);
+        System.IO.File.Delete(home["Code", "repo-rel", ".git"]);  // hidden on Windows: it can't be overwritten
         home.Write("gitdir: ../repo/.git/worktrees/repo-rel\n", "Code", "repo-rel", ".git");
         home.Write("../../../../repo-rel/.git\n", "Code", "repo", ".git", "worktrees", "repo-rel", "gitdir");
         Assert.Equal<ValueList<RepoEntry>>([new(linked, repo, "rel", ["o/r"], null)], RepoIndex.EntriesAt(linked, null));

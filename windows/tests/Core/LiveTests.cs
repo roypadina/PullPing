@@ -344,7 +344,7 @@ public sealed class LiveTests : IDisposable
         // A forced stop gives the listener no time to clean up. The dead listener and its lock must still stop counting.
         child.Kill();
         await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.False(here.Connected(agent));
+        await LiveTestWorld.Eventually(() => !here.Connected(agent));  // Windows gives a dead program's locks back a moment later
         Assert.Empty(File.ReadAllBytes(path));
         using var held = Files.TryLock(path, TimeSpan.Zero);
         Assert.NotNull(held);

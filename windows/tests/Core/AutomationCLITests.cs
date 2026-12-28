@@ -938,7 +938,7 @@ public sealed class AutomationCLITests : IDisposable
         store.Mutate(f => f.Sessions = f.Sessions.SetItem(0, f.Sessions[0] with { SetAt = earlier }));
         Run("session", "set", "--pr", "octo-org/gadgets#3", "--session", "thread.2", "--agent", "codex", "--cwd", "work", "--quiet");
         Assert.Equal(
-            [$"octo-org/gadgets #3  codex  thread.2…  ~/work  {AutomationCLI.Stamp(T0)}  cli  not running",
+            [$"octo-org/gadgets #3  codex  thread.2…  {Path.Combine("~", "work")}  {AutomationCLI.Stamp(T0)}  cli  not running",
              $"octo-org/widgets #12  claude  1a2b3c4d…  ~  {AutomationCLI.Stamp(earlier)}  cli  not running"],
             Lines(Run("session", "list").Output));
         Assert.Equal(Links.Reverse(), List(Run("session", "list", "--json").Output, SessionLink.FromJson));
@@ -1091,7 +1091,7 @@ public sealed class AutomationCLITests : IDisposable
         var text = Find([]);
         Status(0, text);
         var lines = Lines(text.Output);
-        Assert.Equal("Found claude 1a2b3c4d… (pr-link, 2 h ago) \"Widget cache\" launched in ~/work, last in ~/work", lines[0]);
+        Assert.Equal("Found claude 1a2b3c4d… (pr-link, 2 h ago) \"Widget cache\" launched in ~/work, last in ~/work", lines[0].Replace('\\', '/'));
         Assert.Equal($"  {path}", lines[1]);
         Assert.StartsWith("Scanned 1 transcripts in ", lines[2]);
         Assert.Empty(Links);
@@ -1191,7 +1191,7 @@ public sealed class AutomationCLITests : IDisposable
         var request = Resume([], ("CLAUDE_CODE_SESSION_ID", "caller-1"));
         Admit(request, "R1", T0);
         var started = AutomationCLI.FinishRun(request, "R1", null, store, T0, Work);
-        Assert.Equal($"Resumed claude 1a2b3c4d… on octo-org/widgets #12 in {DefaultTitle} ({Work}).", started.Output);
+        Assert.Equal($"Resumed claude 1a2b3c4d… on octo-org/widgets #12 in {DefaultTitle} ({AutomationCLI.Tilde(Work, Paths.Home(Paths.Environment))}).", started.Output);
         Assert.Equal("Handle with Agent (resume 1a2b… · Anything else) · octo-org/widgets #12", store.Load().Runs.LastOrDefault()?.Label);
         Assert.Equal($"{DefaultTitle} · by caller-1", store.Load().Runs.LastOrDefault()?.Detail);
         var next = T0.AddSeconds(1);
