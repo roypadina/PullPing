@@ -92,10 +92,16 @@ internal sealed class NoticeCard : Border
         FrameworkElement drawing;
         if (capsule)
         {
-            var first = Fill(V(compact ? 1 : 2, top, Fill(_summary, right: _main.Margin(10))),
-                left: _sign.Margin(0, 0, compact ? 10 : 12));
-            first.MinHeight = (compact ? 56 : 82) - 4;
-            foreach (FrameworkElement element in first.Children) element.VerticalAlignment = VerticalAlignment.Center;
+            // Nothing here centres on the text's own height: a longer text grows the row downward, so the sign and the button stay.
+            // The inset is what centres an ordinary two-line text.
+            var least = (compact ? 56 : 82) - 4;
+            var button = new Border { Child = _main, Height = compact ? 22 : 34, VerticalAlignment = VerticalAlignment.Top };
+            var words = V(compact ? 1 : 2, top, Fill(_summary, right: button.Margin(10)));
+            words.VerticalAlignment = VerticalAlignment.Top;
+            words.Margin = new Thickness(0, compact ? 3 : 7, 0, compact ? 3 : 7);
+            var first = Fill(new Border { Child = words, MinHeight = least },
+                left: new Border { Child = _sign, Height = least, VerticalAlignment = VerticalAlignment.Top }.Margin(0, 0, compact ? 10 : 12));
+            _sign.VerticalAlignment = VerticalAlignment.Center;
             _body.Margin = new Thickness(compact ? 42 : 56, 0, 0, 0);
             _work.Margin = new Thickness(compact ? 42 : 56, compact ? 7 : 10, 0, compact ? 10 : 14);
             drawing = V(0, first, _body, _work).Margin(compact ? 13 : 16, 0, 14);
@@ -191,10 +197,10 @@ internal sealed class NoticeCard : Border
             != (c.Title, c.Headline, c.State, c.Place, c.Kind, c.Code, c.CodeLabel, c.Subtitle, c.Quote, c.QuoteLines, c.Highlight, c.Next, c.Others, c.Pills, c.Copy))
         {
             var title = capsule
-                ? _compact && c.Title is not null ? Said(c.Title, PDFont.Meta, PDColor.SecondaryInk).Tip(c.Title) : null
-                : Said(c.Headline ?? c.State, _compact ? PDFont.Title : PDFont.Headline, lines: 2).Tip(c.Headline ?? c.State).Heading(2);
-            var items = NoticeDrawing.Items(c, capsule ? 0 : 2);
-            var quote = NoticeDrawing.Quote(c, capsule ? Math.Min(2, c.QuoteLines) : c.QuoteLines, context: false);
+                ? _compact && c.Title is not null ? NoticeDrawing.Wrapped(Said(c.Title, PDFont.Meta, PDColor.SecondaryInk), NoticeDrawing.Whole).Tip(c.Title) : null
+                : Said(c.Headline ?? c.State, _compact ? PDFont.Title : PDFont.Headline, lines: NoticeDrawing.Whole).Tip(c.Headline ?? c.State).Heading(2);
+            var items = NoticeDrawing.Items(c, capsule ? 0 : NoticeDrawing.Whole);
+            var quote = NoticeDrawing.Quote(c, NoticeDrawing.WholeQuote(c), context: false);
             _body.Child = V(_compact ? 1 : 2, title, items, quote?.Margin(0, _compact ? 4 : 6));
         }
         if (previous is null || (previous.Progress, previous.ProgressActions, previous.Primary, previous.Actions, previous.Badge, previous.Note, previous.Copy)
@@ -214,9 +220,14 @@ internal sealed class NoticeCard : Border
             return;
         }
         var c = _content;
-        var summary = !_compact ? c.Title ?? c.Quote : null;
-        _summary.Child = V(1, Said(c.Headline ?? c.State, PDFont.Title).Tip(c.Headline ?? c.State).Heading(2),
-            summary is null ? null : (IsOpen ? Said(summary, PDFont.Meta, PDColor.SecondaryInk) : NoticeDrawing.KindLine(c, summary)).Tip(summary));
+        // Open, a quote that stands in for the title is said once: in its box below.
+        var inBox = IsOpen && !_compact && c.Title is null && c.Quote is not null && c.QuoteLines > 0;
+        var summary = !_compact && !inBox ? c.Title ?? c.Quote : null;
+        // No second line then: the box moves up into its place, beside the sign.
+        _body.Margin = new Thickness(_compact ? 42 : 56, inBox ? -16 : 0, 0, 0);
+        var lines = IsOpen ? NoticeDrawing.Whole : NoticeDrawing.ClosedLines;
+        _summary.Child = V(1, NoticeDrawing.Wrapped(Said(c.Headline ?? c.State, PDFont.Title), lines).Tip(c.Headline ?? c.State).Heading(2),
+            summary is null ? null : NoticeDrawing.Wrapped(IsOpen ? Said(summary, PDFont.Meta, PDColor.SecondaryInk) : NoticeDrawing.KindLine(c, summary), lines).Tip(summary));
         _pin?.Set(_pinned, c.Behavior == NoticeBehavior.Collapsible);
         _body.Visibility = IsOpen ? Visibility.Visible : Visibility.Collapsed;
         _work.Visibility = IsOpen && _work.Child is not Panel { Children.Count: 0 } ? Visibility.Visible : Visibility.Collapsed;
@@ -366,6 +377,27 @@ internal sealed class NoticeFrame : Grid
 
 internal static class NoticeDrawing
 {
+    /// <summary>A closed title or place is cut after this many lines; open, it is whole, up to <see cref="Whole"/> (a ceiling for a runaway text).</summary>
+    public const int ClosedLines = 2, Whole = 12, QuoteMost = 20;
+
+    /// <summary>Lines of the quote where the pop-up is open: <c>QuoteLines</c> 0 hides it, otherwise it is said whole.</summary>
+    public static int WholeQuote(NoticeContent c) => c.QuoteLines == 0 ? 0 : QuoteMost;
+
+    public static TextBlock Wrapped(TextBlock text, int lines)
+    {
+        (text.TextWrapping, text.TextTrimming) = (TextWrapping.Wrap, TextTrimming.CharacterEllipsis);
+        text.LineHeight = Math.Ceiling(text.FontSize * 1.36);
+        text.MaxHeight = lines * text.LineHeight + text.Padding.Top + text.Padding.Bottom;
+        return text;
+    }
+
+    /// <summary>Whether two lines of <paramref name="width"/> cut it.</summary>
+    public static bool Cut(TextBlock text, double width)
+    {
+        Wrapped(text, Whole).Measure(new Size(Math.Max(1, width), double.PositiveInfinity));
+        return text.DesiredSize.Height > (ClosedLines + 0.5) * text.LineHeight;
+    }
+
     public static bool TextEquals(string? a, string? b) => a is null || b is null
         ? a == b : CultureInfo.InvariantCulture.CompareInfo.Compare(a, b, CompareOptions.None) == 0;
 
@@ -395,15 +427,17 @@ internal static class NoticeDrawing
     public static FrameworkElement? Items(NoticeContent c, int titleLines, bool code = true, bool place = true)
     {
         var title = titleLines > 0 && c.Title is { } name ? Said(name, PDFont.BodyStrong, lines: titleLines).Tip(name) : null;
-        var location = place && c.Place is not null ? KindLine(c, c.Place).Tip(c.Place) : null;
+        // A closed row (two title lines) cuts the place after two as well; with no title here the card says everything.
+        var location = place && c.Place is not null ? Wrapped(KindLine(c, c.Place), titleLines == ClosedLines ? ClosedLines : Whole).Tip(c.Place) : null;
         FrameworkElement? line = null;
         if (code && c.Code is { } value)
         {
-            var word = new MiddleText(value.Text, $"{c.CodeLabel} {value.Text}");
+            var word = Wrapped(Said(value.Text, PDFont.Code, PDColor.SecondaryInk), Whole).Named($"{c.CodeLabel} {value.Text}");
+            word.FlowDirection = FlowDirection.LeftToRight;
             line = Fill(word, left: AppIcons.Icon(value.Glyph, 12, PDColor.SecondaryInk).Margin(0, 0, 5));
             line = Copyable(line, $"{c.CodeLabel} {value.Text}", value.Text, c.Copy, value.Text);
         }
-        else if (code && c.Subtitle is { } shortLine) line = Said(shortLine, PDFont.Meta, PDColor.SecondaryInk).Tip(shortLine);
+        else if (code && c.Subtitle is { } shortLine) line = Wrapped(Said(shortLine, PDFont.Meta, PDColor.SecondaryInk), Whole).Tip(shortLine);
         return title is null && location is null && line is null ? null : V(1, title, location, line);
     }
 
@@ -415,9 +449,9 @@ internal static class NoticeDrawing
             var words = Highlighted(detail, c.Highlight, lines);
             quote = Copyable(Box(words, PDColor.Soft, PDRadius.Quote, 9, 6), detail, detail, c.Copy, "Copy this text");
         }
-        var before = context && c.Context is not null ? Said(c.Context + ":", PDFont.Meta) : null;
-        var next = c.Next is null ? null : Runs(PDFont.Meta, ("Next: ", PDColor.Ink, true), (c.Next, PDColor.Ink, false)).Tip(c.Next);
-        var others = c.Others.Count == 0 ? null : Said($"+{c.Others.Count} more: {string.Join(" · ", c.Others)}", PDFont.Small, PDColor.SecondaryInk);
+        var before = context && c.Context is not null ? Wrapped(Said(c.Context + ":", PDFont.Meta), Whole) : null;
+        var next = c.Next is null ? null : Wrapped(Runs(PDFont.Meta, ("Next: ", PDColor.Ink, true), (c.Next, PDColor.Ink, false)), Whole).Tip(c.Next);
+        var others = c.Others.Count == 0 ? null : Wrapped(Said($"+{c.Others.Count} more: {string.Join(" · ", c.Others)}", PDFont.Small, PDColor.SecondaryInk), Whole);
         var pills = c.Pills.Count == 0 ? null : new PDFlow(5, [.. c.Pills.Select(p => new PDPill(p.Text, p.Glyph, PDRole.Quiet))]);
         var result = V(3, before, quote, next?.Margin(0, 1), others?.Margin(0, 2), pills?.Margin(0, 3));
         return result.Children.Count == 0 ? null : result;
@@ -478,7 +512,7 @@ internal static class NoticeDrawing
         };
         var words = Said(progress.Text, phase == NoticePhase.Waiting ? PDFont.Meta : PDFont.BodyStrong,
             phase is NoticePhase.Failed or NoticePhase.Waiting ? PDColor.Ink : PDColor.SecondaryInk,
-            lines: group ? phase == NoticePhase.Failed ? 2 : 1 : phase == NoticePhase.Waiting ? 2 : 3);
+            lines: group && phase != NoticePhase.Failed ? phase == NoticePhase.Waiting ? ClosedLines : 1 : Whole);
         FrameworkElement sign = phase == NoticePhase.Starting
             ? new ProgressBar { IsIndeterminate = true, Width = 22, MinWidth = 0, Height = 5, VerticalAlignment = VerticalAlignment.Center }
                 .Color(Control.ForegroundProperty, PDColor.RoleInk(role)).Color(Control.BackgroundProperty, PDColor.Track).Named(progress.Text)
@@ -504,45 +538,6 @@ internal static class NoticeDrawing
         return false;
     }
 
-    private sealed class MiddleText : Decorator
-    {
-        private readonly string _text;
-        private readonly TextBlock _line;
-
-        public MiddleText(string text, string name)
-        {
-            _text = text;
-            _line = Said(text, PDFont.Code, PDColor.SecondaryInk).Named(name);
-            _line.FlowDirection = FlowDirection.LeftToRight;
-            Child = _line;
-        }
-
-        protected override Size MeasureOverride(Size room)
-        {
-            var type = new Typeface(_line.FontFamily, _line.FontStyle, _line.FontWeight, _line.FontStretch);
-            var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-            double WidthOf(string words) => new FormattedText(words, CultureInfo.CurrentCulture, _line.FlowDirection, type,
-                _line.FontSize, _line.Foreground, dpi).WidthIncludingTrailingWhitespace;
-            var shown = _text;
-            if (_text.Length > 0 && WidthOf(_text) > room.Width)
-            {
-                var starts = StringInfo.ParseCombiningCharacters(_text);
-                var low = 0;
-                var high = starts.Length - 1;
-                string Cut(int count) => (count == 0 ? "" : _text[..starts[(count + 1) / 2]]) + "…"
-                    + (count < 2 ? "" : _text[starts[starts.Length - count / 2]..]);
-                while (low < high)
-                {
-                    var mid = (low + high + 1) / 2;
-                    if (WidthOf(Cut(mid)) <= room.Width) low = mid;
-                    else high = mid - 1;
-                }
-                shown = Cut(low);
-            }
-            if (_line.Text != shown) _line.Text = shown;
-            return base.MeasureOverride(room);
-        }
-    }
 
     private sealed class SelectableNote : TextBox
     {

@@ -78,8 +78,9 @@ internal sealed class NoticeGroup : Border
 
         var close = new NoticeAction(content.Close?.Title ?? "Close All", content.Close?.Tip ?? "Close every notification; nothing else changes",
             CloseAll, Disabled: content.Close?.Disabled ?? false);
-        var state = content.StateDetail is null ? Said(content.State, PDFont.BodyStrong)
-            : Runs(PDFont.Meta, (content.State, PDColor.Ink, true), (" · " + content.StateDetail, PDColor.SecondaryInk, false));
+        // The block's title: a second line fits the header.
+        var state = NoticeDrawing.Wrapped(content.StateDetail is null ? Said(content.State, PDFont.BodyStrong)
+            : Runs(PDFont.Meta, (content.State, PDColor.Ink, true), (" · " + content.StateDetail, PDColor.SecondaryInk, false)), NoticeDrawing.ClosedLines);
         var heading = Fill(state.Heading(2), left: H(7, NoticeDrawing.Source(content),
             Text("·", PDFont.Meta, PDColor.SecondaryInk), Icon(content.Glyph, 13, PDColor.RoleInk(content.Role))).Margin(0, 0, 7),
             right: ActionRow.Control(close).Margin(4));
@@ -102,7 +103,9 @@ internal sealed class NoticeGroup : Border
         _dismiss();
     }
 
-    private bool IsOpen(RowKey key, NoticeGroupItem row) => _alwaysOpen || _expanded == key || row.Urgent && !_closed.Contains(key);
+    // A row with nothing more to show is never open.
+    private bool IsOpen(RowKey key, NoticeGroupItem row) => NoticeRow.HasMore(row.Content, _compact)
+        && (_alwaysOpen || _expanded == key || row.Urgent && !_closed.Contains(key));
 
     private void SetRowOpen(RowKey key, bool open)
     {
@@ -251,6 +254,22 @@ internal sealed class NoticeGroup : Border
         public NoticeGroupItem Item => _item!;
         public bool Open { get; private set; }
 
+        /// <summary>Opening the row shows something the closed one doesn't: more parts, or text the closed one cuts. False: no arrow.</summary>
+        public static bool HasMore(NoticeContent c, bool compact)
+        {
+            var message = c.Title is null && c.Place is null;
+            if (c.Quote is { Length: > 0 } && c.QuoteLines > 0 || c.Context is not null || c.Next is not null || c.Code is not null || c.Subtitle is not null) return true;
+            if (c.Progress is not null || c.Others.Count > 0 || c.Pills.Count > 0 || !string.IsNullOrEmpty(c.Note) || compact && !message && c.Place is not null) return true;
+            var buttons = NoticeDrawing.Actions(c, primary: true).Count();
+            var step = c.Primary is { Short: not null, Run: not null };
+            if (buttons > 0 && !(buttons == 1 && step)) return true;
+            // About what the text has beside the sign: the card less its edges (28) and the sign with its gap (38), then the arrow
+            // and ✕ (58, compact rows have them above), and the step button. A little narrow, so an arrow too many is possible, a missing one is not.
+            var width = NoticeFrame.CardWidth - 28 - 38 - 4 - (compact ? step ? 90 : 0 : 58 + (step ? 90 : 0));
+            return c.Title is { } title && NoticeDrawing.Cut(Said(title, PDFont.BodyStrong), width)
+                || c.Place is { } place && NoticeDrawing.Cut(NoticeDrawing.KindLine(c, place), width);
+        }
+
         public void Set(NoticeGroupItem row, bool open)
         {
             var c = row.Content;
@@ -280,7 +299,7 @@ internal sealed class NoticeGroup : Border
                         Prominent = pair.i == main && pair.a.Short is not null,
                         Display = pair.i != main && pair.a.Glyph is not null ? NoticeActionDisplay.Icon : pair.a.Display
                     });
-                _details.Child = V(8, NoticeDrawing.Quote(c, 5, context: true), NoticeDrawing.Work(c, ordered, group: true, keepFirst: main >= 0), NoticeDrawing.Note(c));
+                _details.Child = V(8, NoticeDrawing.Quote(c, NoticeDrawing.WholeQuote(c), context: true), NoticeDrawing.Work(c, ordered, group: true, keepFirst: main >= 0), NoticeDrawing.Note(c));
                 Paint(open);
             }
             else SetOpen(open);
@@ -307,13 +326,15 @@ internal sealed class NoticeGroup : Border
                 sign.VerticalAlignment = VerticalAlignment.Center;
             }
             else _head.Padding = new Thickness(6, _compact ? 6 : 8, 6, _compact ? 6 : 8);
-            _items.Child = NoticeDrawing.Items(c, open ? 2 : 1, code: open, place: open || !_compact);
+            _items.Child = NoticeDrawing.Items(c, open ? NoticeDrawing.Whole : NoticeDrawing.ClosedLines, code: open, place: open || !_compact);
+            // Kept in its place when there is nothing more, so the ✕ never moves.
+            if (_chevron is not null) _chevron.Visibility = HasMore(c, _compact) ? Visibility.Visible : Visibility.Hidden;
             _step.Visibility = !open && _step.Child is not null ? Visibility.Visible : Visibility.Collapsed;
             var label = open ? "Hide Details" : "Show Details";
             var tip = open ? "Hide the details and buttons" : "Show the details and buttons";
             _chevron?.Set(new(label, tip, Toggle, open ? PDGlyph.Up : PDGlyph.Down, NoticeActionDisplay.Icon));
             _details.Visibility = open && _details.Child is Panel { Children.Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
-            this.Named(c.Spoken + (_change is null ? "" : open ? ", open" : ", closed"));
+            this.Named(c.Spoken + (_change is null || !HasMore(c, _compact) ? "" : open ? ", open" : ", closed"));
         }
 
         private void HeaderClicked(object sender, MouseButtonEventArgs e)
@@ -323,7 +344,10 @@ internal sealed class NoticeGroup : Border
             Toggle();
         }
 
-        private void Toggle() => _change?.Invoke(!Open);
+        private void Toggle()
+        {
+            if (HasMore(Item.Content, _compact)) _change?.Invoke(!Open);
+        }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
         {
@@ -343,7 +367,7 @@ internal sealed class NoticeGroup : Border
             protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
             public override object? GetPattern(PatternInterface pattern) =>
                 pattern == PatternInterface.ExpandCollapse && row._change is not null ? this : base.GetPattern(pattern);
-            public ExpandCollapseState ExpandCollapseState => row._change is null ? ExpandCollapseState.LeafNode
+            public ExpandCollapseState ExpandCollapseState => row._change is null || !HasMore(row.Item.Content, row._compact) ? ExpandCollapseState.LeafNode
                 : row.Open ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
             public void Expand() => Change(true);
             public void Collapse() => Change(false);

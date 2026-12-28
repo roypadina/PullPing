@@ -35,6 +35,7 @@ public sealed class PartsPictures3
         {
             WpfHost.Save("parts-3-notices", Notices, 1404, 0);
             WpfHost.Save("parts-3-groups", GroupsAndActions, 1390, 0);
+            WpfHost.Save("parts-3-long", LongTitles, 1404, 0);
         });
     }
 
@@ -46,7 +47,7 @@ public sealed class PartsPictures3
         {
             var pins = 0;
             var runs = 0;
-            var c = Alert() with { Primary = Open with { Run = () => runs++ } };
+            var c = Alert() with { Primary = Open with { Run = () => runs++ }, Title = "Check the tide" };
             var card = new NoticeCard(c, NoticeStyle.Capsule, Nothing, onPin: pinned => { if (pinned) pins++; });
             Layout(card);
             Assert.Equal(82 + 2 * 24, card.ActualHeight);
@@ -56,6 +57,15 @@ public sealed class PartsPictures3
             card.Set(c with { Who = "now" });
             Layout(card);
             Assert.Same(primary, Find<Button>(card, "Open"));
+            Assert.Equal(before, primary.TranslatePoint(new Point(), card));
+            // A long text grows the card downward: the button stays, closed and open.
+            card.SetOpen(false);
+            card.Set(c with { Headline = Long, Title = Long });
+            Layout(card);
+            Assert.True(card.ActualHeight > 82 + 2 * 24);
+            Assert.Equal(before, primary.TranslatePoint(new Point(), card));
+            card.SetOpen(true);
+            Layout(card);
             Assert.Equal(before, primary.TranslatePoint(new Point(), card));
             Assert.Equal(0, pins);
             Assert.Equal(0, runs);
@@ -98,6 +108,55 @@ public sealed class PartsPictures3
             Assert.True(group.TranslatePoint(new Point(), host).Y > top);
             Assert.Equal(bottom, group.TranslatePoint(new Point(0, group.ActualHeight), host).Y);
         });
+    }
+
+    private const string Long = "Quarterly planning review with the design and platform teams: decide the release date, the migration order and who owns support during the holidays";
+    private const string LongHebrew = "סקירת תכנון רבעונית עם צוותי העיצוב והפלטפורמה: קביעת תאריך השחרור, סדר ההעברה ומי אחראי על התמיכה בתקופת החגים הקרובה";
+
+    [Fact]
+    public async Task ARowHasAnArrowOnlyWhenOpeningAddsSomething()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await WpfHost.Run(() =>
+        {
+            var bare = new NoticeContent("Harbor", "Backed up", PDRole.Done, PDGlyph.Check)
+            {
+                Title = "Notes", Place = "Stores", Primary = Open, Close = Close
+            };
+            double Height(NoticeContent content) => Arrow(content).Group.ActualHeight;
+            (NoticeGroup Group, Button[] Arrows) Arrow(NoticeContent content)
+            {
+                var group = new NoticeGroup(Summary(1), [new("row", content, Urgent: true)], Nothing);
+                Layout(group);
+                return (group, [.. Descendants(group).OfType<Button>().Where(b => AutomationProperties.GetName(b) is "Show Details" or "Hide Details" && b.Visibility == Visibility.Visible)]);
+            }
+
+            // Its one button is on the closed row already: urgent or not, there is nothing to open.
+            Assert.Empty(Arrow(bare).Arrows);
+            Assert.DoesNotContain(ExpandableRows(Arrow(bare).Group), r => r.ExpandCollapseState != ExpandCollapseState.LeafNode);
+            foreach (var more in new[] { bare with { Quote = "One line" }, bare with { Title = Long }, bare with { Title = LongHebrew },
+                bare with { Place = Long }, bare with { Primary = Open with { Short = null } } })
+                Assert.Single(Arrow(more).Arrows);
+            // A second line makes the row higher; open shows the rest.
+            var two = bare with { Title = "A title that needs a second line beside the arrow and the close button" };
+            Assert.True(Height(two) > Height(bare));
+        });
+    }
+
+    private static FrameworkElement LongTitles()
+    {
+        var c = Alert() with { StateDetail = null, Others = [], Badge = null, Title = Long, Quote = string.Join(" ", Enumerable.Repeat("Please check the tide again before the sail.", 8)) };
+        ImmutableList<NoticeGroupItem> rows =
+        [
+            new("one", c), new("two", c with { Title = LongHebrew, Who = "lark · 4 min" }),
+            new("three", new NoticeContent("Harbor", "Backed up", PDRole.Done, PDGlyph.Check) { Title = "Notes", Place = "Stores", Primary = Open, Close = Close })
+        ];
+        var closed = new NoticeGroup(Summary(3), rows, Nothing);
+        var open = new NoticeGroup(Summary(3), rows, Nothing, alwaysOpen: true);
+        var header = new NoticeGroup(Summary(3) with { State = "3 updates that arrived while the laptop was closed for the weekend" }, rows, Nothing, compact: true);
+        foreach (var group in new[] { closed, open, header }) group.VerticalAlignment = VerticalAlignment.Top;
+        var one = c with { Headline = Long, Title = LongHebrew };
+        return H(0, V(0, closed, header), open, V(0, Card(one, NoticeStyle.Island), Capsule(one), Capsule(one, open: true), new NoticeCard(one, NoticeStyle.Capsule, Nothing, onPin: Nothing, compact: true)));
     }
 
     private static void Nothing() { }
