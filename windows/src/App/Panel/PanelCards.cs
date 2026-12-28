@@ -52,10 +52,22 @@ internal sealed class PanelCards(Store store, Action close)
                 snapshot => snapshot.Details is { } details ? Details(details) : new Border())
         };
         row.Named(Spoken(item)).Tip(item.Title);
-        if (item.Dimmed && LiveFocus.Descendants(row).OfType<TextBlock>().FirstOrDefault(block => block.Text == item.Title) is { } title)
-            title.SetResourceReference(TextBlock.ForegroundProperty, PDColor.SecondaryInk);
+        if (LiveFocus.Descendants(row).OfType<TextBlock>().FirstOrDefault(block => block.Text == item.Title) is { } title)
+        {
+            if (item.Dimmed) title.SetResourceReference(TextBlock.ForegroundProperty, PDColor.SecondaryInk);
+            // Only a title that is cut needs one: else it covers the line under it with what is read already.
+            row.ToolTipOpening += (_, e) => e.Handled |= ReferenceEquals(e.OriginalSource, row) && !IsCut(title);
+        }
         row.IsOpen = open;
         return row;
+    }
+
+    internal static bool IsCut(TextBlock shown)
+    {
+        var whole = new TextBlock { Text = shown.Text, FontFamily = shown.FontFamily, FontSize = shown.FontSize, FontWeight = shown.FontWeight, TextWrapping = shown.TextWrapping,
+            LineHeight = shown.LineHeight, LineStackingStrategy = shown.LineStackingStrategy };
+        whole.Measure(new Size(shown.TextWrapping == TextWrapping.NoWrap ? double.PositiveInfinity : shown.ActualWidth, double.PositiveInfinity));
+        return whole.DesiredSize.Width > shown.ActualWidth + 1 || whole.DesiredSize.Height > shown.ActualHeight + 1;
     }
 
     private static TextBlock Place(RowContent item, PDMark mark)

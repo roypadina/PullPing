@@ -33,6 +33,24 @@ public sealed class MainWindowTests
         });
     }
 
+    [Theory]
+    [InlineData("Use smaller icons", 1, false)] [InlineData("Use smaller icons", 2, false)]
+    [InlineData("Render the widgets of every page in batches, so that long lists open at once on slow computers too, and keep their place", 1, true)]
+    [InlineData("Render the widgets of every page in batches, so that long lists open at once on slow computers too, and keep their place", 2, true)]
+    public async Task ATitleIsKnownToBeCut(string title, int lines, bool cut)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await WpfHost.Run(() =>
+        {
+            var row = new PDRow(null, title, when: "12m", titleLines: lines) { Width = 420 };
+            row.Measure(new Size(420, double.PositiveInfinity));
+            row.Arrange(new Rect(row.DesiredSize));
+            row.UpdateLayout();
+            Assert.Equal(cut, PanelCards.IsCut(Of<TextBlock>(row).First(x => x.Text == title)));
+            return Task.CompletedTask;
+        });
+    }
+
     private static IEnumerable<ContextMenu> Menus() => PresentationSource.CurrentSources.OfType<PresentationSource>()
         .Select(x => x.RootVisual).OfType<Visual>().SelectMany(x => Of<ContextMenu>(x));
 
