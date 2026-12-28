@@ -150,7 +150,7 @@ internal sealed partial record AutomationFile
 internal sealed partial record Automation
 {
     /// <summary>Its own number; null = the default. The handler's stored `MaxRunsPerPR` never counted (a click had no limit), so it is not read.</summary>
-    internal int? Own(Limit l) => l == Limit.MaxRunsPerPR && Id != HandlerID ? MaxRunsPerPR : Limits?.Find(l.Raw()) is { } n ? l.Read(n) : null;
+    internal int? Own(Limit l) => (l == Limit.MaxRunsPerPR && Id != HandlerID ? MaxRunsPerPR : Limits?.Find(l.Raw())) is { } n ? l.Read(n) : null;
 
     /// <summary>Its own number as stored or typed, also one out of range.</summary>
     internal int? Stored(Limit l) => l == Limit.MaxRunsPerPR && Id != HandlerID ? MaxRunsPerPR : Limits?.Find(l.Raw());

@@ -406,7 +406,8 @@ final class BackgroundTests: XCTestCase {
             return (GitHubClient(transport: transport, token: "t"), transport)
         }
         let at = t0.addingTimeInterval(30).ISO8601Format()
-        for review in ["null", #"{"state":"COMMENTED","body":"Fine.","submittedAt":"\#(at)"}"#, #"{"state":"APPROVED","body":"Other.","submittedAt":"\#(at)"}"#] {
+        for review in ["null", #"{"state":"COMMENTED","body":"Fine.","submittedAt":"\#(at)"}"#, #"{"state":"APPROVED","body":"Other.","submittedAt":"\#(at)"}"#,
+                       #"{"state":"APPROVED","body":"Fine.","submittedAt":"\#(at)","commit":{"oid":"an older one"}}"#] {
             let (client, transport) = client(review)
             do { try await client.post(draft, event: .approve, body: "Fine."); XCTFail("expected a refusal: \(review)") } catch {
                 XCTAssertEqual(error as? AccountStatus, .failed("Can not approve your own pull request"))
@@ -415,6 +416,8 @@ final class BackgroundTests: XCTestCase {
         }
         let (there, _) = client(#"{"state":"APPROVED","body":"Fine.","submittedAt":"\#(at)"}"#, refusal: "Bad gateway", status: 502)
         try await there.post(draft, event: .approve, body: "Fine.")
+        let (pinned, _) = client(#"{"state":"APPROVED","body":"Fine.","submittedAt":"\#(at)","commit":{"oid":"abc1234"}}"#)
+        try await pinned.post(draft, event: .approve, body: "Fine.")
         let (rejected, transport) = client("null", refusal: "{}", status: 401)
         do { try await rejected.post(draft, event: .approve, body: "Fine."); XCTFail("expected badToken") } catch { XCTAssertEqual(error as? AccountStatus, .badToken) }
         XCTAssertEqual(transport.operations(), ["AddReview"])

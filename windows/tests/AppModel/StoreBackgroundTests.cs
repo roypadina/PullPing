@@ -118,7 +118,7 @@ public sealed class StoreBackgroundTests
             {
                 var sent = Json.Object(variables["input"]);
                 var verdict = sent.Need("event", Json.Text) switch { "APPROVE" => "APPROVED", "REQUEST_CHANGES" => "CHANGES_REQUESTED", _ => "COMMENTED" };
-                review = $$"""{"state":"{{verdict}}","body":{{JsonValue.Create(sent.Need("body", Json.Text)).ToJsonString()}},"submittedAt":"{{World.Clock.Now.Iso()}}"}""";
+                review = $$"""{"state":"{{verdict}}","body":{{JsonValue.Create(sent.Need("body", Json.Text)).ToJsonString()}},"submittedAt":"{{World.Clock.Now.Iso()}}","commit":{"oid":"{{StoreBackgroundTests.Head}}"} }""";
                 var lost = LosesAnswer;
                 LosesAnswer = false;
                 if (lost) throw new OfflineException("The connection was lost");

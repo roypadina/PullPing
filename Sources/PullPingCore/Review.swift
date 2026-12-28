@@ -86,7 +86,7 @@ extension GitHubClient {
     static let postedQuery = """
     query Posted($id: ID!) {
       node(id: $id) {
-        ... on PullRequest { viewerLatestReview { state body submittedAt } }
+        ... on PullRequest { viewerLatestReview { state body submittedAt commit { oid } } }
         ... on Issue { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
         ... on Discussion { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
       }
@@ -196,8 +196,8 @@ extension GitHubClient {
         throw AccountStatus.failed(decoded?.errors?.first.map { PromptTemplate.clean($0.message, max: 300) } ?? "HTTP \(http.statusCode)")
     }
 
-    /// Is this draft on GitHub already? A post whose answer got lost (a dropped connection) must not go out twice. Matches my own review or
-    /// comment with the same text (and verdict), written since the draft was made.
+    /// Is this draft on GitHub already? A post whose answer got lost (a dropped connection) must not go out twice. Matches my own review
+    /// (same text, verdict and commit) or comment (same text), written since the draft was made.
     public func isPosted(_ draft: BackgroundDraft, event: DraftPost.Event, body: String) async throws -> Bool {
         let data: PostedData = try await run(Self.postedQuery, ["id": draft.prID])
         func same(_ text: String?, _ at: Date?) -> Bool {
@@ -209,7 +209,8 @@ extension GitHubClient {
         }
         guard let review = data.node?.viewerLatestReview else { return false }
         let state = switch event { case .comment: "COMMENTED"; case .requestChanges: "CHANGES_REQUESTED"; case .approve: "APPROVED" }
-        return review.state == state && same(review.body, review.submittedAt)
+        // nil: a token without Contents: Read isn't told the commit.
+        return review.state == state && (review.commit?.oid ?? draft.head) == draft.head && same(review.body, review.submittedAt)
     }
 
     private static func plain(_ text: String) -> String {
@@ -327,7 +328,8 @@ struct HeadData: Decodable {
 }
 
 struct PostedData: Decodable {
-    struct Review: Decodable { var state: String?; var body: String?; var submittedAt: Date? }
+    struct Commit: Decodable { var oid: String? }
+    struct Review: Decodable { var state: String?; var body: String?; var submittedAt: Date?; var commit: Commit? }
     struct Comment: Decodable { var body: String?; var createdAt: Date?; var viewerDidAuthor: Bool? }
     struct Node: Decodable { var viewerLatestReview: Review?; var comments: Nodes<Comment>? }
     var node: Node?

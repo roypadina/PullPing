@@ -23,7 +23,8 @@ internal sealed partial class GitHub
         var mine = item.Reviews.LastOrDefault(x => Same(x.Value.Str("author"), account.Login)).Value;
         return new JsonObject
         {
-            ["viewerLatestReview"] = mine is null ? null : new JsonObject { ["state"] = ReviewState(mine), ["body"] = mine.Str("body") ?? "", ["submittedAt"] = mine.Str("submittedAt") }
+            ["viewerLatestReview"] = mine is null ? null : new JsonObject { ["state"] = ReviewState(mine), ["body"] = mine.Str("body") ?? "", ["submittedAt"] = mine.Str("submittedAt"),
+                ["commit"] = mine.Str("commitOid") is { } oid ? new JsonObject { ["oid"] = oid } : null }
         };
     }
 

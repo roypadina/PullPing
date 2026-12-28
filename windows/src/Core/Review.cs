@@ -60,7 +60,7 @@ internal static partial class GraphQL
     internal const string Posted = """
         query Posted($id: ID!) {
           node(id: $id) {
-            ... on PullRequest { viewerLatestReview { state body submittedAt } }
+            ... on PullRequest { viewerLatestReview { state body submittedAt commit { oid } } }
             ... on Issue { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
             ... on Discussion { comments(last: 50) { nodes { body createdAt viewerDidAuthor } } }
           }
@@ -174,8 +174,8 @@ internal sealed partial class GitHubClient
     }
 
     /// <summary>
-    /// Is this draft on GitHub already? A post whose answer got lost (a dropped connection) must not go out twice. Matches my own review or
-    /// comment with the same text (and verdict), written since the draft was made.
+    /// Is this draft on GitHub already? A post whose answer got lost (a dropped connection) must not go out twice. Matches my own review
+    /// (same text, verdict and commit) or comment (same text), written since the draft was made.
     /// </summary>
     internal async Task<bool> IsPosted(BackgroundDraft draft, DraftPost.Event e, string body)
     {
@@ -186,7 +186,8 @@ internal sealed partial class GitHubClient
         if (draft.Action == BackgroundAction.Triage)
             return data.Value?.Comments?.Items.Any(x => x.ViewerDidAuthor == true && Same(x.Body, x.CreatedAt)) ?? false;
         var state = e switch { DraftPost.Event.Comment => "COMMENTED", DraftPost.Event.RequestChanges => "CHANGES_REQUESTED", _ => "APPROVED" };
-        return data.Value?.ViewerLatestReview is { } review && review.State == state && Same(review.Body, review.SubmittedAt);
+        return data.Value?.ViewerLatestReview is { } review && review.State == state
+            && (review.CommitOID ?? draft.Head) == draft.Head && Same(review.Body, review.SubmittedAt);
     }
 
     /// <summary>
@@ -380,7 +381,8 @@ internal sealed record HeadData(string? HeadRefOid, string? State)
 
 internal sealed record PostedData(PostedData.Review? ViewerLatestReview, Nodes<PostedData.Comment>? Comments)
 {
-    internal sealed record Review(string? State, string? Body, DateTimeOffset? SubmittedAt);
+    /// <param name="CommitOID">null: a token without Contents: Read isn't told.</param>
+    internal sealed record Review(string? State, string? Body, DateTimeOffset? SubmittedAt, string? CommitOID);
     internal sealed record Comment(string? Body, DateTimeOffset? CreatedAt, bool? ViewerDidAuthor);
 
     internal static PostedData FromJson(JsonNode? node)
@@ -388,7 +390,8 @@ internal sealed record PostedData(PostedData.Review? ViewerLatestReview, Nodes<P
         static Review ReviewOf(JsonNode? node)
         {
             var o = Json.Object(node);
-            return new(o.Read("state", Json.Text), o.Read("body", Json.Text), o.Read("submittedAt", Json.IsoDate));
+            return new(o.Read("state", Json.Text), o.Read("body", Json.Text), o.Read("submittedAt", Json.IsoDate),
+                o.Read("commit", Json.Object)?.Read("oid", Json.Text));
         }
         static Comment CommentOf(JsonNode? node)
         {

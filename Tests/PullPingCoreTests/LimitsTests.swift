@@ -349,7 +349,8 @@ final class LimitsTests: SettingsCase {
     }
 
     func testAHandWrittenNumberOutOfRangeIsTheNearest() {
-        let a = loaded(rule { $0.limits = ["minutesBetweenRuns": 0, "future": 5] }, nil)
+        let a = loaded(rule { ($0.maxRunsPerPR, $0.limits) = (0, ["minutesBetweenRuns": 0, "future": 5]) }, nil)
+        XCTAssertEqual(a.limit(.maxRunsPerPR), 1)
         XCTAssertEqual(a.limit(.minutesBetweenRuns), 1)
         XCTAssertFalse(a.fits(.minutesBetweenRuns))
         XCTAssertEqual(a.limits?["future"], 5, "a newer version's limit stays")
