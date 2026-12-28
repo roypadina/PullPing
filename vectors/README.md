@@ -1,6 +1,6 @@
 # Vectors
 
-What the core of PullPing answers for a list of inputs. The Mac app (`Sources/PullPingCore`) and the Windows app (`windows/src/Core`) are two engines that must decide, store and say the same. A Swift test builds every case here from the real code and compares it with these files; the tests in `windows/` read the files and compare their own answers.
+What the core of PullPing answers for a list of inputs. The Mac app (`Sources/PullPingCore`) and the Windows app (`src/Core` in [PullPing-Windows](https://github.com/roypadina/PullPing-Windows)) are two engines that must decide, store and say the same. A Swift test builds every case here from the real code and compares it with these files; the tests of the Windows app read the files from here and compare their own answers.
 
 | File | What |
 |---|---|

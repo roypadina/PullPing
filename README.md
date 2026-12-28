@@ -70,6 +70,8 @@ brew install --cask roypadina/tap/pullping
 
 macOS 14 Sonoma or later · Apple Silicon and Intel (universal binary)
 
+Windows version: [PullPing-Windows](https://github.com/roypadina/PullPing-Windows) (no download yet)
+
 ## Install
 
 ### Homebrew

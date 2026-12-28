@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <!-- PullPing knows Claude Code by the name of its program. -->
-    <AssemblyName>claude</AssemblyName>
-    <RootNamespace>PullPing.FakeClaude</RootNamespace>
-  </PropertyGroup>
-</Project>

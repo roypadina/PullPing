@@ -1,7 +1,7 @@
 import XCTest
 @testable import PullPingCore
 
-/// `vectors/*.json`: what this code answers for a list of inputs. The Windows app (`windows/`) reads the same files, so both sides
+/// `vectors/*.json`: what this code answers for a list of inputs. The Windows app (PullPing-Windows) reads the same files, so both sides
 /// decide, store and say the same. Red here = the answers changed: change the C# side too, then write the files again with
 /// `WRITE_VECTORS=1 swift test --filter VectorTests` (`vectors/README.md`).
 final class VectorTests: XCTestCase {
@@ -1126,7 +1126,7 @@ extension JSONValue: ExpressibleByStringInterpolation, ExpressibleByIntegerLiter
     var list: [JSONValue] { if case .array(let a) = self { a } else { [] } }
 }
 
-/// The Windows app says these with its own words (`Words` in `windows/PORTING.md`).
+/// The Windows app says these with its own words (`Words` in PullPing-Windows' `PORTING.md`).
 private func namesTheMac(_ value: JSONValue) -> Bool { compact(value).range(of: #"\b(Mac|macOS|Finder|Homebrew)\b|[Mm]enu [Bb]ar|keychain"#, options: .regularExpression) != nil }
 
 private func replacing(_ value: JSONValue, _ text: String, with other: String) throws -> JSONValue {
