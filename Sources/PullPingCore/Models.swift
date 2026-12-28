@@ -366,6 +366,9 @@ public struct PREvent: Identifiable, Codable, Sendable, Equatable {
     public var bot: Bool?
     /// true = by a bot, where `ignoreBots` does not silence it (a push, a merge, a label): quiet on what I only watch. nil otherwise.
     public var app: Bool?
+    /// true = I did it, from any of my accounts (`Attention.markMine`): never new, and what came before it is read. Apart from `isOwn`,
+    /// which is one account's and decides what alerts. nil otherwise.
+    public var mine: Bool?
     /// The body as plain text, ≤ 400 chars (`PopupText.excerpt`; a mention's paragraph naming me first): the pop-up's quote.
     /// nil for events without text, and on events from before 0.11.0 (the pop-up then shows `summary`).
     public var excerpt: String?

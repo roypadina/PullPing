@@ -13,6 +13,7 @@ struct LookSummary {
     let headline: String
     /// "2 to review · 1 ready to merge": the reasons in full.
     let breakdown: String
+    /// How many items are new, whatever list they are in.
     let new: Int
 
     @MainActor init(store: Store, scope: Scope) {
@@ -26,12 +27,11 @@ struct LookSummary {
         new = store.signals(scope).values.reduce(0) { $0 + $1.new }
     }
 
-    /// "2 min ago · 11 new", "Offline · from 2 min ago"; nil without an account.
+    /// "2 min ago", "Offline · from 2 min ago"; nil without an account. A click on it refreshes, so what is new has a button of its own.
     @MainActor func status(_ store: Store) -> PDStatus? {
         if store.accounts.isEmpty { return nil }
         if store.syncing { return PDStatus("Refreshing…", problem: store.offline) }
         if store.offline { return PDStatus(store.lastPollAt.map { "Offline · from \(relativeAge($0, now: store.now))" } ?? "Offline", problem: true) }
-        let age = store.lastPollAt.map { relativeAge($0, now: store.now) } ?? "Not updated yet"
-        return PDStatus(new > 0 ? "\(age) · \(new) new" : age)
+        return PDStatus(store.lastPollAt.map { relativeAge($0, now: store.now) } ?? "Not updated yet")
     }
 }

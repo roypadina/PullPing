@@ -46,16 +46,6 @@ public struct Signal: Equatable, Sendable {
         Signal(needs: a.needs + b.needs, new: a.new + b.new, newNeeds: a.newNeeds + b.newNeeds)
     }
 
-    /// "3 •", "3", "•"; nil when both are zero. One badge string for menus, segments and tooltips.
-    public var badge: String? {
-        switch (needs > 0, new > 0) {
-        case (true, true): "\(needs) •"
-        case (true, false): "\(needs)"
-        case (false, true): "•"
-        case (false, false): nil
-        }
-    }
-
     /// "3 need you, 2 new"; "" when both are zero. Accessibility text.
     public var spoken: String {
         [needs > 0 ? "\(needs) need you" : nil, new > 0 ? "\(new) new" : nil].compactMap { $0 }.joined(separator: ", ")
@@ -74,7 +64,7 @@ public enum Attention {
         guard isNew(pr, now: now) else { return false }
         guard pr.isWatchedOnly, !reminderDue(pr) else { return true }
         guard pr.everything else { return !pr.isListOnly }
-        return pr.events.contains { !$0.isOwn && $0.at > (pr.lastReadAt ?? .distantPast) && Notify.reason($0, pr: pr, updates: updates) != nil }
+        return news(pr).contains { Notify.reason($0, pr: pr, updates: updates) != nil }
     }
 
     /// One pass: each item adds `needs` (it has a reason in `counting`) and `new` (`isNew`) to its bucket. Muted and hidden
@@ -117,9 +107,38 @@ public enum Attention {
         if let read = pr.lastReadAt, read >= first { pr.lastReadAt = Date(timeIntervalSince1970: (first.timeIntervalSince1970 - 1).rounded(.down)) }
     }
 
-    /// Events by others newer than the last read, at least 1 while marked unread. Baseline marks everything read (Poller).
-    public static func unread(_ pr: TrackedPR) -> Int {
-        max(pr.events.filter { !$0.isOwn && $0.at > (pr.lastReadAt ?? .distantPast) }.count, pr.markedUnread ? 1 : 0)
+    /// How many events are new (`news`), at least 1 while marked unread. Baseline marks everything read (Poller).
+    public static func unread(_ pr: TrackedPR) -> Int { max(news(pr).count, pr.markedUnread ? 1 : 0) }
+
+    /// What is new on it: events by someone else since I last read it here, without the news that is over: what came before I last wrote,
+    /// reviewed, merged, closed or reopened there, pushes my review has seen, and what only asks something while it is open once it is
+    /// closed. Two things stay until they are read: a due reminder, and everything while it is marked unread.
+    /// Pushes, checks and requests carry the time PullPing saw them, so one from just before my action can still be new.
+    static func news(_ pr: TrackedPR) -> [PREvent] {
+        let unread = pr.events.filter { !$0.isOwn && $0.at > (pr.lastReadAt ?? .distantPast) }
+        guard !unread.isEmpty, !pr.markedUnread else { return unread }
+        // "body:": a mention in an item's text, stamped when it was found. My review counts without its event too (dismissed, or long ago).
+        let mine = pr.events.filter { $0.mine == true && acts.contains($0.kind) && !$0.id.hasPrefix("body:") }.map(\.at)
+        let acted = (mine + [pr.myReview?.submittedAt].compactMap { $0 }).max() ?? .distantPast
+        let reviewedHead = pr.myReview?.commitOID == pr.headOID
+        return unread.filter { event in
+            if event.kind == .reminder { return true }
+            return event.mine != true && event.at >= acted  // the same second: rather new than lost
+                && !(event.kind == .newCommits && reviewedHead) && (pr.state == .open || !whileOpen.contains(event.kind))
+        }
+    }
+
+    /// My own actions that show I have seen what came before. Not a push: an agent or a script makes those too.
+    private static let acts: Set<EventKind> = talk.union([.mentioned, .merged, .closed, .reopened])
+    /// Over once the item is merged or closed.
+    private static let whileOpen: Set<EventKind> = [.reviewRequested, .reviewReminder, .newCommits, .readyForReview, .convertedToDraft, .ciPassed, .ciFailed,
+                                                    .conflicts, .readyToMerge]
+
+    /// Marks what I did myself, from any of my accounts (`logins`, lowercased), in what is stored too. Not a request or an assignment: its
+    /// actor is the item's author, whoever made it.
+    static func markMine(_ pr: inout TrackedPR, logins: Set<String>) {
+        for i in pr.events.indices where pr.events[i].mine == nil && ![.reviewRequested, .assigned].contains(pr.events[i].kind)
+            && logins.contains(pr.events[i].actor.lowercased()) { pr.events[i].mine = true }
     }
 
     public static func markRead(_ pr: inout TrackedPR, now: Date) {
@@ -132,11 +151,11 @@ public enum Attention {
     /// someone else, brings that reason back even when later comments, pushes or CI followed. Not `lastReadAt = nil`: that
     /// would revive weeks-old mentions.
     public static func markUnread(_ pr: inout TrackedPR) {
+        let nothingNew = news(pr).isEmpty
         pr.markedUnread = true
         let others = pr.events.filter { !$0.isOwn }
         let reasons = Set<EventKind>([.mentioned, .assigned, .reminder, .issueOpened, .discussionOpened, .pullOpened]).union(mine(pr) ? talk : [])
-        guard let newest = others.filter({ reasons.contains($0.kind) }).map(\.at).max() ?? others.map(\.at).max(),
-              let read = pr.lastReadAt, read >= newest else { return }
+        guard let newest = others.filter({ reasons.contains($0.kind) }).map(\.at).max() ?? others.map(\.at).max(), nothingNew else { return }
         // Whole seconds: the state file stores ISO-8601 dates without fractions.
         pr.lastReadAt = Date(timeIntervalSince1970: (newest.timeIntervalSince1970 - 1).rounded(.down))
     }
@@ -145,7 +164,7 @@ public enum Attention {
     public static func reminderDue(_ pr: TrackedPR) -> Bool { unreadEvent(pr, .reminder) }
 
     static func unreadEvent(_ pr: TrackedPR, _ kind: EventKind) -> Bool {
-        pr.events.contains { $0.kind == kind && !$0.isOwn && $0.at > (pr.lastReadAt ?? .distantPast) }
+        news(pr).contains { $0.kind == kind }
     }
 
     /// Mine to answer: what I opened, issues assigned to me, issues in repositories I watch, discussions I wrote in.
@@ -281,7 +300,7 @@ public enum Attention {
     /// the first match in `NeedReason` order wins, so each item counts once.
     public static func needReason(_ pr: TrackedPR, counting: Set<NeedReason> = Set(NeedReason.counted)) -> NeedReason? {
         guard pr.state == .open, !pr.muted, !pr.hidden else { return nil }
-        let unread = pr.events.filter { !$0.isOwn && $0.at > (pr.lastReadAt ?? .distantPast) }
+        let unread = news(pr)
         let mine = Attention.mine(pr), bucket = bucket(pr)
         let checks: [(NeedReason, Bool)] = [
             (.toReview, bucket == .review),

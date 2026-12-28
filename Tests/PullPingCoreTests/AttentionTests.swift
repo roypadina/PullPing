@@ -414,8 +414,7 @@ final class AttentionTests: XCTestCase {
         XCTAssertEqual(Attention.signals(all, now: t0.addingTimeInterval(60))[.watching], Signal(new: 2), "the snooze ended")
     }
 
-    func testSignalBadgeSpokenAndSum() {
-        XCTAssertEqual([Signal(needs: 3, new: 2), Signal(needs: 3), Signal(new: 2), Signal()].map(\.badge), ["3 •", "3", "•", nil])
+    func testSignalSpokenAndSum() {
         XCTAssertEqual([Signal(needs: 3, new: 2), Signal(needs: 3), Signal(new: 2), Signal()].map(\.spoken),
                        ["3 need you, 2 new", "3 need you", "2 new", ""])
         XCTAssertEqual(Signal(needs: 1, new: 2, newNeeds: 1) + Signal(needs: 2, new: 0), Signal(needs: 3, new: 2, newNeeds: 1))

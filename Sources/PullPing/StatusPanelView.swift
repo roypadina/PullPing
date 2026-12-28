@@ -24,6 +24,8 @@ struct StatusPanelView: View {
     static let fewItems = 5
     /// Decided once per list, so a check that adds or removes an item never opens or closes a group by itself.
     @State private var startsOpen: Bool?
+    /// After a click on the header's "6 new": exactly those items, from every list.
+    @State private var onlyNew: Bool
     @State private var scroll = PDScroll()
     /// The filters' (and banners') height under the header.
     @State private var barHeight: CGFloat = 46
@@ -34,9 +36,10 @@ struct StatusPanelView: View {
     /// Account id, empty = All Accounts; `Store.panelScope` resolves it.
     @AppStorage(DefaultsKey.panelAccount) private var account = ""
 
-    /// `expanded`: rows that start open, the first one selected (renders).
-    init(store: Store, height: CGFloat = Self.size.height, expanded: [String] = []) {
+    /// `expanded`: rows that start open, the first one selected; `onlyNew`: after a click on "6 new" (renders).
+    init(store: Store, height: CGFloat = Self.size.height, expanded: [String] = [], onlyNew: Bool = false) {
         (self.store, self.height) = (store, height)
+        _onlyNew = State(initialValue: onlyNew)
         _expanded = State(initialValue: Set(expanded))
         _selection = State(initialValue: Set(expanded.prefix(1)))
     }
@@ -49,7 +52,10 @@ struct StatusPanelView: View {
                 VStack(spacing: 0) {
                     let summary = LookSummary(store: store, scope: scope)
                     PDHeader(summary.headline, counts: summary.counts, tip: summary.breakdown, status: summary.status(store), scroll: scroll, refresh: { if !store.syncing { store.refresh() } }) {
-                        accountPicker(scope)
+                        HStack(spacing: 8) {
+                            accountPicker(scope)
+                            if summary.new > 0 || onlyNew { newButton(summary.new) }
+                        }
                     } more: {
                         moreButton
                     }
@@ -73,6 +79,7 @@ struct StatusPanelView: View {
     @ViewBuilder private func accountPicker(_ scope: Scope) -> some View {
         if store.accounts.count > 1 {
             let scopes = (store.settings.inboxLayout == .unified ? [("All", Scope.all)] : []) + store.accounts.map { ($0.displayName, Scope.account($0.id)) }
+            let elsewhere = scope != .all && store.accounts.contains { .account($0.id) != scope && store.signals(.account($0.id)).values.contains { $0.new > 0 } }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 2) {
                     ForEach(scopes, id: \.1) { name, option in segment(name, option, chosen: option == scope) }
@@ -82,7 +89,7 @@ struct StatusPanelView: View {
                     let menu = NSMenu()
                     for (name, option) in scopes {
                         let signal = store.signals(option).values.reduce(Signal(), +)
-                        let item = ClosureMenuItem(title: signal.badge.map { "\(name) \($0)" } ?? name) { account = option.key }
+                        let item = ClosureMenuItem(title: signal.spoken.isEmpty ? name : "\(name) · \(signal.spoken)") { account = option.key }
                         item.state = option == scope ? .on : .off
                         menu.addItem(item)
                     }
@@ -91,9 +98,10 @@ struct StatusPanelView: View {
                     HStack(spacing: 3) {
                         Text(verbatim: scopes.first { $0.1 == scope }?.0 ?? "").font(PDType.heading).foregroundStyle(theme.accent)
                         Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
+                        if elsewhere { Circle().fill(theme.accent).frame(width: 5, height: 5) }  // the menu says where
                     }
                 }
-                .pdTip("Choose whose items to show").accessibilityLabel("Account")
+                .pdTip("Choose whose items to show").accessibilityLabel("Account").accessibilityValue(elsewhere ? "Something new in another account" : "")
             }
         } else {
             Text(verbatim: "PullPing" + (store.accounts.first.map { " · \($0.displayName)" } ?? "")).font(PDType.heading).foregroundStyle(theme.accent)
@@ -121,6 +129,27 @@ struct StatusPanelView: View {
         .pdTip([option == .all ? "Show all accounts" : "Show \(name) only", failed, signal.spoken].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ". "))
         .accessibilityLabel([name, failed ?? "", signal.spoken].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// "6 new", beside the account: shows exactly those, from every list and repository; again: back to the list.
+    private func newButton(_ count: Int) -> some View {
+        Button {
+            onlyNew.toggle()
+            if onlyNew { store.panelRepoFilter = "" }
+            listFocused = true
+        } label: {
+            HStack(spacing: 4) {
+                if !onlyNew { Circle().fill(theme.accent).frame(width: 5, height: 5) }
+                Text(verbatim: "\(count) new").font(PDType.font(11.5, .bold)).fixedSize()
+            }
+            .foregroundStyle(onlyNew ? theme.onAccent : theme.ink)
+            .padding(.horizontal, 8).frame(height: 24)
+            .background(Capsule().fill(onlyNew ? theme.accent : theme.surface.opacity(0.65))).contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .pdTip(onlyNew ? "Back to the list" : "Show what is new, from every list")
+        .accessibilityLabel("\(count) new").accessibilityHint(onlyNew ? "Goes back to the list" : "Shows them, from every list")
+        .accessibilityAddTraits(onlyNew ? .isSelected : [])
     }
 
     private var moreButton: some View {
@@ -153,8 +182,29 @@ struct StatusPanelView: View {
                 }
                 .font(PDType.font(12, .bold)).foregroundStyle(theme.secondaryInk).padding(.horizontal, 4)
             }
+            newStrip(sections(scope, repo: repo))
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
+    }
+
+    /// Over a list with news: how much of it is new, and one click to have read it all. Not over Needs Me: reading takes items off that list.
+    @ViewBuilder private func newStrip(_ sections: [ListSection]) -> some View {
+        let new = Set(sections.flatMap(\.prs).filter { Attention.isNew($0, now: store.now) }.map(\.id))
+        if !new.isEmpty && (onlyNew || filter != .needsMe) {
+            HStack(spacing: 6) {
+                Circle().fill(theme.accent).frame(width: 7, height: 7).accessibilityHidden(true)
+                Text(verbatim: onlyNew ? "Only what is new" : "\(new.count) new in \(filter.title)").foregroundStyle(theme.ink)
+                Spacer(minLength: 4)
+                Button("Mark All as Read") {
+                    store.markRead(new)
+                    onlyNew = false
+                }
+                .buttonStyle(.plain).foregroundStyle(theme.accent)
+                .pdTip(new.count == 1 ? "Mark it as read" : "Mark these \(new.count) as read")
+                if onlyNew { Button("Show All") { onlyNew = false }.buttonStyle(.plain).foregroundStyle(theme.accent).padding(.leading, 8).pdTip("Back to the list") }
+            }
+            .font(PDType.font(12, .bold)).padding(.horizontal, 4)
+        }
     }
 
     /// As many filters as fit one line, the chosen one always; the rest, and Repository, behind More.
@@ -171,11 +221,11 @@ struct StatusPanelView: View {
                     ForEach(Array(chips), id: \.self) { chip($0, counts[$0] ?? 0, map) }
                     PDMenuButton {
                         FilterMenu.make(filters: shown, map: map, current: filter, repos: store.repos(scope), repo: repo,
-                                        select: { choose($0) }, selectRepo: { store.panelRepoFilter = $0 })
+                                        select: { choose($0) }, selectRepo: { store.panelRepoFilter = $0; onlyNew = false })
                     } label: {
                         PDChip("More", new: rest.contains { $0.signal(map).new > 0 }, chevron: true)
                     }
-                    .pdTip("More lists: " + (rest.map(\.title) + ["Repository"]).joined(separator: ", "))
+                    .pdTip("More lists: " + (rest.map { FilterMenu.title($0, $0.signal(map)) } + ["Repository"]).joined(separator: ", "))
                     .accessibilityLabel("More filters")
                     .accessibilityValue(rest.filter { $0.signal(map).new > 0 }.map { "new activity in \($0.title)" }.joined(separator: ", "))
                 }
@@ -187,17 +237,18 @@ struct StatusPanelView: View {
     private func chip(_ option: Filter, _ count: Int, _ map: [Bucket: Signal]) -> some View {
         let signal = option.signal(map), loading = count == 0 && store.firstSync.contains(where: store.panelScope(account).covers)  // "0" would read as "found nothing"
         return Button { choose(option) } label: {
-            PDChip(LookText.chip(option, count), count: loading ? nil : count, chosen: option == filter, new: signal.new > 0)
+            PDChip(LookText.chip(option, count), count: loading ? nil : count, chosen: option == filter && !onlyNew, new: signal.new > 0)
         }
         .buttonStyle(.plain)
         .pdTip("Show \(option.title)" + (signal.spoken.isEmpty ? "" : ": \(signal.spoken)"))
         .accessibilityLabel(option.title)
         .accessibilityValue(["\(count) \(count == 1 ? "item" : "items")", signal.spoken].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityAddTraits(option == filter ? .isSelected : [])
+        .accessibilityAddTraits(option == filter && !onlyNew ? .isSelected : [])
     }
 
     private func choose(_ option: Filter) {
         filter = option
+        onlyNew = false
         listFocused = true
     }
 
@@ -221,8 +272,15 @@ struct StatusPanelView: View {
     // MARK: List
 
     /// The filter's sections, of one repository (`repo`) or all; Needs Me adds what waits on others and what I reviewed, collapsed.
+    /// `onlyNew`: what is new, under the names of its lists. In Watching and Closed, which are nobody's queue, new items come first.
     private func sections(_ scope: Scope, repo: String?) -> [ListSection] {
+        func isNew(_ pr: TrackedPR) -> Bool { Attention.isNew(pr, now: store.now) }
+        if onlyNew {
+            let new = Dictionary(grouping: store.prs.filter { scope.matches($0) && isNew($0) }, by: Filter.home)
+            return Filter.allCases.compactMap { list in new[list].map { ListSection(title: list.title, prs: $0) } }
+        }
         let main = filter.sections(store.prs(scope, filter, repo: repo))
+        if [.watching, .closed].contains(filter) { return main.map { ListSection(title: $0.title, prs: $0.prs.filter(isNew) + $0.prs.filter { !isNew($0) }) } }
         guard filter == .needsMe else { return main }
         let listed = Set(main.flatMap(\.prs).map(\.id))  // one that waits and has news for me is above already: never twice, the arrows walk by id
         func rest(_ from: Filter, _ title: String) -> ListSection {
@@ -390,8 +448,8 @@ struct StatusPanelView: View {
     }
 }
 
-/// The filter menu: the number = need you (a menu-item badge), a coloured dot = new, the words in the tooltip. AppKit, so
-/// both always render (SwiftUI's `.badge` on menu options dropped some) and `PDMenuButton` can open it after the click.
+/// The filter menu: the number = need you (a menu-item badge), "Closed · 6 new" in words: macOS 27 leaves menu icons out, so an icon
+/// may never be the only place that says something. AppKit, so both always render (SwiftUI's `.badge` on menu options dropped some) and `PDMenuButton` can open it after the click.
 /// Then Repository ▸ (the scope's `repos`, `repo` checked; "" = All Repositories) while there is a choice to make.
 enum FilterMenu {
     @MainActor static func make(filters: [Filter], map: [Bucket: Signal], current: Filter, repos: [String], repo: String?,
@@ -399,8 +457,8 @@ enum FilterMenu {
         let menu = NSMenu()
         for option in filters {
             let signal = option.signal(map)
-            let item = ClosureMenuItem(title: option.title) { select(option) }
-            item.image = icon(option.symbol, dot: signal.new > 0)
+            let item = ClosureMenuItem(title: title(option, signal)) { select(option) }
+            item.image = NSImage(systemSymbolName: option.symbol, accessibilityDescription: nil)
             item.state = option == current ? .on : .off
             if signal.needs > 0 { item.badge = NSMenuItemBadge(count: signal.needs) }
             item.toolTip = signal.spoken
@@ -422,25 +480,6 @@ enum FilterMenu {
         return menu
     }
 
-    /// The option's symbol; with new activity, an accent dot on its top-right corner (drawn per appearance, so not a
-    /// template: the menu would tint the dot too).
-    static func icon(_ symbol: String, dot: Bool) -> NSImage? {
-        guard let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) else { return nil }
-        guard dot else { return base }
-        let image = NSImage(size: base.size, flipped: false) { rect in
-            base.draw(in: rect)
-            NSColor.labelColor.set()
-            rect.fill(using: .sourceAtop)
-            let dot = NSRect(x: rect.maxX - 6, y: rect.maxY - 6, width: 6, height: 6)
-            let cg = NSGraphicsContext.current?.cgContext
-            cg?.setBlendMode(.clear)  // a gap around the dot, so it reads apart from the glyph
-            NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
-            cg?.setBlendMode(.normal)
-            NSColor.controlAccentColor.setFill()
-            NSBezierPath(ovalIn: dot).fill()
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }
+    /// "Closed", "Closed · 6 new".
+    static func title(_ option: Filter, _ signal: Signal) -> String { signal.new > 0 ? "\(option.title) · \(signal.new) new" : option.title }
 }

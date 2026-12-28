@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **"6 new" in the panel is a button**: it shows exactly those items, from every list. A list with news has a line on top with their number and **Mark All as Read**; in Closed and Watching the new ones come first.
+
+### Changed
+- **News that is over is no longer new.** A review request, push or check on a pull request that is merged or closed counts as read, and so does everything from before your own last comment, review, merge or close there, on GitHub or in PullPing, from any of your accounts. What somebody writes after that is new, a reminder stays until you read it, and Mark as Unread always wins. Items you already have are put right at the first check after the update, without notifications.
+
+### Fixed
+- **You can see where the dot on More comes from.** macOS 27 leaves the icons out of menus, and the dot was drawn into the icon. The menu now says it in words, "Closed · 6 new", apart from the number of items that need you. The account menu does the same.
+
 ## [0.18.0] - 2026-12-28
 
 ### Added

@@ -260,15 +260,15 @@ final class ScreenshotRenderTests: XCTestCase {
         XCTAssertEqual(Set(NeedReason.countOrder), Set(NeedReason.counted).subtracting([.reminder]))
     }
 
-    /// The status panel's filter menu (`FilterMenu`, AppKit): the number = need you as a count badge, a dot on the icon for
-    /// new, the words in the tooltip, the current filter checked.
+    /// The status panel's filter menu (`FilterMenu`, AppKit): the number = need you as a count badge, what is
+    /// new in the title (macOS 27 shows no menu icons), the words in the tooltip, the current filter checked.
     @MainActor func test_filterMenuBadges() {
         let store = Fixtures.sampleStore()
         let map = store.signals(.all)
         let menu = FilterMenu.make(filters: Filter.allCases, map: map, current: .reviews, repos: ["octo-org/widgets"], repo: nil, select: { _ in }, selectRepo: { _ in })
-        XCTAssertEqual(menu.items.map(\.title), Filter.allCases.map(\.title), "one repository: no Repository submenu")
+        XCTAssertEqual(menu.items.map(\.title), ["Needs Me · 8 new", "My Pull Requests · 2 new", "Reviews · 2 new", "Issues · 2 new", "Discussions · 2 new",
+                                                 "Watching · 2 new", "Closed · 1 new", "Muted & Dismissed"], "one repository: no Repository submenu")
         XCTAssertEqual(menu.items.map { $0.badge?.itemCount ?? 0 }, Filter.allCases.map { $0.signal(map).needs })
-        XCTAssertEqual(menu.items.map { $0.image?.isTemplate == false }, Filter.allCases.map { $0.signal(map).new > 0 }, "dot icons only for new")
         XCTAssertEqual(menu.items.map { $0.toolTip ?? "" }, Filter.allCases.map { $0.signal(map).spoken })
         XCTAssertEqual(menu.items.map { $0.state == .on }, Filter.allCases.map { $0 == .reviews })
         // Two or more repositories, or one chosen: a separator, then Repository ▸ with All Repositories first.

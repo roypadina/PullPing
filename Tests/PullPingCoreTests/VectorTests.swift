@@ -475,6 +475,89 @@ final class VectorTests: XCTestCase {
         return pr
     }
 
+    // MARK: What is new
+
+    /// Each item with the ids that are new on it. "dana" and "dana-work" are my accounts; the item is the first one's.
+    func testAttention() throws {
+        typealias V = VectorTests
+        func item(_ events: [PREvent], _ change: (inout TrackedPR) -> Void = { _ in }) -> TrackedPR {
+            V.pull("PR_1", 12) { $0.roles = [.reviewer]; $0.events = events; change(&$0) }
+        }
+        func merged(_ pr: inout TrackedPR) { (pr.state, pr.closedAt) = (.merged, t0.addingTimeInterval(3600)) }
+        func issue(_ pr: inout TrackedPR) { (pr.isIssue, pr.roles, pr.headOID) = (true, [.commenter], "") }
+        let asked = V.event("rr", .reviewRequested, 1), pushed = V.event("head", .newCommits, 2), said = V.event("said", .comment, 3), mention = V.event("mention", .mentioned, 3)
+        let mine = V.event("mine", .comment, 5, by: "dana", own: true), later = V.event("later", .comment, 7), reminder = V.event("remind", .reminder, 3, by: "PullPing")
+        func read(_ minutes: Double) -> (inout TrackedPR) -> Void { { $0.lastReadAt = t0.addingTimeInterval(minutes * 60) } }
+        let list: [(String, TrackedPR, [String])] = [
+            ("open: a review request, a push and a comment", item([asked, pushed, said]), ["rr", "head", "said"]),
+            ("open: read since", item([asked, said, later], read(4)), ["later"]),
+            ("merged: a review request and a push are over", item([asked, pushed], merged), []),
+            ("closed without a merge: the same", item([asked, pushed]) { $0.state = .closed }, []),
+            ("merged: checks, conflicts, ready and draft are over", item([V.event("ci", .ciFailed, 1, by: "CI"), V.event("ok", .ciPassed, 2, by: "CI"), V.event("dirty", .conflicts, 3, by: "CI"),
+                                                                  V.event("ready", .readyToMerge, 4, by: "CI"), V.event("draft", .convertedToDraft, 5), V.event("undraft", .readyForReview, 6)], merged), []),
+            ("merged by someone else: the merge and the comment are news", item([asked, said, V.event("merge", .merged, 6)], merged), ["said", "merge"]),
+            ("a comment after it closed is new", item([asked, pushed, V.event("merge", .merged, 5, by: "dana", own: true), later], merged), ["later"]),
+            ("merged by me: everything before is read", item([asked, said, mention, V.event("merge", .merged, 5, by: "dana", own: true)], merged), []),
+            ("reopened: what it asks is new again", item([asked, V.event("close", .closed, 2), V.event("open", .reopened, 3)]), ["rr", "close", "open"]),
+            ("answered with a comment", item([said, mine]), []),
+            ("answered, then someone else wrote", item([said, mine, later]), ["later"]),
+            ("a mention I answered", item([mention, mine], issue), []),
+            ("a mention after my answer", item([mine, V.event("mention", .mentioned, 6)], issue), ["mention"]),
+        ] + [EventKind.reviewApproved, .reviewChangesRequested, .reviewCommented, .closed, .reopened].map { kind in
+            ("my \(kind.rawValue) reads what came before", item([said, V.event("mine", kind, 5, by: "dana", own: true), later]), ["later"])
+        } + [EventKind.newCommits, .retitled, .labeled, .readyForReview].map { kind in
+            ("my \(kind.rawValue) reads nothing", item([said, V.event("mine", kind, 5, by: "dana", own: true)]), ["said"])
+        } + [
+            ("someone answered in the same second as me", item([mine, V.event("tie", .comment, 5)]), ["tie"]),
+            ("a mention in a text of my other account is no answer", item([V.event("mention", .mentioned, 3), V.event("body:PR_1", .mentioned, 6, by: "dana-work")], issue), ["mention"]),
+            ("a dismissed review reads what came before", item([said, later]) { $0.myReview = MyReview(state: "DISMISSED", commitOID: "b2", submittedAt: t0.addingTimeInterval(300)) }, ["later"]),
+            ("my other account answered", item([said, V.event("work", .comment, 5, by: "Dana-Work")]), []),
+            ("my other account wrote last: that is not news", item([V.event("work", .comment, 5, by: "dana-work")]), []),
+            ("my other account pushed: not news, and reads nothing", item([said, V.event("work", .newCommits, 5, by: "dana-work")]), ["said"]),
+            ("my other account's pull request asks for my review", item([V.event("rr", .reviewRequested, 5, by: "dana-work")]), ["rr"]),
+            ("my other account's issue is assigned to me", item([V.event("assign", .assigned, 5, by: "dana-work")], issue), ["assign"]),
+            ("a push my review has seen", item([pushed]) { $0.myReview = MyReview(state: "APPROVED", commitOID: "a1", submittedAt: t0) }, []),
+            ("a push after my review", item([pushed]) { $0.myReview = MyReview(state: "APPROVED", commitOID: "b2", submittedAt: t0) }, ["head"]),
+            ("a push after a review whose commit is gone", item([pushed]) { $0.myReview = MyReview(state: "APPROVED", commitOID: nil, submittedAt: t0) }, ["head"]),
+            ("a reminder stays after my comment", item([said, reminder, mine]), ["remind"]),
+            ("a reminder stays on a merged one", item([asked, reminder], merged), ["remind"]),
+            ("a reminder that was read", item([reminder], read(4)), []),
+            ("marked unread wins over my comment", item([said, mine]) { $0.markedUnread = true }, ["said"]),
+            ("marked unread wins on a merged one", item([asked, pushed]) { merged(&$0); $0.markedUnread = true }, ["rr", "head"]),
+            ("marked unread with no event", item([]) { $0.markedUnread = true }, []),
+            ("muted: the item's own dot stays", item([said]) { $0.muted = true }, ["said"]),
+            ("muted and merged: over", item([asked]) { merged(&$0); $0.muted = true }, []),
+            ("dismissed", item([said]) { $0.hidden = true }, ["said"]),
+            ("snoozed", item([said]) { $0.snoozedUntil = t0.addingTimeInterval(86_400) }, ["said"]),
+            ("history from before it was tracked reads too", item([said]) { pr in
+                var old = V.event("old", .comment, 5, by: "dana", own: true); old.seeded = true; pr.events.append(old) }, []),
+            ("a silent bot is not me", item([said]) { pr in
+                var bot = V.event("bot", .comment, 5, by: "helper", own: true); bot.bot = true; pr.events.append(bot) }, ["said"]),
+            ("a discussion closed by nobody known is not me", item([said, V.event("close", .closed, 5, by: "someone", own: true)]) { ($0.isDiscussion, $0.state, $0.roles) = (true, .closed, [.commenter]) }, ["said"]),
+            ("mine: a comment I answered needs nothing", item([said, mine]) { $0.roles = [.author]; $0.reviewDecision = "REVIEW_REQUIRED" }, []),
+            ("mine: a comment I only pushed after still waits", item([said, V.event("mine", .newCommits, 5, by: "dana", own: true)]) { $0.roles = [.author]; $0.reviewDecision = "REVIEW_REQUIRED" }, ["said"]),
+        ]
+        let now = t0.addingTimeInterval(7200)
+        func answer(_ pr: TrackedPR) -> JSONValue {
+            ["new": .array(Attention.news(pr).map { .string($0.id) }), "dot": .bool(Attention.unread(pr) > 0), "counts": .bool(Attention.isNew(pr, now: now)),
+             "needs": Attention.needReason(pr).map { .string($0.rawValue) } ?? .null]
+        }
+        try check("attention", "What is new on an item (Attention.news, by id) after my logins are marked (markMine): `dot` the row's own, `counts` in the lists' numbers, `needs` why it needs me. `unread`: the same after Mark as Unread, with the read mark it sets.",
+                  list.map { name, item, new in
+            var pr = item
+            Attention.markMine(&pr, logins: ["dana", "dana-work"])
+            XCTAssertEqual(Attention.news(pr).map(\.id), new, name)
+            var unread = pr
+            Attention.markUnread(&unread)
+            XCTAssertTrue(Attention.unread(unread) > 0, "\(name): Mark as Unread always wins")
+            var read = pr
+            Attention.markRead(&read, now: now)
+            XCTAssertEqual(Attention.unread(read), 0, "\(name): and reading ends it")
+            return Case(name, ["item": tree(item), "logins": ["dana", "dana-work"], "now": .string(iso(now))],
+                        object(["is": answer(pr), "unread": answer(unread), "readMark": unread.lastReadAt.map { .string(iso($0)) }]))
+        })
+    }
+
     // MARK: The matcher
 
     func testMatcher() throws {
@@ -1024,7 +1107,7 @@ final class VectorTests: XCTestCase {
         (pr.autoMerge, pr.roles, pr.updatedAt, pr.closedAt, pr.createdAt, pr.lastSeenAt) = (true, [.reviewer, .assigned, .mentioned], t0, t0, t0, t0)
         pr.seenEventIDs = ["IC_1", "head:abc1234"]
         var event = PREvent(id: "IC_1", prID: "PR_1", kind: .reviewCommented, actor: "claude", at: t0, summary: "Hi", url: URL(string: "https://github.com/octo-org/widgets/pull/12#issuecomment-1"), isOwn: true)
-        (event.seeded, event.bot, event.app, event.excerpt, event.path) = (true, true, true, "Hi there", "src/App.swift")
+        (event.seeded, event.bot, event.app, event.mine, event.excerpt, event.path) = (true, true, true, true, "Hi there", "src/App.swift")
         pr.events = [event]
         (pr.lastReadAt, pr.muted, pr.snoozedUntil, pr.lastReminderAt, pr.hidden, pr.remindAt) = (t0, true, t0, t0, true, t0)
         (pr.markedUnread, pr.watched, pr.foundByList, pr.everything, pr.mutedByRepo) = (true, true, true, true, true)

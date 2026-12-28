@@ -128,11 +128,16 @@ final class LookTests: XCTestCase {
         override var canBecomeKey: Bool { true }
     }
 
-    private func open(_ store: Store) -> NSWindow {
+    private func open(_ store: Store, _ filter: Filter = .needsMe, onlyNew: Bool = false) -> NSWindow {
         let suite = "PullPing.LookTests", defaults = UserDefaults(suiteName: suite)!  // one name: a removed domain still leaves its file
         defaults.removePersistentDomain(forName: suite)
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        let host = NSHostingView(rootView: StatusPanelView(store: store).defaultAppStorage(defaults))
+        // Registered, not written: test processes that run side by side share the file.
+        defaults.register(defaults: [DefaultsKey.panelFilter: filter.rawValue])
+        addTeardownBlock {
+            defaults.removePersistentDomain(forName: suite)
+            defaults.register(defaults: [DefaultsKey.panelFilter: Filter.needsMe.rawValue])
+        }
+        let host = NSHostingView(rootView: StatusPanelView(store: store, onlyNew: onlyNew).defaultAppStorage(defaults))
         host.frame = NSRect(origin: .zero, size: StatusPanelView.size)
         let window = KeyWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -169,6 +174,30 @@ final class LookTests: XCTestCase {
         for _ in 0..<3 { press(window, down, code: 125, .function) }
         press(window, "m", code: 46)
         XCTAssertEqual(muted(store), ["PR_8"], "the third row is the group's")
+    }
+
+    /// The header's "N new" and the list behind it are the same items, whatever list they are in; not the muted, dismissed and snoozed ones.
+    func test_onlyNewListsWhatTheHeaderCounts() {
+        store.snooze(["PR_1"], .hour1)
+        let new = Set(store.tracked.prs.values.filter { Attention.isNew($0, now: store.now) }.map(\.id))
+        XCTAssertEqual(LookSummary(store: store, scope: .all).new, new.count)
+        XCTAssertTrue(new.contains("I_2") && new.isDisjoint(with: ["PR_1", "PR_6", "PR_16"]), "\(new.sorted())")
+        let window = open(store, onlyNew: true)
+        XCTAssertTrue(window.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil) ?? false)
+        settle()
+        press(window, "m", code: 46)
+        XCTAssertEqual(muted(store), new)
+    }
+
+    /// Closed: a new item is the first row, however old.
+    func test_newItemsComeFirstInClosed() {
+        store.markRead(Set(store.tracked.prs.keys))
+        store.setTracked { $0.prs["I_3"]!.updatedAt = Date(timeIntervalSince1970: 0); $0.prs["I_3"]!.markedUnread = true }
+        XCTAssertNotEqual(Filter.closed.sections(store.prs(.all, .closed)).flatMap(\.prs).first?.id, "I_3")
+        let window = open(store, .closed)
+        press(window, down, code: 125, .function)
+        press(window, "m", code: 46)
+        XCTAssertEqual(muted(store), ["I_3"])
     }
 
     /// Arrows walk the list from the top without a click, ⇧ extends, and the letter keys act on the selection (M mutes).

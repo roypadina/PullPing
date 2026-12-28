@@ -137,6 +137,7 @@ public actor Poller {
                 report.events += result.events
             }
         }
+        store.markMine(logins: ownLogins)
         report.finishedAt = now()
         return report
     }

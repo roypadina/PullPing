@@ -61,6 +61,26 @@ final class PollerTests: XCTestCase {
         XCTAssertEqual(Attention.unread(store.state.prs["PR_2"]!), 1)
     }
 
+    /// State from before 0.19: closed items with an old review request and pushes, answered from either account. The next check makes them
+    /// read, without an event for anyone, and what somebody wrote after that stays new.
+    func testOldNewsIsReadAfterAnUpdateAndAlertsNobody() async throws {
+        seed()
+        let poller = poller(), work = Account(login: "Dana-Work", enabled: false)
+        _ = try await polled(poller)
+        func event(_ id: String, _ kind: EventKind, _ minutes: Double, by actor: String, own: Bool = false) -> PREvent {
+            PREvent(id: id, prID: "PR_2", kind: kind, actor: actor, at: t0.addingTimeInterval(minutes * 60), summary: "", url: nil, isOwn: own)
+        }
+        store.update { state in
+            state.prs["PR_2"]!.events = [event("rr", .reviewRequested, 1, by: "bob"), event("IC_1", .comment, 2, by: "alice"), event("IC_2", .comment, 3, by: "dana-work")]
+            state.prs["PR_1"]!.events = [event("IC_3", .comment, 1, by: "alice"), event("IC_4", .comment, 2, by: "dana", own: true), event("IC_5", .comment, 3, by: "alice")]
+        }
+        XCTAssertEqual(["PR_1", "PR_2"].map { Attention.unread(store.state.prs[$0]!) }, [2, 3])
+        clock.now = t0.addingTimeInterval(600)
+        let report = await poller.pollAll(accounts: [account, work], reason: .timer)
+        XCTAssertEqual(report.events, [])
+        XCTAssertEqual(["PR_1", "PR_2"].map { Attention.unread(store.state.prs[$0]!) }, [1, 0])
+    }
+
     /// GitHub refuses part of a refresh (a fine-grained or GitHub App token without a permission): the rest is used, no backoff.
     func testMissingPermissionKeepsPartialData() async throws {
         seed()

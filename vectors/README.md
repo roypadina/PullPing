@@ -10,6 +10,7 @@ What the core of PullPing answers for a list of inputs. The Mac app (`Sources/Pu
 | `codec-live-activity.json` | files of the live folder, activity lines, requests, drafts |
 | `texts.json` | every built-in prompt, note, frame, label and notice by a key |
 | `matcher.json` | which rules a check starts, offers, queues or skips, and why |
+| `attention.json` | what is new on an item, what counts and what needs me |
 | `text-rules.json` | cleaning, cutting, placeholders, valid names, references, mentions, pop-up text |
 | `prompts.json` | whole prompts, delivery lines and event ids |
 | `settings-catalog.json` | every setting with its type, allowed values, default and help, and checked values |

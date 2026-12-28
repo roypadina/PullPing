@@ -70,4 +70,15 @@ extension StateStore {
         guard !changed.isEmpty else { return }
         update { state in for id in changed { state.prs[id]?.everything.toggle() } }
     }
+
+    /// `Attention.markMine` on everything stored, after every check: what a check brought, and what is from before 0.19.
+    func markMine(logins: Set<String>) {
+        let marked = state.prs.values.compactMap { old -> TrackedPR? in
+            var pr = old
+            Attention.markMine(&pr, logins: logins)
+            return pr == old ? nil : pr
+        }
+        guard !marked.isEmpty else { return }
+        update { state in for pr in marked where state.prs[pr.id] != nil { Attention.markMine(&state.prs[pr.id]!, logins: logins) } }
+    }
 }
