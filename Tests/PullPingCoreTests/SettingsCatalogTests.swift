@@ -406,7 +406,7 @@ final class SettingsCatalogTests: SettingsCase {
         "defaults.usageDataFirstSeen": "state", "defaults.usageDataLastReport": "a copy of the last report", "defaults.usageDataRunning": "state",
         "defaults.supportInstallDate": "card state", "defaults.supportUpdatesPinged": "card state", "defaults.supportUpdatesQuiet": "card state",
         "defaults.supportPRsMerged": "card state", "defaults.supportAgentRuns": "card state", "defaults.supportPrompt": "card state",
-        "defaults.feedbackPrompt": "card state", "defaults.feedbackEndpoint": "a developer's override",
+        "defaults.feedbackPrompt": "card state", "defaults.feedbackDraft": "a report not sent yet", "defaults.feedbackEndpoint": "a developer's override",
         "defaults.SUSkippedVersion": "Sparkle's state", "defaults.SUSkippedMajorVersion": "Sparkle's state",
     ]
 
