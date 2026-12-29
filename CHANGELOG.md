@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-29
+
 ### Added
 - **"6 new" in the panel is a button**: it shows exactly those items, from every list. A list with news has a line on top with their number and **Mark All as Read**; in Closed and Watching the new ones come first.
 

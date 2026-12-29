@@ -70,6 +70,10 @@ enum GuideApp {
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
     /// standard page that points existing users at the tour.
     static let news: [GuidePage] = [
+        GuidePage(news: "new-items", introduced: "0.19.0",
+                  title: "See exactly what is new",
+                  text: "The panel's header says how many items are new. Click it for exactly those, from every list, with Mark All as Read. News that is over, such as a review request on a merged pull request, is no longer new.",
+                  picture: "The panel after a click on 2 new: Only what is new, with Mark All as Read and Show All, over two items.", art: .newItems, guide: "menu-bar"),
         GuidePage(news: "limits", introduced: "0.18.0",
                   title: "Set how often an agent runs",
                   text: "Settings › Automations › Limits has them all: runs per pull request, time between runs, failed starts and more. Settings › Rules gives a rule numbers of its own. With No limit, every matching event starts an agent.",
@@ -102,10 +106,6 @@ enum GuideApp {
                   title: "A rule can wait before it starts",
                   text: "Wait before starting, in the rule editor, holds an automatic run for minutes, hours or up to 7 days. Then it starts only if the pull request still asks for it. Run Now and Cancel are on its pop-up and in its details.",
                   picture: "A review request whose pop-up says when its automation starts, with Run Now and Cancel.", art: .ruleDelay, guide: "agents"),
-        GuidePage(news: "rules-wait", introduced: "0.14.0", updated: "0.15.0", changed: "New events now go into the session that is already open.",
-                  title: "Events reach your open session",
-                  text: "A new event goes straight into the open session for its pull request; a closed one is resumed. A notice says when a question is open there or it cannot be reached, with Retry or Handle with Another Session. Needs the plugin.",
-                  picture: "The Handle with Agent switch, and a notification with a Handle with Agent button.", art: .agents),
         GuidePage(news: "open-without-showing", introduced: "0.14.0",
                   title: "Open without showing",
                   text: "Automatic runs open their session without bringing its app forward. The eye button on a pop-up and Open Without Showing in the menus do the same for a click. Settings › Automations › Automatic runs can show it instead.",
@@ -114,15 +114,15 @@ enum GuideApp {
                   title: "No access to your code needed",
                   text: "A fine-grained token now works without Contents: Read, and PullPing still knows your own pushes and the commit you reviewed. You can remove that permission from your token. Classic tokens work as before.",
                   picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts, guide: "accounts"),
-        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.18.0", changed: "Lists the fixes in this update",
+        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.19.0", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "An opened pop-up shows the whole title and quote. A draft is not posted twice when the connection drops while you post it. A background review works with a token that can't read your code; All Release Notes has the rest.",
+                  text: "The panel's More menu says which list has something new, such as Closed · 6 new. With two accounts, a review asked of your team is told once, and one asked of you by name is always told. All Release Notes has the rest.",
                   picture: "A notification panel: a review request.", art: .notifications)
     ]
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupLadder, openWithoutShowing, discussion, merged, ruleDelay, waitingReply, repositories, limits }
+enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupLadder, openWithoutShowing, newItems, discussion, merged, ruleDelay, waitingReply, repositories, limits }
 
 /// One page's picture: PullPing's own rows and notification panels with made-up pull requests, or a drawn copy of a
 /// menu, the sidebar or a form with the app's real labels. Never the user's accounts or pull requests, inert, fits 512 × 250.
@@ -139,6 +139,7 @@ struct GuidePicture: View {
         case .remindMe: remindMe
         case .agents: agents
         case .openWithoutShowing: panel(Self.review, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])
+        case .newItems: newItems
         case .discussion: panel(Self.question)
         case .merged: panel(Self.mergedByOther)
         case .ruleDelay: panel(Self.review, starts: (RunLine(phase: .waiting, text: "Starts at 14:30 · Review for me"), [
@@ -235,6 +236,35 @@ struct GuidePicture: View {
             .background(Theme.look.window)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.look.stroke))
+    }
+
+    private var newItems: some View {
+        card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(verbatim: "PullPing · Personal").font(PDType.heading).foregroundStyle(Theme.look.accent)
+                    Text(verbatim: "2 new").font(PDType.font(11.5, .bold)).foregroundStyle(Theme.look.onAccent)
+                        .padding(.horizontal, 8).frame(height: 24).background(Capsule().fill(Theme.look.accent))
+                    Spacer()
+                }
+                .padding(.horizontal, 10).frame(height: 42).background(Theme.look.hero)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Circle().fill(Theme.look.accent).frame(width: 7, height: 7)
+                        Text("Only what is new").foregroundStyle(Theme.look.ink)
+                        Spacer()
+                        Text("Mark All as Read").foregroundStyle(Theme.look.accent)
+                        Text("Show All").foregroundStyle(Theme.look.accent).padding(.leading, 8)
+                    }
+                    .font(PDType.font(12, .bold))
+                    row(Self.review)
+                    row(Self.fix)
+                }
+                .padding(.horizontal, 9).padding(.bottom, 9)
+            }
+        }
+        .frame(width: 380)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var menuBar: some View {

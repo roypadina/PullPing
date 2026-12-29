@@ -31,7 +31,7 @@ brew install --cask roypadina/tap/pullping
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/status-panel-dark.png">
-<img src="docs/screenshots/status-panel.png" alt="PullPing status panel: the Needs Me filter, a summary of what needs you, All, Personal and Work account tabs, then To Review and Your Pull Requests, each row with a status chip such as Review requested, Re-review, Requested from team or Changes requested" width="320">
+<img src="docs/screenshots/status-panel.png" alt="PullPing status panel: the Needs Me filter, a summary of what needs you, the account menu and an 11 new button, then To Review and Your Pull Requests, each row with a status chip such as Review requested, Re-review, Requested from team or Changes requested" width="320">
 </picture>
 &nbsp;
 <img src="docs/screenshots/main-window.png" alt="PullPing main window: a sidebar with Needs Me, My Pull Requests, Reviews, Issues, Watching, Closed and Activity per account, the Needs Me list, and the details of the selected pull request" width="620">
