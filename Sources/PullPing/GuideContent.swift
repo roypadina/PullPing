@@ -28,7 +28,7 @@ enum GuideApp {
     }
 
     /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
-    static let reviewedFor = "0.14.1"
+    static let reviewedFor = "0.19.1"
     /// A release whose fixes nobody saw, so the `fixes` page stays: set to that version.
     static let fixesReviewedFor = "0.17.0"
 
@@ -114,9 +114,9 @@ enum GuideApp {
                   title: "No access to your code needed",
                   text: "A fine-grained token now works without Contents: Read, and PullPing still knows your own pushes and the commit you reviewed. You can remove that permission from your token. Classic tokens work as before.",
                   picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts, guide: "accounts"),
-        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.19.0", changed: "Lists the fixes in this update",
+        GuidePage(news: "fixes", introduced: "0.13.2", updated: "0.19.1", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "The panel's More menu says which list has something new, such as Closed · 6 new. With two accounts, a review asked of your team is told once, and one asked of you by name is always told. All Release Notes has the rest.",
+                  text: "A report or a request you typed but did not send is back when you open its window again, also after a quit, an update or a crash.",
                   picture: "A notification panel: a review request.", art: .notifications)
     ]
 }
