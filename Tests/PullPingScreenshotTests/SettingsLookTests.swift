@@ -74,7 +74,7 @@ final class SettingsLookTests: XCTestCase {
             try sheet("sheet-add-account-signed-in", 520, AddAccountSheet(store: store, viewer: viewer))
             try sheet("sheet-add-account-refused", 520, AddAccountSheet(store: store, error: "Token rejected"))
             try sheet("sheet-events", 320, RepoEvents(store: store, title: "acme/*", patterns: ["acme/*"]))
-            try sheet("window-welcome", 440, WelcomeView(onAddAccount: {}, onDone: {}))
+            try sheet("window-welcome", WelcomeView.width, WelcomeView(onAddAccount: {}, onDone: {}))
             try sheet("window-about", 380, AboutView())
         }
     }

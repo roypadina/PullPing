@@ -26,7 +26,10 @@ enum WelcomeWindow {
                 window = nil
             }
         }
-        if let window { AccessoryWindows.shared.show(window) }
+        if let window {
+            UsageData.holdUntilClosed(window)
+            AccessoryWindows.shared.show(window)
+        }
     }
 
     /// Once, after an update to 0.7 (a first launch gets the welcome instead): lists and notifications changed.
@@ -42,6 +45,7 @@ enum WelcomeWindow {
 }
 
 struct WelcomeView: View {
+    static let width: CGFloat = 480
     let onAddAccount: () -> Void
     let onDone: () -> Void
 
@@ -64,6 +68,7 @@ struct WelcomeView: View {
                 row("questionmark.circle", "Icon missing?",
                     "Open PullPing again from Applications to get the window, or check System Settings > Menu Bar.")
                 PDGroup { LaunchAtLoginToggle() }
+                UsageDataWelcomeToggle()
                 SupportBox()
                 HStack {
                     Button("Add Account…", action: onAddAccount).pdButton(tip: "Sign in with GitHub or a token, in Settings")
@@ -74,7 +79,7 @@ struct WelcomeView: View {
             .padding(24)
         }
         .font(PDType.font(13)).foregroundStyle(Theme.look.ink).tint(Theme.look.accent)
-        .frame(width: 440)
+        .frame(width: Self.width)
         .background(Theme.look.window)
         .environment(\.pdFloats, .system)
     }
@@ -96,6 +101,23 @@ struct SupportBox: View {
         PDGroup {
             PDLine("Free and open source", caption: "If PullPing saves you time, a coffee on Ko-fi keeps the next one coming.", strong: true) {
                 Link("Support on Ko-fi ☕", destination: AboutInfo.kofi).pdButton(small: true, tip: "Open ko-fi.com in the browser")
+            }
+        }
+    }
+}
+
+/// The switch with one short line, for the Welcome window. The same in every app.
+struct UsageDataWelcomeToggle: View {
+    @AppStorage(UsageData.enabledKey) private var on = true
+
+    var body: some View {
+        if !UsageData.endpoint().isEmpty {
+            PDGroup {
+                PDToggle(
+                    "Share anonymous usage data",
+                    caption: "Once a day, with a random ID: app and macOS versions, settings, use counts and which of my other apps are installed. Change it later in Settings › General › Usage Data.",
+                    isOn: Binding(get: { on }, set: { UsageData.enabled = $0 })
+                )
             }
         }
     }

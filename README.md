@@ -799,7 +799,7 @@ only through the toggle you turn on yourself.
 
 The complete list of fields is one function: `UsageData.report` in [UsageData.swift](Sources/PullPing/UsageData.swift). The report goes through a small relay I run on Cloudflare to [TelemetryDeck](https://telemetrydeck.com) (EU-hosted, built for privacy). Neither stores your IP address. The first report waits at least 24 hours after you install or update to a version that has the switch.
 
-**Turn it off:** Settings → General → Usage Data, or `defaults write com.padina.pullping usageDataEnabled -bool false`. Off deletes the random ID and any counts not yet sent, and nothing more is sent.
+**Turn it off:** The Welcome window, Settings → General → Usage Data, or `defaults write com.padina.pullping usageDataEnabled -bool false`. Off deletes the random ID and any counts not yet sent, and nothing more is sent.
 
 **Bug reports and feature requests** you send from the app go through the same relay, which stores them and opens a public GitHub issue. They hold what you type, how long the form was open (a spam check) and the app and Mac details shown under the checkbox (app and macOS version, Apple Silicon or Intel, how many accounts, phone push on/off, agent rules on/off; ticked by default, untick to leave them out). Source builds (without the release relay) open GitHub in your browser instead and send nothing.
 
