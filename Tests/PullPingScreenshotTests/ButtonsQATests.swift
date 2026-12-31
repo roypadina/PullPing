@@ -107,9 +107,9 @@ final class ButtonsQATests: StoreQACase {
         let bare = cli(["automations", "focus"]).output
         evidence("when-guide-commands.txt", lines.joined(separator: "\n"))
         XCTAssertTrue(bare.hasPrefix("Automatic runs: "), bare)
-        let page = GuideApp.news.first { $0.id == "open-without-showing" }
+        let page = GuideApp.tour.first { $0.id == "open-without-showing" }
         let changelog = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../CHANGELOG.md").standardized, encoding: .utf8)
-        evidence("then-announcements.txt", "guide names --focus: \(guide.contains("--focus"))\nnews page: \(page?.title ?? "none")\nchangelog names it: \(changelog.contains("Open Without Showing"))")
+        evidence("then-announcements.txt", "guide names --focus: \(guide.contains("--focus"))\ntour page: \(page?.title ?? "none")\nchangelog names it: \(changelog.contains("Open Without Showing"))")
         XCTAssertTrue(guide.contains("--focus"), "the guide names --focus")
         XCTAssertNotNil(page)
         XCTAssertTrue(page?.text.contains("Open Without Showing") ?? false)

@@ -721,11 +721,11 @@ struct GeneralTab: View {
                         .pdButton(small: true, tip: "A short tour of the panel, accounts, notifications, the window, reminders and agents")
                 }
             }
+            UpdateSettingsGroup(notice: Updates.notice)
             PDGroup("About") {
                 PDBlock {
                     HStack(spacing: 8) {
                         Button("About PullPing…") { AboutWindow.show() }.pdButton(small: true, tip: "Version, who made it, and where to report an issue")
-                        Button("Check for Updates…") { Updates.check() }.pdButton(small: true, tip: "Look for a newer version")
                         Button("Welcome Guide…") { WelcomeWindow.show() }.pdButton(small: true, tip: "The window from the first launch")
                         Button("Support on Ko-fi ☕") { NSWorkspace.shared.open(AboutInfo.kofi) }.pdButton(small: true, tip: "Open ko-fi.com in the browser")
                     }

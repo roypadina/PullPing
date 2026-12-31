@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Choose how often to hear about new versions in Settings.
+- Drag a pop-up to move it. It stays there as new items join it.
+
 ## [0.19.1] - 2026-12-30
 
 ### Added

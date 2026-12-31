@@ -295,6 +295,7 @@ final class Store {
     var syncing = false
     var offline = false
     /// Re-read every 30 s so relative times stay current without a per-view timer.
+    private var popupReminders = PopupReminders()
     private(set) var now = Date()
     /// Main-window sidebar row; nil only in screenshots. Read `listSelection`.
     var selection: SidebarItem? = SidebarItem(scope: .all, filter: .needsMe)
@@ -907,7 +908,10 @@ final class Store {
             guard let pr = tracked.prs[prID], enabledIDs.contains(pr.accountID) else { continue }
             let prOffers = offers.filter { $0.pr.id == prID }
             let offered = Set(prOffers.map(\.event.id))
-            let quiet = group.map { ActivityEntry.Quiet.reason($0, pr: pr, settings: settings, offered: offered.contains($0.id), now: t) }
+            let quiet = group.map { event in
+                ActivityEntry.Quiet.reason(event, pr: pr, settings: settings, offered: offered.contains(event.id), now: t)
+                    ?? (popupReminders.isSnoozed(prID, now: t) ? .snoozed : nil)
+            }
             let styled = zip(group, quiet).filter { $0.1 == nil }.map { event, _ in (event, Notify.reason(event, pr: pr, updates: settings.updates).map(settings.needStyle) ?? .alert) }
             if persist, snoozedAt == nil { SupportPrompt.shared.observed(group.filter(isNew), pr: pr, pinged: styled.map(\.0).filter(isNew)) }
             let alert = !prOffers.isEmpty || styled.contains { $0.1 == .alert }
@@ -1063,7 +1067,11 @@ final class Store {
             if let at = pr.remindAt, at <= now { remind.append(pr.id) }
             if pr.snoozedPopup != nil, (pr.snoozedUntil ?? .distantPast) <= now { remind.append(pr.id) }
         }
-        guard !due.isEmpty || !remind.isEmpty else { return }  // no save on a quiet tick
+        let replay = popupReminders.takeDue(now: pruneAt, prs: tracked.prs)
+        if due.isEmpty && remind.isEmpty {
+            for snoozed in replay { show(snoozed.events, snoozedAt: snoozed.at) }
+            return
+        }
         let ids = Set(due.map(\.prID)), t = now
         var fired: [PREvent] = [], back: [SnoozedPopup] = []
         mutate { state in
@@ -1076,7 +1084,7 @@ final class Store {
             }
         }
         show(due + fired)
-        for snoozed in back { show(snoozed.events, snoozedAt: snoozed.at) }
+        for snoozed in back + replay { show(snoozed.events, snoozedAt: snoozed.at) }
     }
 
     /// What the `pullping` command wrote or queued: on the clock, and at once when it says so (`ConfigChange`).
@@ -1250,17 +1258,9 @@ final class Store {
         ids.forEach { NotificationPanels.shared.dismiss(prID: $0) }
     }
 
-    /// A pop-up's Snooze ⌄ (the main window's Snooze is `snooze`): it hides now. A time also silences the item until then and
-    /// keeps what the pop-up showed, so the same pop-up comes back then (`tick`); nil (When it changes) only hides it, and the
-    /// next update notifies as usual.
+    /// shortcut: a pop-up snooze stays in memory. The main window's Snooze Notifications is a separate item setting.
     func snoozePopup(_ id: String, _ option: Snooze?, events: [PREvent]) {
-        if let option {
-            let t = Date()
-            mutate {
-                $0.prs[id]?.snoozedUntil = option.until(from: t)
-                $0.prs[id]?.snoozedPopup = events.isEmpty ? nil : SnoozedPopup(at: t, events: events)
-            }
-        }
+        popupReminders.snooze(id, option, events: events, now: Date())
         NotificationPanels.shared.dismiss(prID: id)
     }
 

@@ -253,7 +253,7 @@ final class SupportPrompt {
 /// VoiceOver users get the same three actions in the status menu instead.
 @MainActor
 enum SupportPanel {
-    private static var panel: NSPanel?
+    private static var panel: FloatingCardPanel?
     private static var onAnswer: ((SupportPromptState.Answer) -> Void)?
     private static var onClosed: (@MainActor () -> Void)?  // @MainActor = Sendable: close()'s completion captures it
     /// Transparent room around the card: shadow on top/right, coffee burst on left/bottom.
@@ -267,7 +267,7 @@ enum SupportPanel {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(location) }) ?? NSScreen.main else {
             return onClosed()
         }
-        let p = NSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        let p = FloatingCardPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         p.isReleasedWhenClosed = false  // Swift owns it via `panel`
         p.isFloatingPanel = true
         p.level = .floating
@@ -282,6 +282,7 @@ enum SupportPanel {
         let visible = screen.visibleFrame  // card lands 12pt in from the top-right corner (= the insets)
         p.setFrame(NSRect(x: visible.maxX - size.width, y: visible.maxY - size.height,
                           width: size.width, height: size.height), display: false)
+        p.enableMoving(on: screen, insets: insets)
         p.orderFrontRegardless()
         panel = p
         self.statusItemWindow = statusItemWindow
@@ -291,9 +292,12 @@ enum SupportPanel {
             "PullPing: \(updates.formatted()) updates pinged since \(since.formatted(.dateTime.day().month())), only when it was your turn\(quiet > 0 ? ", and kept \(quiet.formatted()) other updates quiet" : ""). Tip a coffee on Ko-fi? Options are in the PullPing menu: right-click its icon."
         ).post()
         Task {  // unanswered 5 min, 2 min without input (walked off) or a call started: fade away as "Ask me in 2 weeks"
-            for _ in 0..<20 {
+            var ticks = 20
+            while ticks > 0 {
                 try? await Task.sleep(for: .seconds(15))
                 guard panel === p else { return }
+                guard p.popupMove?.isDragging != true else { continue }
+                ticks -= 1
                 if SupportPrompt.idleSeconds() > 120 || SupportPrompt.micInUse() { break }
             }
             respond(.snooze)
@@ -310,6 +314,7 @@ enum SupportPanel {
     static func close() {
         guard let p = panel else { return }
         panel = nil
+        p.popupMove?.detach()
         onAnswer = nil
         let closed = onClosed
         onClosed = nil

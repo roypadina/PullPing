@@ -94,7 +94,6 @@ extension AlertStyle {
 /// Custom chrome on purpose (PRN-5): a notification must not take focus or activate the app, and
 /// `UNUserNotificationCenter` would need a permission prompt. Never key (no `canBecomeKey` override), so
 /// typing in another app can never act on a panel; every action also lives in the status panel and menus.
-private final class NotificationNSPanel: NSPanel {}
 
 /// One panel top-right, never more: a lone pop-up in its case's style, or, from the second item on, the group block (one card,
 /// a row per item, newest first). Nothing ever moves another window; while the pointer is on the pop-up, changes that would
@@ -107,7 +106,9 @@ final class NotificationPanels {
 
     private final class Entry {
         let prID: String  // an item's id, `previewID` or `digestID`
-        let panel: NSPanel
+        let panel: PopupMovePanel
+        let move: PopupMove
+        let screenNumber: NSNumber?
         let model: PanelModel
         var autoHide: Int
         /// The pointer is on it: the hide timer waits for it to leave (a row dropped or joined mid-read restarts nothing).
@@ -118,8 +119,10 @@ final class NotificationPanels {
         /// Changes that arrived while the pointer was on it: they would move or resize what it points at, so they wait for it
         /// to leave (`held`).
         var pending: [() -> Void] = []
-        init(prID: String, panel: NSPanel, model: PanelModel, autoHide: Int) {
+        init(prID: String, panel: PopupMovePanel, model: PanelModel, autoHide: Int, move: PopupMove, screen: NSScreen) {
             self.prID = prID; self.panel = panel; self.model = model; self.autoHide = autoHide
+            self.move = move
+            screenNumber = screen.deviceDescription[NotificationPanels.screenKey] as? NSNumber
         }
     }
 
@@ -136,6 +139,17 @@ final class NotificationPanels {
     static let runDismissSeconds = 5
     /// Tooltips and the Snooze menu of the pop-up on screen.
     private let floats = PDFloatPanels()
+    private static let screenKey = NSDeviceDescriptionKey("NSScreenNumber")
+
+    private init() {
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let entry = self?.current { self?.relayout(entry) }
+                if let entry = self?.parked { self?.relayout(entry) }
+            }
+        }
+    }
+
     private static let margin: CGFloat = 12
     private static let handlerIDs: Set<UUID> = [Automation.handlerID, Automation.handlerResumeActionID, Automation.handlerMenuActionID]
     /// Settings › Pop-ups' Preview panel.
@@ -187,16 +201,20 @@ final class NotificationPanels {
     /// Queues `change` on the panel on screen while the pointer is on it (`holds`); true when queued.
     private func held(_ change: @escaping () -> Void) -> Bool {
         guard let entry = current, Self.holds(hovering: entry.hovering, acting: acting) else { return false }
-        if entry.pending.isEmpty {
-            // A lost hover exit (a menu opened over the pop-up) must not hold news back for good: they come after 10 s at most.
-            Task { [weak self, weak entry] in
-                try? await Task.sleep(for: .seconds(Self.holdLimit))
-                guard let self, let entry, self.current === entry else { return }
-                self.flush(entry)
-            }
-        }
+        let wasEmpty = entry.pending.isEmpty
         entry.pending.append(change)
+        if wasEmpty { deferFlushAfterDrag(entry) }
         return true
+    }
+
+    // A lost hover exit must not hold news back forever.
+    private func deferFlushAfterDrag(_ entry: Entry) {
+        guard !entry.pending.isEmpty, !entry.move.isDragging else { return }
+        Task { [weak self, weak entry] in
+            try? await Task.sleep(for: .seconds(Self.holdLimit))
+            guard let self, let entry, self.current === entry, !entry.move.isDragging else { return }
+            self.flush(entry)
+        }
     }
 
     static let holdLimit = 10
@@ -300,8 +318,9 @@ final class NotificationPanels {
             let block = PanelModel(pr: TrackedPR(id: Self.digestID, accountID: model.pr.accountID, firstTrackedAt: Date()), events: [],
                                    alert: model.alert || lone.alert, account: nil)
             block.rows = [model, lone]
+            let move = current!.move
             remove()
-            add(prID: Self.digestID, block, autoHide: autoHide, style: .digest)
+            add(prID: Self.digestID, block, autoHide: autoHide, style: .digest, move: move)
         }
         Analytics.shown(model, style: current?.prID == Self.digestID ? .digest : model.style, offered: Self.hasOffer(model))
     }
@@ -329,6 +348,11 @@ final class NotificationPanels {
         } else if let real = current {
             real.hide?.cancel()
             floats.detach(real.panel)
+            real.panel.popupMove = nil
+            real.move.detach()
+            real.onPopup = false
+            real.onChild = false
+            real.hovering = false
             real.panel.orderOut(nil)
             (parked, current) = (real, nil)
         }
@@ -455,7 +479,8 @@ final class NotificationPanels {
     var isEmpty: Bool { current == nil }
 
     /// `style`: the preview's or the block's; otherwise Settings › Pop-ups for the panel's case.
-    private func add(prID: String, _ model: PanelModel, autoHide: Int, style: AlertStyle? = nil) {
+    private func add(prID: String, _ model: PanelModel, autoHide: Int, style: AlertStyle? = nil, move existingMove: PopupMove? = nil) {
+        let move = existingMove ?? PopupMove()
         let preview = prID == Self.previewID
         if !preview { SupportPrompt.shared.makeWay() }  // a new panel comes first: a support card on screen counts as a snooze
         guard let screen = Self.screenUnderMouse() else { return }
@@ -467,7 +492,7 @@ final class NotificationPanels {
         model.block.always = store?.settings.groupRows == .alwaysExpanded
         let frame = Self.frame(model.style, in: screen.visibleFrame)
         model.block.room = frame.height - model.style.inset
-        let panel = NotificationNSPanel(contentRect: frame, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        let panel = PopupMovePanel(contentRect: frame, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false  // owned by `current`; avoids AppKit double release on close()
         panel.isFloatingPanel = true
         panel.level = .statusBar
@@ -476,7 +501,7 @@ final class NotificationPanels {
         panel.hasShadow = model.style.inset == 0  // Capsule, Island and the block draw their own shadow inside the transparent inset
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        let entry = Entry(prID: prID, panel: panel, model: model, autoHide: autoHide)
+        let entry = Entry(prID: prID, panel: panel, model: model, autoHide: autoHide, move: move, screen: screen)
         let close = { [weak self, weak entry] in
             guard let self, let entry, self.current === entry else { return }
             Analytics.left(entry.model, .dismissed)
@@ -510,6 +535,8 @@ final class NotificationPanels {
         let host = PDFirstMouseHostingView(rootView: content.environment(\.pdFloats, floats.floats))
         host.sizingOptions = []
         panel.contentView = host
+        attachMove(entry)
+        relayout(entry)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         current = entry
@@ -528,12 +555,46 @@ final class NotificationPanels {
         guard current === entry else { return }
         if let popup { entry.onPopup = popup }
         if let child { entry.onChild = child }
-        let hovering = entry.onPopup || entry.onChild
+        let hovering = entry.onPopup || entry.onChild || entry.move.isDragging
         guard hovering != entry.hovering else { return }
         entry.hovering = hovering
         if hovering { entry.hide?.cancel(); return }
         flush(entry)
         if current === entry { scheduleHide(seconds: entry.autoHide) }
+    }
+
+    private func attachMove(_ entry: Entry) {
+        entry.panel.popupMove = entry.move
+        entry.move.attach(to: entry.panel, card: { [model = entry.model] _ in Self.card(model.style) },
+                          onDragChange: { [weak self, weak entry] _ in
+            guard let self, let entry, self.current === entry, entry.panel.popupMove != nil else { return }
+            self.relayout(entry)
+            self.hover(entry)
+            if !entry.move.isDragging { self.deferFlushAfterDrag(entry) }
+        })
+    }
+
+    private func relayout(_ entry: Entry) {
+        guard let screen = NSScreen.screens.first(where: { $0.deviceDescription[Self.screenKey] as? NSNumber == entry.screenNumber })
+                ?? NSScreen.main else { return }
+        let layout = Self.layout(entry.model.style, in: screen.visibleFrame, movedWith: entry.move)
+        entry.model.block.room = layout.height - entry.model.style.inset
+        entry.move.setFrame(layout, on: entry.panel)
+    }
+
+    static func card(_ style: AlertStyle) -> PopupMove.Card {
+        .init(width: PDNoticeStyle.width, leftInset: style.inset)
+    }
+
+    static func layout(_ style: AlertStyle, in visible: NSRect, movedWith move: PopupMove) -> NSRect {
+        var fallback = frame(style, in: visible)
+        let card = card(style)
+        let room = move.roomBelow(fallback.height - style.inset, card: card, bottomMargin: margin)
+        // Keep a grabbable card even when there is little space below its dragged top.
+        let height = max(60, min(style.panelSize.height, room + style.inset))
+        fallback.origin.y = fallback.maxY - height
+        fallback.size.height = height
+        return move.placed(fallback, card: card)
     }
 
     private func attachFloats(_ entry: Entry) {
@@ -580,6 +641,8 @@ final class NotificationPanels {
         if restore, entry.prID == Self.previewID, let back = parked {
             parked = nil
             current = back
+            attachMove(back)
+            relayout(back)
             back.panel.orderFrontRegardless()
             attachFloats(back)
             scheduleHide(seconds: back.autoHide)
@@ -591,6 +654,8 @@ final class NotificationPanels {
 
     private func close(_ entry: Entry) {
         entry.hide?.cancel()
+        entry.panel.popupMove = nil
+        entry.move.detach()
         floats.detach(entry.panel)
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.15

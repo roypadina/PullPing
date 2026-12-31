@@ -401,12 +401,15 @@ final class SettingsCatalogTests: SettingsCase {
         "defaults.panelFilter": "where the user was", "defaults.panelAccount": "where the user was", "defaults.activitySeenAt": "what the user has seen",
         "defaults.postConfirmedLogins": "the user's own confirmation, in the app only",
         "defaults.guide.tourDue": "guide state", "defaults.guide.tourSeenVersion": "guide state", "defaults.guide.newsSeenVersion": "guide state",
-        "defaults.guide.newsFrom": "guide state", "defaults.guide.autoOpenedAt": "guide state",
+        "defaults.guide.newsFrom": "guide state", "defaults.guide.newsThrough": "guide state", "defaults.guide.autoOpenedAt": "guide state",
         "defaults.usageDataInstallID": "the report's random id", "defaults.usageDataCounts": "counters", "defaults.usageDataSentDay": "state",
         "defaults.usageDataFirstSeen": "state", "defaults.usageDataLastReport": "a copy of the last report", "defaults.usageDataRunning": "state",
         "defaults.supportInstallDate": "card state", "defaults.supportUpdatesPinged": "card state", "defaults.supportUpdatesQuiet": "card state",
         "defaults.supportPRsMerged": "card state", "defaults.supportAgentRuns": "card state", "defaults.supportPrompt": "card state",
         "defaults.feedbackPrompt": "card state", "defaults.feedbackDraft": "a report not sent yet", "defaults.feedbackEndpoint": "a developer's override",
+        "defaults.SUScheduledCheckInterval": "Sparkle's update schedule, edited in the app",
+        "defaults.updates.quiet": "update choice, edited in the app", "defaults.updates.quietPopUp": "quiet update notices, edited in the app",
+        "defaults.updates.notice": "the current update offer and reminder state",
         "defaults.SUSkippedVersion": "Sparkle's state", "defaults.SUSkippedMajorVersion": "Sparkle's state",
     ]
 

@@ -223,7 +223,12 @@ final class StatusItem: NSObject, NSPopoverDelegate {
             menu.addItem(NSMenuItem(title: "Paused until \(until.formatted(date: .omitted, time: .shortened))", action: nil, keyEquivalent: ""))
         }
         menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(title: Updates.menuTitle) { Updates.check() })
+        let update = ClosureMenuItem(title: Updates.menuTitle) { Updates.installOffered() }
+        if !Updates.canCheck {
+            update.action = nil
+            update.isEnabled = false
+        }
+        menu.addItem(update)
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem(title: "Settings…", key: ",") { SettingsWindow.shared.show() })
         menu.addItem(.separator())
