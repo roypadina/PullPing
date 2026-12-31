@@ -164,8 +164,6 @@ Going back to 0.14 resets the settings to their defaults, because 0.14 can't rea
 
 - An automatic run that would resume a session already running in Ghostex still shows its offer, and now also waits: it starts once, on the first check after that session is closed in Ghostex (within a day; a sleeping session still counts as open), and shows in Recent Runs and `pullping runs`. It is dropped if the rule no longer matches, or if the rule ran on that pull request in the meantime (for example from the offer's button).
 
-- The support card no longer shows up right after an agent run starts (for example a waiting run starting when you close its Ghostex session); it tries again after your next merge or approval.
-
 ### Fixed
 
 - Runs that start on their own no longer bring their new Ghostex session to the front while you work in another session or app: PullPing itself focused every session it created in Ghostex. Automatic runs now open without showing by default (Settings › Automations › Automatic runs brings back Open & Show).
@@ -239,11 +237,6 @@ Going back to 0.14 resets the settings to their defaults, because 0.14 can't rea
 - Now and then, after a pull request of yours is merged or approved, a small card asks whether anything is broken or missing. "Don't Ask Again" stops it for good.
 - Anonymous usage data, sent once a day (app and macOS version, which features are on, counts such as pop-ups shown). Turn it off in Settings → General → Usage Data. Details in the README.
 
-### Changed
-- The Ko-fi card now says "at most 3× a year for a tip".
-- After you send a bug report, the Ko-fi card waits until the next version or 30 days.
-- Tipped on Ko-fi? Add your Ko-fi name to a feature request and it goes to the front of the queue.
-
 ## [0.11.0] - 2026-12-11
 
 ### Added
@@ -274,7 +267,6 @@ Going back to 0.14 resets the settings to their defaults, because 0.14 can't rea
 
 ### Changed
 - **Several pop-ups at once now arrive as one group; click a row to open it.** Two or more notifications on screen together share one card that never moves other windows: newest first, up to five rows plus "+N more", growing downward from a fixed top. Each row keeps its own buttons (Open, Run, Snooze, Mute, Dismiss); changes requested, CI failures, conflicts, Run offers and PullPing's own messages start open. Choose **Click to expand** (default) or **Always expanded** in Settings → Pop-ups → Updates in a group. A single notification keeps its own style and still opens when you point at it. While you point at a notification, new ones wait (up to 10 seconds), so nothing moves under the pointer.
-- The support card's title says what it counts: "N updates pinged since <date>". A card that a notification, a window, sleep or lock closes within 10 seconds no longer counts toward its 3 asks a year.
 - PullPing's own messages join the group instead of stacking beside a notification, and **Preview** in Settings → Pop-ups sets a real notification aside until you close the preview.
 
 ### Removed
@@ -308,9 +300,6 @@ Going back to 0.14 resets the settings to their defaults, because 0.14 can't rea
 ### Added
 - **PullPing Guide.** A short paged tour of the menu-bar panel, accounts, Needs Me, notifications, the window, Remind Me and Handle with Agent. It opens once on a fresh install, after the Welcome window; open it any time with PullPing Guide in the icon's right-click menu, the Help menu, About or Settings → General. Skip closes it on any page.
 - **What's New after updates.** When an update brings new features, a short What's New window shows them, once. A launch at login opens nothing; the icon's right-click menu marks "What's New in PullPing" as New until you open it. Turn it off in Settings → General → Show What's New after updates.
-
-### Changed
-- The Ko-fi card waits while the Guide is open and for a day after the Guide or What's New opened by itself.
 
 ## [0.7.6] - 2026-12-08
 
@@ -385,7 +374,6 @@ Going back to 0.14 resets the settings to their defaults, because 0.14 can't rea
 - New reasons **to re-review** and **with conflicts** in Settings → Menu Bar → Count in the Menu Bar, and a **Conflicts** event (`pullping kinds`) when your pull request starts conflicting with its base branch.
 - **Ready to merge** event (`pullping kinds`) when your pull request becomes mergeable after GitHub finishes checking it, so the notification no longer goes missing when CI passed before the merge check was done.
 - A one-time note after the update explains the new lists and notifications.
-- **Ko-fi support card.** Once in a while, after a pull request of yours is merged or approved, a small receipt card asks for a tip. It shows about 10 seconds after you close the menu-bar panel on a calm look: no account error, no review asked of you, nothing to fix on your pull requests, no reminder due, and in the last hour no failed CI or change request on yours and no failed run. It never shows before PullPing has pinged you more than 50 updates (counted from the version that added this card) and at least 7 days have passed, and at most 3 times a year. "Ask me in 2 weeks" snoozes it, "Nope, don't ask again" keeps it away until the next major version, and a tip keeps it quiet for 6 months. A new notification panel, a PullPing window, an update alert, sleep or a screen lock closes it as a snooze; so does leaving it unanswered for 5 minutes, or stepping away. It never takes keyboard focus: the same three answers are at the top of the right-click menu while it shows. Hold ⌥ in that menu for **Show Support Prompt Now**, a preview that changes nothing. The counts stay on your Mac.
 
 ### Fixed
 - Opening Activity no longer crashes PullPing when it trims entries older than the keep period.
@@ -450,7 +438,7 @@ Going back to 0.14 resets the settings to their defaults, because 0.14 can't rea
 ## [0.2.0] - 2026-10-30
 
 ### Added
-- The welcome window now says why PullPing exists and shows the app icon, a Ko-fi support box and a wider layout.
+- The welcome window now says why PullPing exists and shows the app icon and a wider layout.
 - **Welcome Guide…** in Settings → General → About reopens the welcome window.
 
 ## [0.1.2] - 2026-10-30
@@ -479,7 +467,7 @@ First release.
 - Tracks every open pull request you are involved in, across any number of GitHub accounts: ones you opened, ones assigned to you, ones where your review is requested (directly or through a team), and ones where you commented, reviewed or were mentioned. Merged and closed pull requests stay listed for a few days (1, 3, 7 or 14, your choice).
 - Menu-bar panel with your pull requests in three groups (Mine, To Review, Involved), each row showing CI status, review state, draft, merged or closed, and an unread dot. With several accounts, switch between All and each account; a filter menu picks Inbox, All, Mine, To Review, Involved, Recently Closed, Muted or Hidden. Both are remembered.
 - Menu-bar count of the pull requests that need you (review requests, unread mentions, and your own pull requests with changes requested, failed CI, new comments, or ready to merge), spelled out in the panel header and the icon's VoiceOver label. Settings → General can count everything unread instead, or show no number.
-- Right-click (or Control-click) the menu-bar icon: Open PullPing, Refresh Now, Mark All as Read, Dismiss All Notifications, Pause Notifications (1 hour, 3 hours, until tomorrow 9:00), Settings, About, Ko-fi and Quit.
+- Right-click (or Control-click) the menu-bar icon: Open PullPing, Refresh Now, Mark All as Read, Dismiss All Notifications, Pause Notifications (1 hour, 3 hours, until tomorrow 9:00), Settings, About and Quit.
 - Main window with a Mail-style sidebar: the same filters for All Accounts and for each account (collapsible), with counts, plus search and a detail view with reviewers, checks and the recent activity of each pull request. Settings → General → Inbox switches to one inbox per account.
 - Phone notifications through ntfy (Settings → Phone): server, topic, optional access token and fallback topic URL (both in the keychain), a test button, and a choice per kind of event for your own pull requests and for others, independent of the desktop style.
 - Notifications for comments, mentions, reviews (approved, changes requested, commented), review requests, assignments, new commits, CI passed or failed, ready for review, converted to draft, merged, closed, reopened, dismissed reviews and title changes. Your own actions never notify you.
@@ -489,5 +477,5 @@ First release.
 - Accounts with personal access tokens (classic or fine-grained), checked when you add them, with a clear status when a token is rejected, lacks a scope, needs SSO approval or hits the rate limit. "Sign in with GitHub" (device flow) appears once an OAuth client id is configured. Tokens live in your login keychain.
 - Settings for how often to check GitHub (1 to 15 minutes, 3 by default), how long to keep merged and closed pull requests, launch at login, and showing the menu-bar icon.
 - `pullping://` links: `open`, `open?pr=<id>`, `refresh` and `settings`, for Shortcuts and Raycast.
-- Welcome and About windows, with a link to support the project on Ko-fi.
+- Welcome and About windows.
 - Universal app (Apple Silicon and Intel) for macOS 14 or later.
