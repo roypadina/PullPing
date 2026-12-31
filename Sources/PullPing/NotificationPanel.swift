@@ -531,7 +531,8 @@ final class NotificationPanels {
                 model.pinned.toggle()
                 // Unpinned, the pointer is still on the pin: leaving the panel restarts the hide timer.
                 if model.pinned { entry.hide?.cancel() }
-            })
+            },
+            store: preview ? nil : store)
         let host = PDFirstMouseHostingView(rootView: content.environment(\.pdFloats, floats.floats))
         host.sizingOptions = []
         panel.contentView = host
@@ -734,6 +735,8 @@ struct NotificationContent: View {
     var onPin: () -> Void = {}
     /// Review renders and Guide pictures: a Capsule or Island drawn open, without hover.
     var forceExpanded = false
+    var store: Store?
+    var presentAgentMenu: (NSMenu) -> Bool = { $0.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
 
     var body: some View {
         PDNoticeView(content, style: model.style.notice, pinned: model.pinned, forceExpanded: forceExpanded, block: model.block,
@@ -786,7 +789,8 @@ struct NotificationContent: View {
             group.rows = model.rows.map { row in
                 let id = row.pr.id
                 var line = NotificationContent(model: row, onOpen: { openPR(id) }, onSnooze: { snoozePR(id, $0) }, onMute: { mutePR(id) },
-                                               onDismissItem: { dismissItem(id) }, onDismiss: { dismissPR(id) }, onHover: { _ in }).content
+                                               onDismissItem: { dismissItem(id) }, onDismiss: { dismissPR(id) }, onHover: { _ in },
+                                               store: store, presentAgentMenu: presentAgentMenu).content
                 line.close = PDNoticeAction("Close", symbol: "xmark", tip: "Close this notification only", run: { dismissPR(id) })
                 (line.id, line.urgent) = (id, NotificationPanels.isUrgent(row))
                 return line
@@ -831,14 +835,22 @@ struct NotificationContent: View {
         if runs.count > 2 {
             actions.append(PDNoticeAction("+\(runs.count - 2)", tip: "\(runs.count - 2) more in the pull request's menu"))
         }
-        if let more = model.actions.first(where: { $0.menu != nil }) {
+        let event = lead?.event
+        let copied = store?.copiedForAgent == pr.id
+        let more = model.actions.first { $0.menu != nil }
+        if let more, let make = more.menu {
             // An AppKit menu at the mouse (a SwiftUI Menu doesn't open reliably in a panel that is never key).
-            actions.append(PDNoticeAction(more.title, symbol: "chevron.down", display: .icon, tip: "More agent choices", run: {
-                if more.menu?().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) == true {
+            var action = PDNoticeAction(copied ? "Copied" : more.title, symbol: "chevron.down", display: .icon, tip: copied ? "Copied" : "More agent choices", run: {
+                let menu = make()
+                let handler = menu as? HandlerAppMenu
+                if let event { handler?.copyEvent = event }
+                if presentAgentMenu(menu), handler?.didCopy != true {
                     Analytics.ran(pr.id, more.id)
                     if !NotificationPanels.shared.showsRun(pr.id) { onDismiss() }
                 }
-            }))
+            })
+            if copied { action.symbol = "checkmark" }
+            actions.append(action)
         }
         // The agent's button is the main one, on a closed pop-up too; Open stands beside it. Without one, Open is.
         let open = PDNoticeAction("Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
@@ -852,8 +864,12 @@ struct NotificationContent: View {
         actions.append(PDNoticeAction("Dismiss", symbol: "checkmark", display: compact ? .icon : .title,
                                       tip: "Dismiss: it leaves Needs Me until someone else does something new on it", run: onDismissItem))
 
+        if more == nil {
+            actions.append(PDNoticeAction(AgentCopy.title(copied), symbol: AgentCopy.symbol(copied), display: .icon, tip: AgentCopy.tip,
+                                          run: { store?.copyForAgent(pr.id, event: event) }))
+        }
+
         // The words come from the lead event, the one the title is about; the rest are "+N more".
-        let event = lead?.event
         let now = Date()
         // "Update" says nothing: such a pop-up is titled, marked and coloured by its event ("Merged"), which is calm.
         let asked = lead?.reason == .update ? nil : lead?.reason

@@ -218,6 +218,26 @@ final class Store {
     @ObservationIgnored let undoManager = UndoManager()
     /// What was dismissed a moment ago: the lists show it with Undo.
     private(set) var justDismissed: JustDismissed?
+    private(set) var copiedForAgent: String?
+    @ObservationIgnored private var copyFeedback: Task<Void, Never>?
+    @ObservationIgnored var writeAgentPrompt: (String) -> Void = { text in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    func copyForAgent(_ prID: String, event: PREvent? = nil) {
+        guard let pr = tracked.prs[prID] else { return }
+        // By time: a comment GitHub told late is stored after newer events.
+        let chosen = event ?? pr.events.reversed().filter { !$0.isOwn }.max { $0.at < $1.at }
+        writeAgentPrompt(CopyForAgent.prompt(pr, event: chosen, binary: Bundle.main.executablePath ?? "pullping"))
+        copiedForAgent = prID
+        AccessibilityNotification.Announcement("Copied").post()
+        copyFeedback?.cancel()
+        copyFeedback = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            self?.copiedForAgent = nil
+        }
+    }
     /// false = demo and screenshots: accounts and settings are never written to UserDefaults.
     @ObservationIgnored let persist: Bool
     @ObservationIgnored private var poller: Poller?
@@ -1552,10 +1572,9 @@ final class Store {
         guard handlerShown(for: pr) else { return [] }
         let id = pr.id
         let linked = link(for: pr) != nil
-        let more = linked || automationFile.targets.count > 1 || backgroundOn
-            ? [PanelAction(id: Automation.handlerMenuActionID, title: "More agent options", run: {}, menu: { [weak self] in
-                self.map { HandlerMenu.nsMenu(store: $0, pr: pr, event: event, scenario: scenario) } ?? NSMenu()
-            })] : []
+        let more = [PanelAction(id: Automation.handlerMenuActionID, title: "More agent options", run: {}, menu: { [weak self] in
+            self.map { HandlerMenu.nsMenu(store: $0, pr: pr, event: event, scenario: scenario) } ?? NSMenu()
+        })]
         // Each button's run, and its Open Without Showing twin (nil when the default target is a custom command).
         let quiet = OpenFocus.supported(automationFile.defaultTarget.launcher)
         let main = agentStep(pr).flatMap { $0.state == .offer ? $0.help : nil }

@@ -63,6 +63,7 @@ public enum AutomationCLI {
           run <id> [--pr <ref>] [--dry-run]           Run a rule or hook now, like the Run Automation menu.
           run now|cancel <id>                         A run its rule still delays (runs --waiting): start it now, or drop it.
           runs [--limit <n> | --all | --waiting]      Recent runs, newest first; --waiting: the ones that start later.
+          pr show <ref> [--json]                      Read a tracked item, its linked session and recent events.
           activity [--since <time>] [--pr <ref>]      What PullPing saw and did: every event, notification and run.
           analytics [--since <time>] [--json]         What you do with pop-ups and how automations run (local only).
           automations status|on|off|focus|folders|repos  The Run Automations switch, automatic-run focus, where {repo_dir} looks.
@@ -985,7 +986,7 @@ public enum AutomationCLI {
 
     // MARK: Output
 
-    private static func encode(_ value: some Encodable) throws -> String { String(decoding: try AutomationStore.encoder.encode(value), as: UTF8.self) }
+    static func encode(_ value: some Encodable) throws -> String { String(decoding: try AutomationStore.encoder.encode(value), as: UTF8.self) }
 
     static func json(_ object: Any) -> String {
         String(decoding: (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data(), as: UTF8.self)

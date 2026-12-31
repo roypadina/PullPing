@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Copy for Agent** hands a pull request, issue or discussion to an agent session you already have open: it copies a short prompt, you paste it there, and the agent reads the item from PullPing. It is on the notifications, in the ⌄ menu beside Handle with Agent and in the right-click menu (⇧⌘C, or C in a list), also with automations off. Copying links, starts and marks nothing.
+- `pullping pr show <url>` prints a tracked item with its state, linked session and latest events. It only reads.
+
 ## [0.20.0] - 2026-12-31
 
 ### Added

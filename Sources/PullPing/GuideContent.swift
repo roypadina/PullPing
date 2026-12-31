@@ -74,6 +74,10 @@ enum GuideApp {
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
     /// standard page that points existing users at the tour.
     static let news: [GuidePage] = [
+        GuidePage(news: "copy-for-agent", introduced: "NEXT",
+                  title: "Copy for Agent",
+                  text: "Hand a pull request, issue or discussion to an agent session you already have open: this copies a short prompt, you paste it there. It is on the notifications, beside Handle with Agent and in the right-click menu, also with automations off.",
+                  picture: "A review request notification with the Copy for Agent button beside Snooze and Dismiss.", art: .copyForAgent, guide: "agents"),
         GuidePage(news: "new-items", introduced: "0.19.0",
                   title: "See exactly what is new",
                   text: "The panel's header says how many items are new. Click it for exactly those, from every list, with Mark All as Read. News that is over, such as a review request on a merged pull request, is no longer new.",
@@ -94,10 +98,6 @@ enum GuideApp {
                   title: "Follow whole repositories",
                   text: "Settings › Repositories › Track Pull Requests lists every open one there, not only yours. Set a repository to Everything to hear what others do on them too. They stay out of Needs Me, and your rules leave them alone until you say so.",
                   picture: "Settings, Repositories: My Repositories set to New Items, and a repository set to Everything.", art: .repositories, guide: "window"),
-        GuidePage(news: "waiting-reply", introduced: "0.15.0",
-                  title: "See what waits for your reply",
-                  text: "Needs Me now lists open issues and discussions in your repositories where someone else wrote last, until you reply. The menu bar number can go up once with this update. Settings › Menu Bar can turn them off.",
-                  picture: "Needs Me: an issue waiting for a reply.", art: .waitingReply, guide: "needs-me"),
         GuidePage(news: "discussions", introduced: "0.15.0",
                   title: "Discussions have a list of their own",
                   text: "Turn on Track Discussions in Settings › Repositories to follow the discussions in the repositories you watch. New ones are a banner; replies notify where you take part. Your agent can draft a reply, and only you post it.",
@@ -126,7 +126,7 @@ enum GuideApp {
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupLadder, openWithoutShowing, newItems, discussion, merged, ruleDelay, waitingReply, repositories, limits }
+enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupLadder, openWithoutShowing, newItems, discussion, merged, ruleDelay, repositories, limits, copyForAgent }
 
 /// One page's picture: PullPing's own rows and notification panels with made-up pull requests, or a drawn copy of a
 /// menu, the sidebar or a form with the app's real labels. Never the user's accounts or pull requests, inert, fits 512 × 250.
@@ -139,17 +139,17 @@ struct GuidePicture: View {
         case .accounts: accounts
         case .needsMe: needsMe
         case .notifications: notifications
+        case .copyForAgent: panel(Self.widgetReview)
         case .window: window
         case .remindMe: remindMe
         case .agents: agents
-        case .openWithoutShowing: panel(Self.review, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])
+        case .openWithoutShowing: panel(Self.review, actions: Self.handle)
         case .newItems: newItems
         case .discussion: panel(Self.question)
         case .merged: panel(Self.mergedByOther)
         case .ruleDelay: panel(Self.review, starts: (RunLine(phase: .waiting, text: "Starts at 14:30 · Review for me"), [
             PanelAction(id: Automation.handlerID, title: "Run Now", run: {}, symbol: "play.fill"), PanelAction(id: Automation.handlerID, title: "Cancel", run: {}),
         ]))
-        case .waitingReply: waitingReply
         case .repositories: repositories
         case .popupLadder: popupLadder
         case .limits: limits
@@ -190,6 +190,15 @@ struct GuidePicture: View {
         $0.events = [event("G1a", "G1", .reviewRequested, "riley", minutesAgo: 25)]
     }
 
+    /// Handle with Agent and its chevron.
+    private static let handle = [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {}),
+                                 PanelAction(id: Automation.handlerMenuActionID, title: "More agent options", run: {}, menu: { NSMenu() })]
+
+    private static let widgetReview = pr("G12", "octo-org/widgets", 12, "Keep widgets from falling off", author: "riley",
+                                         roles: [.reviewRequested]) {
+        $0.events = [event("G12a", "G12", .reviewRequested, "riley", minutesAgo: 2)]
+    }
+
     /// Yours, with changes requested: "Changes requested by @sam".
     private static let fix = pr("G2", "acme/web-app", 482, "Fix login redirect", author: "alex", roles: [.author]) {
         $0.reviewDecision = "CHANGES_REQUESTED"
@@ -209,14 +218,6 @@ struct GuidePicture: View {
     private static let question = pr("G4", "acme/api", 57, "How do I raise the export limit?", author: "alex", roles: [.author]) {
         ($0.isDiscussion, $0.category) = (true, "Q&A")
         $0.events = [event("reply:G4a", "G4", .comment, "riley", minutesAgo: 6, "Set EXPORT_LIMIT, then restart the worker.")]
-    }
-
-    /// An issue in your repository where someone else wrote last, already read.
-    private static let unanswered = pr("G6", "acme/web-app", 88, "Export button does nothing in Safari", author: "riley", roles: []) {
-        ($0.isIssue, $0.watched, $0.ci) = (true, true, .none)
-        $0.lastWord = LastWord(login: "riley", at: now.addingTimeInterval(-3 * 3600), waits: true, seen: now)
-        $0.events = [event("G6a", "G6", .comment, "riley", minutesAgo: 180, "Any news on this?")]
-        $0.lastReadAt = now
     }
 
     private static let mergedByOther = pr("G5", "acme/web-app", 471, "Remove the old theme switch", author: "alex", roles: [.author]) {
@@ -403,17 +404,6 @@ struct GuidePicture: View {
         .frame(width: 440)
     }
 
-    private var waitingReply: some View {
-        card {
-            VStack(alignment: .leading, spacing: 4) {
-                header("Waiting for My Reply", 1)
-                row(Self.unanswered)
-            }
-            .padding(10)
-        }
-        .frame(width: 440)
-    }
-
     private func panel(_ pr: TrackedPR, actions: [PanelAction] = [], starts: (line: RunLine, actions: [PanelAction])? = nil) -> some View {
         let model = PanelModel(pr: pr, events: pr.events, alert: true, account: "@alex", actions: actions)
         model.starts = starts
@@ -563,7 +553,7 @@ struct GuidePicture: View {
             .frame(width: Theme.panelWidth)
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-            panel(Self.review, actions: [PanelAction(id: Automation.handlerID, title: "Handle with Agent", run: {}, quiet: {})])  // one target: no chevron
+            panel(Self.review, actions: Self.handle)
         }
     }
 }

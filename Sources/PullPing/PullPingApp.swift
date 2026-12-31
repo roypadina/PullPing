@@ -139,6 +139,11 @@ struct AppCommands: Commands {
             Divider()
             Menu("Handle with Agent") { if let pr { HandlerMenu(store: store, pr: pr) } }
                 .disabled(!(pr.map(store.agentMenuShown) ?? false))
+            let copied = pr.map { store.copiedForAgent == $0.id } ?? false
+            Button(AgentCopy.title(copied), systemImage: AgentCopy.symbol(copied)) {
+                if let pr { store.copyForAgent(pr.id) }
+            }
+            .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(pr == nil).help(AgentCopy.tip)
             // The row menu's and the toolbar's Run Automation ▸ here too (MNU-2); dimmed without a selection.
             if let pr { RunAutomationMenu(store: store, pr: pr) } else { Menu("Run Automation") {}.disabled(true) }
             Divider()

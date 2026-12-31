@@ -912,6 +912,18 @@ public final class AutomationStore: @unchecked Sendable {
         return locked(url) { read(url) }
     }
 
+    /// Atomic saves make a snapshot safe to read without creating a lock file or repairing the file.
+    func readSnapshot() throws -> AutomationFile {
+        guard let url else { return load() }
+        do {
+            return try StateStore.decoder.decode(AutomationFile.self, from: Data(contentsOf: url))
+        } catch CocoaError.fileReadNoSuchFile {
+            return AutomationFile()
+        } catch {
+            throw AutomationCLI.Failure(message: "\(url.path) is unreadable")
+        }
+    }
+
     /// flock → load → body → atomic save (only when changed) → unlock. Returns what body returns.
     @discardableResult
     public func mutate<R>(_ body: (inout AutomationFile) -> R) -> R {

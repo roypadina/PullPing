@@ -258,6 +258,8 @@ struct PRListView: View {
         .safeAreaInset(edge: .bottom) {
             if let notice = store.justDismissed {
                 store.undoStrip(notice).padding(.horizontal, 10).padding(.vertical, 6).background(.bar)
+            } else if store.copiedForAgent != nil {
+                PDDone(AgentCopy.feedback).frame(maxWidth: .infinity).padding(6).background(.bar)
             } else if store.offline {
                 Label(store.freshness, systemImage: "wifi.slash")
                     .font(.callout).foregroundStyle(.secondary)
@@ -488,6 +490,7 @@ struct PRMenuItems: View {
             }
             if ids.count == 1, let pr = ids.first.flatMap({ store.tracked.prs[$0] }) {
                 if store.agentMenuShown(for: pr) { Menu("Handle with Agent") { HandlerMenu(store: store, pr: pr) } }
+                AgentCopy.menuButton(store: store, pr: pr)
                 RunAutomationMenu(store: store, pr: pr)
             }
             Divider()
@@ -618,6 +621,10 @@ extension View {
             }
             let done: String
             switch key {
+            case "c":
+                guard ids.count == 1, let id = ids.first else { return .ignored }
+                store.copyForAgent(id)
+                return .handled
             case "o": store.open(ids); return .handled
             case "r": store.askReminder(ids); return .handled
             case "u":
@@ -702,7 +709,8 @@ struct HandlerMenu: View {
 
     /// The same choices as an AppKit menu (a panel is never key, so a SwiftUI `Menu` doesn't open reliably there).
     static func nsMenu(store: Store, pr: TrackedPR, event: PREvent?, scenario: Scenario?) -> NSMenu {
-        let menu = NSMenu()
+        let menu = HandlerAppMenu()
+        menu.copyEvent = event
         for (i, section) in store.handlerSections(pr).enumerated() {
             if i > 0 { menu.addItem(.separator()) }
             if let title = section.title { menu.addItem(.sectionHeader(title: title)) }
@@ -714,7 +722,37 @@ struct HandlerMenu: View {
                 menu.addItem(entry)
             }
         }
+        menu.addItem(.separator())
+        let copied = store.copiedForAgent == pr.id
+        let copy = ClosureMenuItem(title: AgentCopy.title(copied)) { [weak menu] in
+            MainActor.assumeIsolated {
+                menu?.didCopy = true
+                store.copyForAgent(pr.id, event: menu?.copyEvent)
+            }
+        }
+        copy.image = NSImage(systemSymbolName: AgentCopy.symbol(copied), accessibilityDescription: nil)
+        copy.toolTip = AgentCopy.tip
+        menu.addItem(copy)
         return menu
+    }
+}
+
+/// The notification can supply the event it shows and distinguish Copy from an agent run when the menu returns.
+final class HandlerAppMenu: NSMenu {
+    var copyEvent: PREvent?
+    var didCopy = false
+}
+
+@MainActor enum AgentCopy {
+    static let name = "Copy for Agent"
+    static let tip = "Copy a prompt for an agent session that is already running"
+    static let feedback = "Copied. Paste it into an agent's session."
+    static func title(_ copied: Bool) -> String { copied ? "Copied" : name }
+    static func symbol(_ copied: Bool) -> String { copied ? "checkmark" : "doc.on.doc" }
+
+    static func menuButton(store: Store, pr: TrackedPR) -> some View {
+        let copied = store.copiedForAgent == pr.id
+        return Button(title(copied), systemImage: symbol(copied)) { store.copyForAgent(pr.id) }.help(tip)
     }
 }
 
@@ -859,6 +897,7 @@ struct PRDetailView: View {
                 Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }.help(Attention.unread(pr) > 0 ? "Mark as read (⇧⌘U)" : "Mark as unread (⇧⌘U)")
                 Button(store.dismissTitle([pr.id])) { store.toggleDismissed([pr.id]) }.help(store.dismissHelp([pr.id], key: "⇧⌘D"))
                 Menu {
+                    AgentCopy.menuButton(store: store, pr: pr)
                     RemindMenu(store: store, ids: [pr.id])
                     Button(pr.muted ? "Unmute" : "Mute") { store.setMuted([pr.id], !pr.muted) }
                     Button(store.repoMuteTitle([pr.id])) { store.toggleReposMuted([pr.id]) }
@@ -873,7 +912,7 @@ struct PRDetailView: View {
                 .menuStyle(.button)  // bordered like its neighbours
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("More: Remind Me, Mute, Snooze, Stop Tracking")
+                .help("More: Copy for Agent, Remind Me, Mute, Snooze, Stop Tracking")
                 .accessibilityLabel("More")
             }
             .padding(.top, 4)

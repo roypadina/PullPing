@@ -361,6 +361,10 @@ whether it works, so while its session is open the button comes back after a min
 
 <img src="docs/screenshots/notification-agent.png" alt="Two notifications: Changes requested with Resume Session, the eye button (Open Without Showing), New Session and a chevron with more agent options (the pull request has a linked session), and Re-review needed with a Handle with Agent button" width="460">
 
+**Copy for Agent**, on the notifications, in the ⌄ menu and in the right-click menu, hands an item to an agent session you
+already have open: it copies a short prompt for you to paste there. The agent reads the item with `pullping pr show <url>` and
+can link itself. Copying links, starts and marks nothing, and it works with automations off.
+
 **Repositories.** `{repo_dir}`, the default working directory, is where the repository is checked out. PullPing looks in
 **Settings → Automations → Repository Folders** (default `~/Code`; add `~/Code/Work`, `~/src`, …), up to 3 levels deep
 (`~/Code/<repo>`, `~/Code/<org>/<repo>`, `~/src/github.com/<owner>/<repo>`), for a clone whose git remote is the

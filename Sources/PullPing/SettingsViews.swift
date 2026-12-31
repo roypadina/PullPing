@@ -617,7 +617,7 @@ struct ShortcutsTab: View {
     @Bindable var store: Store
 
     /// Command, menu shortcut, single key: mirrors `AppCommands`' Pull Request menu and `prKeys`.
-    private static let pullRequest = [("Open in Browser", "⇧⌘O", "O or ↩"), ("Mark as Read / Unread", "⇧⌘U", "U"), ("Dismiss / Bring Back", "⇧⌘D", "D"), ("Mark All as Read", "⌥⇧⌘U", ""),
+    private static let pullRequest = [("Open in Browser", "⇧⌘O", "O or ↩"), ("Copy for Agent", "⇧⌘C", "C"), ("Mark as Read / Unread", "⇧⌘U", "U"), ("Dismiss / Bring Back", "⇧⌘D", "D"), ("Mark All as Read", "⌥⇧⌘U", ""),
                                       ("Mute / Unmute", "⌃⌘M", "M"), ("Remind Me ▸ Custom…", "⌃⌘R", "R"),
                                       ("Stop Tracking", "⌘⌫", "")]
     private static let app = [("Refresh Now", "⌘R"), ("Open Window", "⌘1"), ("Settings", "⌘,"), ("Select All", "⌘A"),

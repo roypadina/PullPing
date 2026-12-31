@@ -244,6 +244,9 @@ pullping handler set --on comment,mentioned,reviewRequested,ciFailed --by "<your
 
 Check: `pullping handler show`.
 
+For a session already open, the user can choose **Copy for Agent** and paste the prompt there, even with Handle with
+Agent and Run Automations off. The prompt's `pullping pr show <ref>` reads the stored item and its events without changing anything.
+
 ## Step 5: finding the right session
 
 Ask: "Should your agent sessions link themselves to the pull requests they work on, so Resume Session opens the right

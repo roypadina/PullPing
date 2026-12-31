@@ -49,6 +49,10 @@ struct LookDetails: View {
             Button("Remind…") { store.askReminder([pr.id]) }.pdButton(tip: "Bring it back at a time you pick" + (key ? " (R)" : ""))
             Button { MainWindow.shared.show(select: pr.id) } label: { Image(systemName: "macwindow") }
                 .pdButton(tip: "Show in the main window (⌘↩)").accessibilityLabel("Show in Window")
+            if agent?.menu == nil {  // else its ⌄ menu has it
+                let copied = store.copiedForAgent == pr.id
+                Button(AgentCopy.title(copied), systemImage: AgentCopy.symbol(copied)) { store.copyForAgent(pr.id) }.pdButton(tip: AgentCopy.tip)
+            }
         }
     }
 

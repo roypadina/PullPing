@@ -257,6 +257,8 @@ struct StatusPanelView: View {
             if let notice = store.justDismissed {
                 store.undoStrip(notice)
                     .background { Button("Undo") { store.undismiss(notice.prs) }.keyboardShortcut("z").opacity(0).accessibilityHidden(true) }
+            } else if store.copiedForAgent != nil {
+                PDDone(AgentCopy.feedback).frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 HStack {
                     Button("Open Window") { MainWindow.shared.show() }.pdButton(tip: "Open the main window (⌘1): every list, with reviewers, checks and history")
