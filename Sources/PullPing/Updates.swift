@@ -4,6 +4,7 @@ import Sparkle
 /// Sparkle updater: feed URL + public key come from Info.plist.
 @MainActor enum Updates {
     static let notice = UpdateNotice(name: GuideApp.name, theme: GuideApp.theme,
+        releaseNotes: URL(string: "https://github.com/roypadina/PullPing/blob/main/CHANGELOG.md")!,
         isBusy: { GuideApp.isBusy || GuideWindow.isShowing || !NotificationPanels.shared.isEmpty },
         makeWay: { SupportPrompt.shared.makeWay() },
         userCheck: { updater in

@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Choose how often to hear about new versions in Settings.
+- Choose when a pop-up tells you about a new version: when it is out, once a week or never. The menu and Settings always show it, with the changes of every version you missed.
 - Drag a pop-up to move it. It stays there as new items join it.
 
 ## [0.19.1] - 2026-12-30

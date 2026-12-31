@@ -98,7 +98,7 @@ opens a short tour. After an update with new features, a short What's New window
 
 ### Updating
 
-Choose **Right away**, **Once a week**, **Quietly** or **Never check** in Settings → General → Updates. **Check for Updates…** checks now. An in-app update needs no `xattr` step. Homebrew users can also run `brew upgrade --cask pullping`.
+In Settings → General → Updates, choose when a pop-up tells you about a new version: **When it is out**, **Once a week** or **Never**. A new version always shows in Settings and the menu. Turn off **Check for new versions every day** to stop the checks. **Check for Updates…** checks now. An in-app update needs no `xattr` step. Homebrew users can also run `brew upgrade --cask pullping`.
 
 ### Build from source
 

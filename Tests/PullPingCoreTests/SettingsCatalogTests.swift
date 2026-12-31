@@ -408,7 +408,7 @@ final class SettingsCatalogTests: SettingsCase {
         "defaults.supportPRsMerged": "card state", "defaults.supportAgentRuns": "card state", "defaults.supportPrompt": "card state",
         "defaults.feedbackPrompt": "card state", "defaults.feedbackDraft": "a report not sent yet", "defaults.feedbackEndpoint": "a developer's override",
         "defaults.SUScheduledCheckInterval": "Sparkle's update schedule, edited in the app",
-        "defaults.updates.quiet": "update choice, edited in the app", "defaults.updates.quietPopUp": "quiet update notices, edited in the app",
+        "defaults.updates.popUp": "when the update pop-up comes, edited in the app",
         "defaults.updates.notice": "the current update offer and reminder state",
         "defaults.SUSkippedVersion": "Sparkle's state", "defaults.SUSkippedMajorVersion": "Sparkle's state",
     ]
