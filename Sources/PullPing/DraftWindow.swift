@@ -13,7 +13,7 @@ final class DraftWindows {
         if let window = windows[runID] { return AccessoryWindows.shared.show(window) }
         guard let draft = store.draft(runID) else {
             NSSound.beep()
-            return NotificationPanels.shared.show(note: "The draft is gone: discarded, posted, or older than 7 days.", title: "No draft", id: Automation.backgroundID, actions: [])
+            return NotificationPanels.shared.show(note: "The draft is gone: discarded, posted, or older than 7 days.", title: "No draft", id: Automation.backgroundID, actions: [], history: .init("notice"))
         }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)

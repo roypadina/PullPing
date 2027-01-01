@@ -65,37 +65,47 @@ extension Store {
         return r
     }
 
-    private func perform(_ action: Delivery.Action, _ r: PendingDelivery) async {
+    func perform(_ action: Delivery.Action, _ r: PendingDelivery) async {
+        let ticket = deliveryNotice(r)
+        let who: NoticeStep.Who = clickedDeliveries.contains(r.key) || r.eventID.hasPrefix("manual:") ? .you : .rule
+        let name = who == .rule ? r.ruleName : r.name
         switch action {
         case .push:
-            NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .running, text: "Sent to its session · \(r.ruleName)"))
+            history.step(ticket, NoticeStep(what: .runStarted, who: who, code: "sent", name: name))
+            panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Sent to its session · \(r.ruleName)"))
             moveClicked(r, runs: true)
             if r.focus == .show { showSession(r) }
         case .resume(let runID):
-            NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .starting, text: "Resuming its session · \(r.ruleName)…"))
+            panels.setRun(prID: r.prID, RunLine(phase: .starting, text: "Resuming its session · \(r.ruleName)…"))
             let error: String?
             do {
                 let plan = try desk.resumePlan(r, runID: runID, runsDir: AgentLauncher.runsDir, home: NSHomeDirectory(), installed: installed)
                 error = await launcher(plan).error
             } catch let problem { error = problem.localizedDescription }
             if let error {
+                history.deliveryFailures.insert(runID)
+                history.step(ticket, NoticeStep(what: .runFailed, who: who, code: "session", name: name))
                 launchErrors[runID] = error
                 followMore = true
             } else {
+                history.step(ticket, NoticeStep(what: .runStarted, who: who, code: "resume", name: name))
                 moveClicked(r, runs: true)
-                NotificationPanels.shared.setRun(prID: r.prID, RunLine(phase: .running, text: "Agent running · \(r.ruleName) in \(desk.target(r, in: automationStore.load()).launcher.title)"))
+                panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Agent running · \(r.ruleName) in \(desk.target(r, in: automationStore.load()).launcher.title)"))
             }
         case .notice(let kind):
             if kind != .question { moveClicked(r, runs: false) }
             await show(kind, r)
-        case .clearNotice: dropNote(Self.noteID(r))
+        case .clearNotice: dropNote(Self.noteID(r), delivery: r)
         case .log(let text): note(r, text)
         case .failed(let why):
+            let recorded = r.runID.flatMap { history.deliveryFailures.remove($0) } != nil
+            if !recorded { history.step(ticket, NoticeStep(what: .runFailed, who: who, code: "session", name: name)) }
             r.runID.map { launchErrors[$0] = nil }
             note(r, Delivery.reason(why), ok: false)
         case .done(let outcome):
-            dropNote(Self.noteID(r))
+            dropNote(Self.noteID(r), delivery: r)
             r.runID.map { launchErrors[$0] = nil }
+            history.deliveries.removeValue(forKey: r.key)
             if case .tookOver = outcome { followMore = true }  // what waited behind it goes to whoever is linked now
         case .ring, .withdraw, .wait, .giveUp: break  // the desk did these, or there is nothing to do
         }
@@ -149,16 +159,22 @@ extension Store {
 
     // MARK: Activity
 
-    func note(_ a: Automation, _ pr: TrackedPR, _ event: EventKind?, _ text: String, ok: Bool? = nil) {
+    func note(_ a: Automation, _ pr: TrackedPR, _ event: EventKind?, _ text: String, ok: Bool? = nil, ticket: PopupHistory.Ticket? = nil) {
         var entry = ActivityEntry(run: a, pr: pr, account: account(pr.accountID)?.login ?? "", event: event, error: nil, at: Date())
         (entry.ok, entry.error) = (ok, text)
-        record([entry])
+        record(entry, for: ticket)
     }
+
+    private func deliveryNotice(_ r: PendingDelivery) -> PopupHistory.Ticket? {
+        history.deliveries[r.key] ?? r.event.flatMap { history.ticket(prID: r.prID, event: $0, live: nil) }
+    }
+
+    static func historyDeliveryKey(_ r: PendingDelivery) -> String { NoticeHistory.id(from: r.key).uuidString }
 
     private func note(_ r: PendingDelivery, _ text: String, ok: Bool? = nil) {
         var a = automationFile.handler
         (a.id, a.name, a.sessionID) = (r.ruleID, r.ruleName, r.conversation)  // Activity says "resume 1a2b…", not "new session"
-        note(a, tracked.prs[r.prID] ?? r.pull, r.event?.kind, text, ok: ok)
+        note(a, tracked.prs[r.prID] ?? r.pull, r.event?.kind, text, ok: ok, ticket: deliveryNotice(r))
     }
 
     // MARK: Notices
@@ -175,13 +191,33 @@ extension Store {
         let canShow = desk.target(r, in: automationStore.load()).launcher == .ghostex
         let words = Delivery.text(kind, for: r, place: place, canShow: canShow, home: NSHomeDirectory())
         let id = Self.noteID(r)
-        let actions = words.buttons.map { button in
-            PanelAction(id: UUID(), title: button.rawValue, run: { [weak self] in self?.press(button, r) }, symbol: Self.symbol(button))
-        }
+        let actions = deliveryActions(r, buttons: words.buttons)
         // "Gave up" has no delivery behind it any more and stays until dismissed.
         deliveryNotes[id] = kind == .gaveUp ? "" : r.key
         if let limitSink { return limitSink(words.title, words.session + "\n" + words.text, actions) }
-        NotificationPanels.shared.show(note: words.session + "\n" + words.text, title: words.title, id: id, actions: actions)
+        panels.show(note: words.session + "\n" + words.text, title: words.title, id: id, actions: actions,
+                    history: .init("delivery", title: Self.historyTitle(kind), pr: tracked.prs[r.prID] ?? r.pull,
+                                   refs: ["delivery": Self.historyDeliveryKey(r)]))
+    }
+
+    /// The notice's own title names who did it on GitHub; the history's says what happened to the session.
+    private static func historyTitle(_ kind: Delivery.Notice) -> String {
+        switch kind {
+        case .question: "The session has a question open"
+        case .noConnection: "The session could not be reached"
+        case .notResumed: "The session could not be resumed"
+        case .notPickedUp: "The session has not read the news"
+        case .gaveUp: "PullPing stopped trying to reach the session"
+        }
+    }
+
+    func deliveryActions(_ r: PendingDelivery, buttons: [Delivery.Button]? = nil) -> [PanelAction] {
+        let current = buttons ?? r.notice.map {
+            Delivery.text($0, for: r, place: nil, canShow: desk.target(r, in: automationFile).launcher == .ghostex, home: "").buttons
+        } ?? []
+        return current.map { button in
+            PanelAction(id: UUID(), title: button.rawValue, run: { [weak self] in self?.press(button, r) }, symbol: Self.symbol(button))
+        }
     }
 
     private static func symbol(_ button: Delivery.Button) -> String {
@@ -203,13 +239,13 @@ extension Store {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(r.resumeCommand, forType: .string)
         case .anotherSession: handleWithAnotherSession(r)
-        case .dismiss: dropNote(Self.noteID(r))
+        case .dismiss: dropNote(Self.noteID(r), delivery: r)
         }
     }
 
     /// Routes the event again now. One that PullPing gave up on goes back into the list first, as a new try.
     private func retry(_ r: PendingDelivery, show: Bool = false) {
-        dropNote(Self.noteID(r))
+        dropNote(Self.noteID(r), delivery: r)
         automationStore.mutate { file in
             if let i = file.deliveries.firstIndex(where: { $0.key == r.key }) {
                 if show { file.deliveries[i].focus = .show }
@@ -238,10 +274,12 @@ extension Store {
 
     /// A new session with the prompt this run had, under the take-over note. The link stays until the new session sets it itself.
     private func handleWithAnotherSession(_ r: PendingDelivery) {
-        dropNote(Self.noteID(r))
+        dropNote(Self.noteID(r), delivery: r)
         let file = automationStore.load(), now = Date()
         guard let pr = tracked.prs[r.prID], let account = account(pr.accountID) else {
-            return NotificationPanels.shared.show(note: "PullPing no longer tracks this \(r.pull.noun).", title: r.ref.words, id: Self.noteID(r), actions: [])
+            return panels.show(note: "PullPing no longer tracks this \(r.pull.noun).", title: r.ref.words, id: Self.noteID(r), actions: [],
+                               history: .init("delivery", title: "The pull request is no longer tracked", pr: r.pull,
+                                              refs: ["delivery": Self.historyDeliveryKey(r)]))
         }
         var rule = file.automations.first { $0.id == r.ruleID } ?? file.handler
         rule.sessionID = nil
@@ -259,9 +297,13 @@ extension Store {
                ]), replaces: r.key)
     }
 
-    private func dropNote(_ id: UUID) {
-        guard deliveryNotes.removeValue(forKey: id) != nil else { return }
-        NotificationPanels.shared.dismiss(prID: "note:\(id)")
+    private func dropNote(_ id: UUID, delivery: PendingDelivery? = nil) {
+        let key = deliveryNotes.removeValue(forKey: id)
+        let identity = delivery.map(Self.historyDeliveryKey) ?? key.map { NoticeHistory.id(from: $0).uuidString }
+        let saved = identity.flatMap { history.noteID(kind: "delivery", key: $0) }
+        let step = NoticeStep(what: .resolved, who: .app, code: "delivered")
+        if key != nil { dismissPopup("note:\(id)", step, snoozed: saved) }
+        else { history.gesture(on: saved, step) }
     }
 
     /// A delivery that ended in another process (`pullping live retry`) takes its notice along; "gave up" stays until dismissed.

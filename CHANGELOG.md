@@ -8,8 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Notifications in Activity** (⌘Y) lists every pop-up with what happened to it: shown, snoozed, closed by itself, opened, or answered by one of your rules. Its buttons still work there, so you can resume the session of a notification you missed or dismissed. An old entry never acts on something newer. PullPing keeps it on this Mac only.
 - **Copy for Agent** hands a pull request, issue or discussion to an agent session you already have open: it copies a short prompt, you paste it there, and the agent reads the item from PullPing. It is on the notifications, in the ⌄ menu beside Handle with Agent and in the right-click menu (⇧⌘C, or C in a list), also with automations off. Copying links, starts and marks nothing.
 - `pullping pr show <url>` prints a tracked item with its state, linked session and latest events. It only reads.
+
+### Changed
+- Keep activity for takes any number of days from 1 to 365, and now covers the notifications too. Before a shorter time deletes something, it says how many entries. Your present setting stays.
+
+### Fixed
+- A line that `pullping run` adds to Activity while PullPing trims the list is no longer lost.
 
 ## [0.20.0] - 2026-12-31
 

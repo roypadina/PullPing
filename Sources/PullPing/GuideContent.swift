@@ -53,9 +53,9 @@ enum GuideApp {
                   title: "Choose how notifications look",
                   text: "Drag a pop-up to move it. Two or more notifications share one card. Choose Island, Hairline or Capsule per case in Settings › Pop-ups.",
                   picture: "The default styles, each with the cases it covers, next to Settings › Pop-ups with a style and a Preview button per case and Updates in a group set to Click to expand.", art: .popupLadder),
-        GuidePage(tour: "window", introduced: "0.8.0", updated: "0.16.0", changed: "Settings › Repositories: follow new items in a repository, or everything there.",
+        GuidePage(tour: "window", introduced: "0.8.0", updated: "NEXT", changed: "Activity › Notifications (⌘Y) says what became of every pop-up.",
                   title: "Every list in one window",
-                  text: "Open Window at the bottom of the panel shows Needs Me, My Pull Requests, Reviews, Issues, Watching and Closed, for all accounts and each one. Activity lists all PullPing saw. Watching can hold whole repositories (Settings › Repositories).",
+                  text: "Open Window at the bottom of the panel shows every list, for all accounts and each one. Watching can hold whole repositories (Settings › Repositories). Activity lists all PullPing saw, and Notifications (⌘Y) what became of each pop-up.",
                   picture: "The Pull Requests window: the sidebar's lists and two pull requests in Needs Me.", art: .window),
         GuidePage(tour: "remind-me", introduced: "0.8.0",
                   title: "Put a pull request off until later",
@@ -74,6 +74,10 @@ enum GuideApp {
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
     /// standard page that points existing users at the tour.
     static let news: [GuidePage] = [
+        GuidePage(news: "notification-history", introduced: "NEXT",
+                  title: "See what became of every pop-up",
+                  text: "Activity has a Notifications list (⌘Y): what was shown, snoozed or missed, and what you or your rules did with it. Click one for its story. Its buttons still work, so you can resume a session from a pop-up you dismissed.",
+                  picture: "Activity's Notifications: a review request that closed by itself, open with its story and the buttons Resume Session, Open and Snooze.", art: .notices, guide: "window"),
         GuidePage(news: "copy-for-agent", introduced: "NEXT",
                   title: "Copy for Agent",
                   text: "Hand a pull request, issue or discussion to an agent session you already have open: this copies a short prompt, you paste it there. It is on the notifications, beside Handle with Agent and in the right-click menu, also with automations off.",
@@ -110,10 +114,6 @@ enum GuideApp {
                   title: "A rule can wait before it starts",
                   text: "Wait before starting, in the rule editor, holds an automatic run for minutes, hours or up to 7 days. Then it starts only if the pull request still asks for it. Run Now and Cancel are on its pop-up and in its details.",
                   picture: "A review request whose pop-up says when its automation starts, with Run Now and Cancel.", art: .ruleDelay, guide: "agents"),
-        GuidePage(news: "no-code-access", introduced: "0.17.0",
-                  title: "No access to your code needed",
-                  text: "A fine-grained token now works without Contents: Read, and PullPing still knows your own pushes and the commit you reviewed. You can remove that permission from your token. Classic tokens work as before.",
-                  picture: "Settings, Accounts: a personal and a work account, both connected, and the Add Account button.", art: .accounts, guide: "accounts"),
         GuidePage(news: "update-notices", introduced: "0.20.0",
                   title: "Update choices and movable pop-ups",
                   text: "Choose when to hear about updates in Settings. Drag a pop-up to move it, or use Snooze to bring it back later.",
@@ -126,7 +126,7 @@ enum GuideApp {
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupLadder, openWithoutShowing, newItems, discussion, merged, ruleDelay, repositories, limits, copyForAgent }
+enum GuideArt: CaseIterable { case menuBar, accounts, needsMe, notifications, window, remindMe, agents, popupLadder, openWithoutShowing, newItems, discussion, merged, ruleDelay, repositories, limits, copyForAgent, notices }
 
 /// One page's picture: PullPing's own rows and notification panels with made-up pull requests, or a drawn copy of a
 /// menu, the sidebar or a form with the app's real labels. Never the user's accounts or pull requests, inert, fits 512 × 250.
@@ -153,6 +153,7 @@ struct GuidePicture: View {
         case .repositories: repositories
         case .popupLadder: popupLadder
         case .limits: limits
+        case .notices: NoticesPicture()
         }
     }
 
@@ -555,5 +556,43 @@ struct GuidePicture: View {
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
             panel(Self.review, actions: Self.handle)
         }
+    }
+}
+
+/// Activity's Notifications with a missed review request open, drawn by the page itself from made-up entries.
+private struct NoticesPicture: View {
+    @State private var feed = NoticeFeed(history: Self.sample())
+    private static let open = UUID()
+
+    private static func sample() -> NoticeHistory {
+        let history = NoticeHistory(url: nil), now = Date()
+        func add(_ id: UUID, _ kind: String, _ title: String, _ place: String, _ steps: [(Double, NoticeStep.What, NoticeStep.Who, String?)]) {
+            history.beginNow(NoticeEntry(id: id, kind: kind, title: title, place: place, steps: steps.map { step in
+                NoticeStep(at: now.addingTimeInterval(-step.0 * 60), what: step.1, who: step.2, code: step.3)
+            }))
+        }
+        add(UUID(), "pull", "Cache the widget list", "octo-org/widgets #31 · CI failed", [(70, .shown, .app, nil), (69, .acted, .you, "opened")])
+        add(open, "pull", "Retry the upload after a timeout", "octo-org/widgets #42 · Review requested", [(20, .shown, .app, nil), (19.8, .timedOut, .app, nil)])
+        return history
+    }
+
+    var body: some View {
+        NoticeHistoryPage(feed: feed, app: NoticeHistoryApp(
+            live: { entry in
+                guard entry.id == Self.open else { return NoticeLive() }
+                return NoticeLive(buttons: [
+                    NoticeButton(id: "resume", title: "Resume Session", symbol: "play.fill", prominent: true) {},
+                    NoticeButton(id: "open", title: "Open", symbol: "arrow.up.right.square") {},
+                    NoticeButton(id: "snooze", title: "Snooze", symbol: "moon.zzz", menu: [])
+                ])
+            },
+            words: PullNotices.words, icon: { _ in PDKind.pullRequest.icon }), days: 30, search: .constant(""))
+            .environment(\.pdTheme, Theme.look)
+            .frame(width: 560, height: 384, alignment: .top)
+            .scaleEffect(0.65, anchor: .top)
+            .frame(width: 364, height: 250, alignment: .top)
+            .clipShape(RoundedRectangle(cornerRadius: PDRadius.card, style: .continuous))
+            .allowsHitTesting(false)
+            .onAppear { feed.openID = Self.open }
     }
 }

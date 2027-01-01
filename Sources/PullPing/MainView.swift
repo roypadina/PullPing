@@ -9,6 +9,7 @@ struct MainView: View {
 
     var body: some View {
         let activity = store.listSelection.activity
+        let history = activity && store.activityFilter == .notifications
         let repo = store.activeRepo(store.repoFilter, store.listSelection.scope)
         NavigationSplitView {
             SidebarView(store: store)
@@ -38,7 +39,16 @@ struct MainView: View {
                 }
             }
         } detail: {
-            if !activity && store.selectedIDs.count > 1 {
+            if history {
+                if let id = store.history.feed.openID,
+                   let entry = store.history.feed.loaded.entries.first(where: { $0.id == id }),
+                   ActivityNotices.shows(entry, store: store),
+                   let item = entry.refs["item"], let pr = store.tracked.prs[item] {
+                    PRDetailView(store: store, pr: pr, readOnly: true)
+                } else {
+                    ContentUnavailableView("No Selection", systemImage: "bell")
+                }
+            } else if !activity && store.selectedIDs.count > 1 {
                 SelectionSummaryView(store: store, ids: store.selectedIDs)
             } else if let pr = store.selectedPR {
                 PRDetailView(store: store, pr: pr)
@@ -61,9 +71,12 @@ struct MainView: View {
         .frame(minWidth: 900, minHeight: 520)
         .task(id: store.selectedID) {  // one row selected for Settings › General › Mark as read when selected = read
             let delay = store.settings.markReadSeconds
-            guard delay >= 0, let id = store.selectedID, let pr = store.selectedPR, Attention.unread(pr) > 0 else { return }
+            guard !history, delay >= 0, let id = store.selectedID, let pr = store.selectedPR, Attention.unread(pr) > 0 else { return }
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             if !Task.isCancelled { store.markRead([id]) }
+        }
+        .onChange(of: history, initial: true) { _, showing in
+            if showing { activityRow = nil; store.selectedIDs = [] }
         }
         .onChange(of: activity) { _, activity in  // the menus must never act on rows out of sight
             if activity && store.selectedIDs.count > 1 { store.selectedIDs = []; activityRow = nil }
@@ -715,8 +728,12 @@ struct HandlerMenu: View {
             if i > 0 { menu.addItem(.separator()) }
             if let title = section.title { menu.addItem(.sectionHeader(title: title)) }
             for item in section.items {
-                let entry = ClosureMenuItem(title: item.title) {
-                    MainActor.assumeIsolated { store.perform(item.choice, prID: pr.id, event: event, scenario: scenario, focus: item.focus) }
+                let entry = ClosureMenuItem(title: item.title) { [weak menu] in
+                    MainActor.assumeIsolated {
+                        store.history.withNotice(menu?.notice) {
+                            store.perform(item.choice, prID: pr.id, event: event, scenario: scenario, focus: item.focus)
+                        }
+                    }
                 }
                 entry.toolTip = help(item, store: store, pr: pr).isEmpty ? nil : help(item, store: store, pr: pr)
                 menu.addItem(entry)
@@ -727,7 +744,7 @@ struct HandlerMenu: View {
         let copy = ClosureMenuItem(title: AgentCopy.title(copied)) { [weak menu] in
             MainActor.assumeIsolated {
                 menu?.didCopy = true
-                store.copyForAgent(pr.id, event: menu?.copyEvent)
+                store.history.withNotice(menu?.notice) { store.copyForAgent(pr.id, event: menu?.copyEvent) }
             }
         }
         copy.image = NSImage(systemSymbolName: AgentCopy.symbol(copied), accessibilityDescription: nil)
@@ -740,6 +757,8 @@ struct HandlerMenu: View {
 /// The notification can supply the event it shows and distinguish Copy from an agent run when the menu returns.
 final class HandlerAppMenu: NSMenu {
     var copyEvent: PREvent?
+    /// The notification the menu belongs to; nil: it was opened from a list.
+    var notice: UUID?
     var didCopy = false
 }
 
@@ -759,6 +778,7 @@ final class HandlerAppMenu: NSMenu {
 struct PRDetailView: View {
     let store: Store
     let pr: TrackedPR
+    var readOnly = false
 
     private var repoURL: URL { pr.url.deletingLastPathComponent().deletingLastPathComponent() }
 
@@ -801,7 +821,9 @@ struct PRDetailView: View {
                         HStack {
                             Text(verbatim: AutomationsTab.line(hook)).lineLimit(2)
                             Spacer(minLength: 8)
-                            Button("Remove") { store.removeAutomation(hook.id) }.help("Remove this hook: it no longer prompts the agent")
+                            if !readOnly {
+                                Button("Remove") { store.removeAutomation(hook.id) }.help("Remove this hook: it no longer prompts the agent")
+                            }
                         }
                     }
                 }
@@ -811,7 +833,9 @@ struct PRDetailView: View {
                     HStack {
                         Text(verbatim: AutomationsTab.line(link, now: store.now, pr: false)).lineLimit(2)
                         Spacer(minLength: 8)
-                        Button("Remove") { store.removeLink(link) }.help("Forget this link: the session itself stays")
+                        if !readOnly {
+                            Button("Remove") { store.removeLink(link) }.help("Forget this link: the session itself stays")
+                        }
                     }
                 }
             } else if store.handlerShown(for: pr), store.automationFile.findSessions, let found = store.foundSession(for: pr) {
@@ -820,7 +844,9 @@ struct PRDetailView: View {
                         Text(verbatim: "\(found.isWeak ? "Mentioned in" : "Earlier session:") \(found.agent.rawValue) \(found.shownName), \(relativeAge(found.modifiedAt, now: store.now))")
                             .lineLimit(2).help(Self.help(found))
                         Spacer(minLength: 8)
-                        Button("Resume") { store.resumeFound(found, prID: pr.id, event: nil) }.help("Resume this \(found.agent.title) session, in \(store.automationFile.defaultTarget.name)")
+                        if !readOnly {
+                            Button("Resume") { store.resumeFound(found, prID: pr.id, event: nil) }.help("Resume this \(found.agent.title) session, in \(store.automationFile.defaultTarget.name)")
+                        }
                     }
                 }
             }
@@ -831,14 +857,16 @@ struct PRDetailView: View {
                         HStack {
                             Text(verbatim: run.text).lineLimit(2)
                             Spacer(minLength: 8)
-                            Button("Run Now") { store.runDelayed(run.id) }.help("Start it now instead of waiting")
-                            Button("Cancel") { store.cancelDelayed(run.id) }.help("Cancel this run: a new event can start another")
+                            if !readOnly {
+                                Button("Run Now") { store.runDelayed(run.id) }.help("Start it now instead of waiting")
+                                Button("Cancel") { store.cancelDelayed(run.id) }.help("Cancel this run: a new event can start another")
+                            }
                         }
                     }
                 }
             }
             // A panel can be dismissed: the latest background run and its draft stay reachable here (7 days).
-            if let run = store.backgroundRun(for: pr), store.now.timeIntervalSince(run.at) < 7 * 86_400 {
+            if !readOnly, let run = store.backgroundRun(for: pr), store.now.timeIntervalSince(run.at) < 7 * 86_400 {
                 Section("Agent Draft") { AgentDraftRow(store: store, run: run) }
             }
             Section("Activity") {
@@ -849,16 +877,18 @@ struct PRDetailView: View {
             }
         }
         .toolbar {
-            ToolbarItemGroup {
-                let unread = Attention.unread(pr) > 0
-                Button("Open in Browser", systemImage: "safari") { store.open(pr.id) }
-                    .help("Open in browser (⇧⌘O)")
-                Button(store.readTitle([pr.id]), systemImage: unread ? "envelope.open" : "envelope.badge") { store.toggleRead([pr.id]) }
-                    .help(unread ? "Mark as read (⇧⌘U)" : "Mark as unread (⇧⌘U)")
-                RunAutomationMenu(store: store, pr: pr, compact: true)
+            if !readOnly {
+                ToolbarItemGroup {
+                    let unread = Attention.unread(pr) > 0
+                    Button("Open in Browser", systemImage: "safari") { store.open(pr.id) }
+                        .help("Open in browser (⇧⌘O)")
+                    Button(store.readTitle([pr.id]), systemImage: unread ? "envelope.open" : "envelope.badge") { store.toggleRead([pr.id]) }
+                        .help(unread ? "Mark as read (⇧⌘U)" : "Mark as unread (⇧⌘U)")
+                    RunAutomationMenu(store: store, pr: pr, compact: true)
+                }
             }
         }
-        .task(id: pr.id) { if store.handlerShown(for: pr) { store.findSession(prID: pr.id) } }  // no link + Look for earlier sessions: the toolbar menu may offer it
+        .task(id: pr.id) { if !readOnly, store.handlerShown(for: pr) { store.findSession(prID: pr.id) } }  // no link + Look for earlier sessions: the toolbar menu may offer it
     }
 
     /// A found session's tooltip: its title, where it started, whether it may be open.
@@ -892,30 +922,32 @@ struct PRDetailView: View {
             }
             // Actions sit with the header, not on the window's bottom edge (LAY-6).
             // The two main actions as buttons, the rest in More: five buttons truncated in a narrow detail column (PRN-4).
-            HStack {
-                Button("Open in Browser") { store.open(pr.id) }.buttonStyle(.borderedProminent).help("Open it on GitHub (⇧⌘O)")
-                Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }.help(Attention.unread(pr) > 0 ? "Mark as read (⇧⌘U)" : "Mark as unread (⇧⌘U)")
-                Button(store.dismissTitle([pr.id])) { store.toggleDismissed([pr.id]) }.help(store.dismissHelp([pr.id], key: "⇧⌘D"))
-                Menu {
-                    AgentCopy.menuButton(store: store, pr: pr)
-                    RemindMenu(store: store, ids: [pr.id])
-                    Button(pr.muted ? "Unmute" : "Mute") { store.setMuted([pr.id], !pr.muted) }
-                    Button(store.repoMuteTitle([pr.id])) { store.toggleReposMuted([pr.id]) }
-                    Menu("Snooze Notifications") {
-                        ForEach(Snooze.allCases, id: \.self) { option in Button(option.title) { store.snooze([pr.id], option) } }
+            if !readOnly {
+                HStack {
+                    Button("Open in Browser") { store.open(pr.id) }.buttonStyle(.borderedProminent).help("Open it on GitHub (⇧⌘O)")
+                    Button(store.readTitle([pr.id])) { store.toggleRead([pr.id]) }.help(Attention.unread(pr) > 0 ? "Mark as read (⇧⌘U)" : "Mark as unread (⇧⌘U)")
+                    Button(store.dismissTitle([pr.id])) { store.toggleDismissed([pr.id]) }.help(store.dismissHelp([pr.id], key: "⇧⌘D"))
+                    Menu {
+                        AgentCopy.menuButton(store: store, pr: pr)
+                        RemindMenu(store: store, ids: [pr.id])
+                        Button(pr.muted ? "Unmute" : "Mute") { store.setMuted([pr.id], !pr.muted) }
+                        Button(store.repoMuteTitle([pr.id])) { store.toggleReposMuted([pr.id]) }
+                        Menu("Snooze Notifications") {
+                            ForEach(Snooze.allCases, id: \.self) { option in Button(option.title) { store.snooze([pr.id], option) } }
+                        }
+                        Divider()
+                        Button("Stop Tracking") { store.stopTracking([pr.id]) }
+                    } label: {
+                        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
                     }
-                    Divider()
-                    Button("Stop Tracking") { store.stopTracking([pr.id]) }
-                } label: {
-                    Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
+                    .menuStyle(.button)  // bordered like its neighbours
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("More: Copy for Agent, Remind Me, Mute, Snooze, Stop Tracking")
+                    .accessibilityLabel("More")
                 }
-                .menuStyle(.button)  // bordered like its neighbours
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("More: Copy for Agent, Remind Me, Mute, Snooze, Stop Tracking")
-                .accessibilityLabel("More")
+                .padding(.top, 4)
             }
-            .padding(.top, 4)
         }
         .padding(.vertical, 6)
     }

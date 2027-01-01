@@ -40,7 +40,7 @@ enum WelcomeWindow {
         NotificationPanels.shared.show(
             note: "Lists sort by whose turn it is: Needs Me first. A notification now means something needs you; merges, CI passes and other updates are listed in Activity.",
             title: "New in PullPing 0.7", id: id,
-            actions: [PanelAction(id: id, title: "Notification Settings") { SettingsWindow.shared.show(tab: "Notifications") }])
+            actions: [PanelAction(id: id, title: "Notification Settings") { SettingsWindow.shared.show(tab: "Notifications") }], history: nil)
     }
 }
 

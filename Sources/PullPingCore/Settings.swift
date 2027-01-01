@@ -48,7 +48,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public static let retentionOptions = [1, 3, 7, 14]
     public static let reminderOptions = [0, 15, 30, 60, 120, 240]
     public static let autoHideOptions = [5, 8, 12, 20]
-    public static let activityOptions = [7, 30, 90]
     /// Seconds a row stays selected in the window before it is marked read; -1 = never.
     public static let markReadOptions = [0, 1, 2, 5, -1]
     /// Days after merge or close a linked session is dropped (`sessionCleanupDays`).

@@ -84,7 +84,11 @@ final class MainWindow {
     }
 
     /// The activity log (All Accounts, or the first account with the per-account layout).
-    func showActivity() {
+    func showActivity(_ filter: ActivityFilter? = nil) {
+        if let store {
+            if let filter { store.activityFilter = filter }
+            else if store.activityFilter == .notifications { store.activityFilter = .all }
+        }
         store?.selection = SidebarItem(scope: .all, filter: .needsMe, activity: true)
         show()
     }

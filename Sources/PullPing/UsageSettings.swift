@@ -36,7 +36,6 @@ extension Store {
             "singleKeyShortcuts": String(s.singleKeyShortcuts),
             "groupAlwaysExpanded": String(s.groupRows == .alwaysExpanded),
             "sessionCleanup": String(s.sessionCleanup),
-            "activityDays": String(s.activityDays),
             "retentionDays": String(s.retentionDays),
             "automations": String(automationsEnabled),
             "rules": UsageData.bucket(rules.count),

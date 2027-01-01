@@ -123,10 +123,12 @@ struct AppCommands: Commands {
         CommandGroup(before: .windowArrangement) {
             Button("Open Window") { MainWindow.shared.show() }.keyboardShortcut("1")
             Button("Activity") { MainWindow.shared.showActivity() }
+            Button("Notifications") { MainWindow.shared.showActivity(.notifications) }.keyboardShortcut("y")
         }
         CommandMenu("Pull Request") {
-            let ids = store.selectedIDs
-            let pr = store.selectedPR  // exactly one selected: the agent menus
+            let history = store.listSelection.activity && store.activityFilter == .notifications
+            let ids = history ? [] : store.selectedIDs
+            let pr = history ? nil : store.selectedPR  // exactly one selected: the agent menus
             let muted = store.all(ids, \.muted)
             Button("Open in Browser") { store.open(ids) }
                 .keyboardShortcut("o", modifiers: [.command, .shift]).disabled(ids.isEmpty)

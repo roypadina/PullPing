@@ -620,7 +620,7 @@ struct ShortcutsTab: View {
     private static let pullRequest = [("Open in Browser", "⇧⌘O", "O or ↩"), ("Copy for Agent", "⇧⌘C", "C"), ("Mark as Read / Unread", "⇧⌘U", "U"), ("Dismiss / Bring Back", "⇧⌘D", "D"), ("Mark All as Read", "⌥⇧⌘U", ""),
                                       ("Mute / Unmute", "⌃⌘M", "M"), ("Remind Me ▸ Custom…", "⌃⌘R", "R"),
                                       ("Stop Tracking", "⌘⌫", "")]
-    private static let app = [("Refresh Now", "⌘R"), ("Open Window", "⌘1"), ("Settings", "⌘,"), ("Select All", "⌘A"),
+    private static let app = [("Refresh Now", "⌘R"), ("Open Window", "⌘1"), ("Notifications", "⌘Y"), ("Settings", "⌘,"), ("Select All", "⌘A"),
                               ("Open in Main Window (panel)", "⌘↩")]
 
     var body: some View {
@@ -694,14 +694,12 @@ struct GeneralTab: View {
                     }
                 }
             }
-            PDGroup("Tracking", caption: "Activity, in the window's sidebar, lists every event and run, at most 5000.") {
+            PDGroup("Tracking", caption: "Activity, in the window's sidebar, lists every event and run, at most 5000, and every notification with what happened to it.") {
                 PDPicker("Keep merged and closed pull requests for", selection: $store.settings.retentionDays) {
                     ForEach(AppSettings.retentionOptions, id: \.self) { Text($0 == 1 ? "1 day" : "\($0) days").tag($0) }
                 }
-                PDPicker("Keep activity for", selection: $store.settings.activityDays) {
-                    ForEach(AppSettings.activityOptions, id: \.self) { Text("\($0) days").tag($0) }
-                }
-                .onChange(of: store.settings.activityDays) { store.compactActivity() }
+                NoticeDaysSetting(title: "Keep activity for", days: store.settings.activityDays,
+                                  countOlder: store.countActivityOlder, apply: store.keepActivity)
                 // Last row of the section (SET-9); Edit > Undo reverses it (UND-4).
                 PDBlock {
                     Button("Reset Ignored Pull Requests (\(store.ignoredCount))", role: .destructive) { store.resetIgnored() }

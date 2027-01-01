@@ -1,21 +1,22 @@
 import AppKit
+import PadinaDesignSystem
 import PullPingCore
 import SwiftUI
 
 /// Activity's filters: everything, entries that asked something of me (a notify reason), my pull requests, reviews, runs.
 enum ActivityFilter: String, CaseIterable {
-    case all = "All", needsMe = "Needs Me", mine = "My PRs", reviews = "Reviews", runs = "Runs"
+    case all = "All", notifications = "Notifications", needsMe = "Needs Me", mine = "My PRs", reviews = "Reviews", runs = "Runs"
 }
 
 /// Main window › Activity: a read-only log of what PullPing saw and did, newest first, entries since the last visit under New,
 /// the rest by day: every event (notified or not, and why), reminder and run of the sidebar scope. A row shows its pull request
 /// in the detail column; double-click or Return opens it in the browser.
 struct ActivityView: View {
-    let store: Store
+    @Bindable var store: Store
     @Binding var query: String
     /// An index into `store.activity`, which is oldest first, so new entries don't move it.
     @Binding var selection: Int?
-    @State private var filter = ActivityFilter.all
+    private var filter: ActivityFilter { store.activityFilter }
     /// `store.activitySeenAt` when the feed opened: what counts as new while it stays open.
     @State private var seenAt: Date?
 
@@ -33,10 +34,11 @@ struct ActivityView: View {
             .sorted { $0.key > $1.key }.map { (Self.title($0.key), $0.value) }
     }
 
-    private func matches(_ e: ActivityEntry) -> Bool {
+    func matches(_ e: ActivityEntry) -> Bool {
         let pr = e.prID.flatMap { store.tracked.prs[$0] }
         switch filter {
         case .all: return true
+        case .notifications: return false
         case .needsMe: return e.need != nil
         case .mine: return pr?.roles.contains(.author) ?? false
         case .reviews: return [.toReview, .reReview, .teamToReview].contains(e.need) || pr.map { Filter.home($0) == .reviews } ?? false
@@ -45,24 +47,22 @@ struct ActivityView: View {
     }
 
     var body: some View {
-        let days = days
-        List(selection: $selection) {
-            ForEach(days, id: \.title) { day in
-                Section(day.title) {
-                    ForEach(day.rows, id: \.index) { row in
-                        let entry = row.entry
-                        ActivityEntryRow(entry: entry, account: store.multiAccount ? entry.accountID.flatMap(store.account)?.displayName ?? "@\(entry.account)" : nil)
-                            .tag(row.index)
-                    }
-                }
+        Group {
+            if filter == .notifications {
+                NoticeHistoryPage(feed: store.history.feed, app: ActivityNotices.app(store), days: store.settings.activityDays,
+                                  search: $query, shows: { ActivityNotices.shows($0, store: store) })
+                    .environment(\.pdTheme, Theme.look)
+            } else {
+                activityList
             }
         }
+        .searchable(text: $query, prompt: filter == .notifications ? "Search notifications" : "Search activity")
         .toolbar {
             // Mail's filter button: filled while filtering. In the toolbar, not above the list: there a "Show" pop-up floated
             // centred and clipped to "A" in a live window (five segments clipped a 400 pt column).
             ToolbarItem {
                 Menu {
-                    Picker("Show", selection: $filter) {
+                    Picker("Show", selection: $store.activityFilter) {
                         ForEach(ActivityFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.inline)
@@ -73,10 +73,35 @@ struct ActivityView: View {
                 .help(filter == .all ? "Filter activity" : "Showing \(filter.rawValue)")
             }
         }
+    }
+
+    private var activityList: some View {
+        let days = days
+        return List(selection: $selection) {
+            ForEach(days, id: \.title) { day in
+                Section(day.title) {
+                    ForEach(day.rows, id: \.index) { row in
+                        let entry = row.entry
+                        ActivityEntryRow(entry: entry, account: store.multiAccount ? entry.accountID.flatMap(store.account)?.displayName ?? "@\(entry.account)" : nil)
+                            .tag(row.index)
+                    }
+                }
+            }
+        }
         .onChange(of: selection) { _, i in store.selectedID = i.flatMap(pr)?.id }
         .contextMenu(forSelectionType: Int.self) { rows in
             if !rows.isEmpty {
                 Button("Open in Browser") { rows.forEach(open) }
+                if rows.count == 1, let i = rows.first, store.activity.indices.contains(i),
+                   let id = store.history.notice(of: store.activity[i]), store.history.feed.loaded.entries.contains(where: { $0.id == id }) {
+                    Button("Show Notification") {
+                        query = ""
+                        selection = nil
+                        store.selectedIDs = []
+                        store.activityFilter = .notifications
+                        store.history.feed.openID = id
+                    }
+                }
                 if rows.count == 1, let i = rows.first, store.activity.indices.contains(i), let id = store.activity[i].runID, store.draft(id) != nil {
                     Button("Review Draft…") { DraftWindows.shared.show(store: store, runID: id) }
                 }
@@ -103,7 +128,7 @@ struct ActivityView: View {
                     ContentUnavailableView {
                         Label("No \(filter.rawValue) Activity", systemImage: "line.3.horizontal.decrease.circle")
                     } actions: {
-                        Button("Show All") { filter = .all }.help("Show every kind of activity again")
+                        Button("Show All") { store.activityFilter = .all }.help("Show every kind of activity again")
                     }
                 } else {
                     ContentUnavailableView("No Activity", systemImage: "clock.arrow.circlepath",
@@ -111,10 +136,10 @@ struct ActivityView: View {
                 }
             }
         }
-        .searchable(text: $query, prompt: "Search activity")
         .task {
             selection = nil  // indices shift when the log is compacted
             seenAt = store.activitySeenAt
+            _ = store.history.feed
             store.compactActivity()
         }
         // Seen once left: another row, or the window in the background.

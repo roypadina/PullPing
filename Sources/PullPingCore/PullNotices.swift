@@ -26,6 +26,7 @@ public enum PullNotices {
             "events": events.map(key).joined(separator: ",")
         ]
         refs["last"] = pr.events.last.map(key)
+        if events.contains(where: { $0.kind == .reviewReminder }) { refs["reminder"] = "1" }  // not among the item's stored events
         return NoticeEntry(id: id, kind: kind, title: PromptTemplate.clean(pr.title, max: 200),
                            place: "\(pr.repo) #\(pr.number) · \(state)", refs: refs)
     }

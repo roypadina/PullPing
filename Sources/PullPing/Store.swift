@@ -128,6 +128,7 @@ struct ListSection {
 
 /// Items dismissed a moment ago, as they were before.
 struct JustDismissed {
+    var notices: [String: UUID] = [:]
     let id = UUID()
     let prs: [TrackedPR]
     static let seconds = 10
@@ -230,6 +231,7 @@ final class Store {
         // By time: a comment GitHub told late is stored after newer events.
         let chosen = event ?? pr.events.reversed().filter { !$0.isOwn }.max { $0.at < $1.at }
         writeAgentPrompt(CopyForAgent.prompt(pr, event: chosen, binary: Bundle.main.executablePath ?? "pullping"))
+        history.gesture(on: history.clicked ?? panels.model(showing: prID)?.notice, history.gesture(.acted, "copied"))
         copiedForAgent = prID
         AccessibilityNotification.Announcement("Copied").post()
         copyFeedback?.cancel()
@@ -240,6 +242,10 @@ final class Store {
     }
     /// false = demo and screenshots: accounts and settings are never written to UserDefaults.
     @ObservationIgnored let persist: Bool
+    @ObservationIgnored let history: PopupHistory
+    @ObservationIgnored let panels: NotificationPanels
+    @ObservationIgnored var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var activityFilter = ActivityFilter.all
     @ObservationIgnored private var poller: Poller?
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var configObserver: NSObjectProtocol?
@@ -280,7 +286,7 @@ final class Store {
     @ObservationIgnored var askedDelays: Set<String> = []
     /// Earlier-session searches run one at a time, after the previous one.
     @ObservationIgnored private var search: Task<Void, Never>?
-    @ObservationIgnored private var finding: Set<String> = []
+    @ObservationIgnored private(set) var finding: Set<String> = []
     /// Background runs whose process runs now, by run id (at most `Limit.backgroundAtOnce`).
     @ObservationIgnored private var backgroundJobs: [String: BackgroundJob] = [:]
     /// Everything PullPing saw and did (`activity.jsonl`); memory only when `!persist`.
@@ -338,11 +344,13 @@ final class Store {
     var ntfyToken: String { didSet { if persist { Keychain.set(Keychain.ntfyTokenService, ntfyToken) } } }
     var ntfyFallbackURL: String { didSet { if persist { Keychain.set(Keychain.ntfyFallbackService, ntfyFallbackURL) } } }
 
-    init(state: StateStore, accounts: [Account], settings: AppSettings, persist: Bool) {
+    init(state: StateStore, accounts: [Account], settings: AppSettings, persist: Bool, panels: NotificationPanels? = nil) {
         self.state = state
         self.accounts = accounts
         self.settings = settings
         self.persist = persist
+        self.panels = panels ?? NotificationPanels.shared
+        history = PopupHistory(url: persist ? PullNotices.url() : nil)
         prefs = persist ? .app() : nil
         tracked = state.state
         automationStore = AutomationStore(url: persist ? AutomationStore.defaultURL : nil)
@@ -351,12 +359,14 @@ final class Store {
         activitySeenAt = persist ? UserDefaults.standard.object(forKey: DefaultsKey.activitySeenAt) as? Date ?? Date() : Date()
         ntfyToken = persist ? Keychain.get(Keychain.ntfyTokenService) : ""
         ntfyFallbackURL = persist ? Keychain.get(Keychain.ntfyFallbackService) : ""
+        panels?.store = self
     }
 
     /// The running app: the real state file, or a memory-only fixture store with `PULLPING_DEMO=1`.
     static func launch() -> Store {
         if ProcessInfo.processInfo.environment["PULLPING_DEMO"] == "1" {
             let store = Fixtures.sampleStore()
+            store.history.enabled = false
             store.startClock()
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(1))
@@ -373,6 +383,11 @@ final class Store {
     @ObservationIgnored private(set) lazy var github = GitHubAccess.keychain { [weak self] in await self?.saveTokens($0, $1) ?? false }
 
     func start() {
+        if persist {
+            history.start(days: settings.activityDays, keeping: Set(tracked.prs.values.compactMap { $0.snoozedPopup?.notice }),
+                          activity: activityLog.url)
+            Updates.notice.observer = { [weak self] version, event in self?.history.update(version, event) }
+        }
         let poller = Poller(github: github, state: state, settings: { AppSettings.load() },
                             automations: { [automationStore] in automationStore.load().automations.filter(\.enabled) })
         self.poller = poller
@@ -585,10 +600,11 @@ final class Store {
         sendHeadsUps(plan.headsUp, agents: agents)
         let stacked = plan.auto.filter { stacks.contains($0.pr.id) && Stacks.holds($0.automation, $0.event) }
         hold(stacked)
+        history.reserve(report.events.filter { $0.seeded != true })
         startAutomatic(plan.auto.filter { !stacked.contains($0) })
         releaseStacks()
         // Before the new events: a panel about a review that already happened goes first.
-        NotificationPanels.shared.dropStaleReviews(tracked.prs)
+        panels.dropStaleReviews(tracked.prs)
         // A new pull request's seeded history stays out of panels and the activity log. Own events go on: `show` logs them
         // and shows one only when an automation offers to run on it ("when I merge it, …").
         // A queued run that comes back as an offer has no event in this report: show its panel again
@@ -669,7 +685,10 @@ final class Store {
                 if limit == nil { SettingsWindow.shared.show(a) } else { SettingsWindow.shared.showLimits() }
             }),
         ]
-        if let limitSink { limitSink(title, text, actions) } else { NotificationPanels.shared.show(note: text, title: title, id: UUID(), actions: actions) }
+        let details = PopupHistory.Note(pastLimit ? "limit" : "failed", pr: m.pr, refs: [
+            "rule": a.id.uuidString, "event": PopupHistory.key(m.event), "limit": limit?.rawValue ?? ""
+        ])
+        if let limitSink { limitSink(title, text, actions) } else { panels.show(note: text, title: title, id: UUID(), actions: actions, history: details) }
     }
 
     /// Puts a stack's runs aside until it goes quiet. Saved before anything starts, so a restart keeps them.
@@ -842,12 +861,16 @@ final class Store {
     }
 
     func reload() {
-        tracked = state.state
+        let refreshed = state.state
+        for pr in tracked.prs.values where refreshed.prs[pr.id] == nil {
+            history.step(pr.snoozedPopup?.notice, NoticeStep(what: .resolved, who: .app, code: "untracked"))
+        }
+        tracked = refreshed
         automationFile = automationStore.load()
         if dropCancelledDelays() { automationFile = automationStore.load() }
         now = Date()
         pruneRepoFilters()
-        NotificationPanels.shared.refreshDelayed(from: self)
+        panels.refreshDelayed(from: self)
         noticeCLIAutomations()
         noticeCLIBackground()
     }
@@ -860,10 +883,11 @@ final class Store {
         guard automationFile.background.enabled else { return }
         let who = by.isEmpty ? "" : by.count > 12 ? String(by.prefix(12)) + "…" : by
         record([ActivityEntry(setting: "Background Runs", what: "Turned on", by: who, at: Date())])
-        NotificationPanels.shared.show(
+        panels.show(
             note: "Turned on from the command line\(who.isEmpty ? "" : " (by \(who))"). Review in Background and Summarize can now start your agent without a terminal; rules with a background action run too. It posts nothing by itself.",
             title: "Background Runs are on", id: Automation.backgroundID,
-            actions: [PanelAction(id: Automation.backgroundID, title: "Open Settings") { SettingsWindow.shared.show(tab: "Automations") }])
+            actions: [PanelAction(id: Automation.backgroundID, title: "Open Settings") { SettingsWindow.shared.show(tab: "Automations") }],
+            history: .init("background"))
     }
 
     /// One alert per automation a `pullping` write made automatic (`autoNoticeAt` nil), stamped in the file so it shows once,
@@ -892,10 +916,11 @@ final class Store {
             let wait = a.delay > 0 ? " \(RuleDelay.words(a.delayMinutes)) after" : " when"
             let does = a.backgroundAction.map { "drafts a \($0 == .review ? "review" : $0 == .triage ? "triage reply" : "summary") in the background (it posts nothing)" }
                 ?? (a.usesLinkedSession ? "resumes the pull request's linked session" : "starts \(AutomationCLI.agentWord(a)) in \(a.launcher.title)")
-            NotificationPanels.shared.show(
+            panels.show(
                 note: "Added from the command line\(by). PullPing \(does) without asking\(wait) \(kinds) arrives on \(place).",
                 title: "\(a.name) runs automatically", id: a.id,
-                actions: [PanelAction(id: a.id, title: "Open Settings") { SettingsWindow.shared.show(a) }])
+                actions: [PanelAction(id: a.id, title: "Open Settings") { SettingsWindow.shared.show(a) }],
+                history: .init("rule", refs: ["rule": a.id.uuidString]))
         }
     }
 
@@ -915,32 +940,60 @@ final class Store {
     /// count again (the first showing had them).
     /// `replayed` ("prID|eventID"): events already pushed and logged on an earlier poll (a queued run back as an offer): panel only.
     func show(_ events: [PREvent], offers: [AutomationMatcher.Match] = [], snoozedAt: Date? = nil,
-              replayed: Set<String> = []) {
+              replayed: Set<String> = [], returning: UUID? = nil) {
         let t = Date()
         func isNew(_ e: PREvent) -> Bool { !replayed.contains("\(e.prID)|\(e.id)") }
-        if snoozedAt == nil { push(events.filter(isNew), now: t) }
-        var shown = false
-        var logged: [ActivityEntry] = []
-        defer { record(logged) }
         let byPR = Dictionary(grouping: events, by: \.prID).sorted { ($0.value.map(\.at).max() ?? t) < ($1.value.map(\.at).max() ?? t) }
+        let tickets = Dictionary(uniqueKeysWithValues: byPR.map { ($0.key, history.take($0.value)) })
+        if snoozedAt == nil { push(events.filter(isNew), now: t, tickets: tickets) }
+        var shown = false
+        var logged: [(row: ActivityEntry, ticket: PopupHistory.Ticket)] = []
+        // At once, as ever. A pop-up that waits for the pointer has no row yet: `PopupHistory.notice(of:)` finds it by the event.
+        defer { record(logged.map { entry in
+            var row = entry.row
+            if entry.ticket.settled, history.notice(of: row) == entry.ticket.id { row.notice = entry.ticket.id }
+            return row
+        }) }
         for (prID, group) in byPR {
-            guard let pr = tracked.prs[prID], enabledIDs.contains(pr.accountID) else { continue }
+            guard let ticket = tickets[prID] else { continue }
+            guard let pr = tracked.prs[prID], enabledIDs.contains(pr.accountID) else {
+                if let returning { history.step(returning, NoticeStep(what: .notShown, who: .app, code: "settled")) }
+                ticket.finish(nil)
+                continue
+            }
             let prOffers = offers.filter { $0.pr.id == prID }
             let offered = Set(prOffers.map(\.event.id))
             let quiet = group.map { ActivityEntry.Quiet.reason($0, pr: pr, settings: settings, offered: offered.contains($0.id), now: t) }
-            let styled = zip(group, quiet).filter { $0.1 == nil }.map { event, _ in (event, Notify.reason(event, pr: pr, updates: settings.updates).map(settings.needStyle) ?? .alert) }
-            if persist, snoozedAt == nil { SupportPrompt.shared.observed(group.filter(isNew), pr: pr, pinged: styled.map(\.0).filter(isNew)) }
+            let styled = zip(group, quiet).filter { $0.1 == nil }.map { pair -> (PREvent, NotificationStyle) in
+                let event = pair.0
+                return (event, Notify.reason(event, pr: pr, updates: settings.updates).map(settings.needStyle) ?? .alert)
+            }
+            let visible = styled.map(\.0)
+            if persist, snoozedAt == nil { SupportPrompt.shared.observed(group.filter(isNew), pr: pr, pinged: visible.filter(isNew)) }
             let alert = !prOffers.isEmpty || styled.contains { $0.1 == .alert }
             let user = account(pr.accountID)?.login ?? ""
             if snoozedAt == nil { logged += zip(group, quiet).filter { isNew($0.0) }.map { event, quiet in
-                ActivityEntry(event: event, pr: pr, account: user, panel: quiet != nil ? .notShown : alert ? .alert : .banner, quiet: quiet,
-                              phone: settings.pushesToPhone(event, pr: pr, now: t), updates: settings.updates, at: t)
+                (ActivityEntry(event: event, pr: pr, account: user, panel: quiet != nil ? .notShown : alert ? .alert : .banner, quiet: quiet,
+                               phone: settings.pushesToPhone(event, pr: pr, now: t), updates: settings.updates, at: t), ticket)
             } }
-            guard !styled.isEmpty else { continue }
-            let (actions, waiting) = agentButtons(pr, events: styled.map(\.0), offers: prOffers, now: t)
-            NotificationPanels.shared.show(pr: pr, events: styled.map(\.0), alert: alert,
-                                           account: login(for: pr), autoHide: settings.autoHideSeconds, actions: actions, snoozedAt: snoozedAt,
-                                           waiting: waiting)
+            guard !visible.isEmpty else {
+                let code = PullNotices.heldBack(group, pr: pr, settings: settings, offered: offered, now: t)
+                if let returning {
+                    history.step(returning, NoticeStep(at: t, what: .notShown, who: .app, code: code ?? "settled"))
+                    ticket.finish(returning, events: Set(group.map(PopupHistory.key)))
+                } else if let code, history.enabled {
+                    // A mixed group can include quiet news that would never have shown.
+                    let candidates = group.filter { PullNotices.heldBack([$0], pr: pr, settings: settings, offered: offered, now: t) != nil }
+                    history.beginItem(ticket.proposed, pr: pr, events: candidates, NoticeStep(at: t, what: .notShown, who: .app, code: code))
+                    ticket.finish(ticket.proposed, events: Set(candidates.map(PopupHistory.key)))
+                } else {
+                    ticket.finish(nil)
+                }
+                continue
+            }
+            let (actions, waiting) = agentButtons(pr, events: visible, offers: prOffers, now: t)
+            panels.show(pr: pr, events: visible, alert: alert, account: login(for: pr), autoHide: settings.autoHideSeconds,
+                        actions: actions, snoozedAt: snoozedAt, waiting: waiting, returning: returning, ticket: ticket)
             shown = true
         }
         if shown && settings.playSound { NSSound(named: "Pop")?.play() }
@@ -994,7 +1047,7 @@ final class Store {
 
     /// One push per opted-in event, independent of the panel style. An event whose reason (`Notify.reason`) is Alert in
     /// Settings > Notifications goes out at priority 4, the rest at 3.
-    private func push(_ events: [PREvent], now: Date) {
+    private func push(_ events: [PREvent], now: Date, tickets: [String: PopupHistory.Ticket]) {
         let config = ntfyConfig
         for event in events {
             guard let pr = tracked.prs[event.prID], enabledIDs.contains(pr.accountID), settings.pushesToPhone(event, pr: pr, now: now) else { continue }
@@ -1004,7 +1057,11 @@ final class Store {
                     + (login(for: pr).map { "\nAccount: \($0)" } ?? ""),
                 priority: Notify.reason(event, pr: pr, updates: settings.updates).map(settings.needStyle) == .alert ? 4 : 3,
                 tags: [event.kind.rawValue], click: pr.url, flow: "pr-event")
-            Task { _ = await Ntfy.send(message, config: config, transport: URLSessionTransport()) }
+            let ticket = tickets[pr.id]
+            Task { [weak self] in
+                let sent = await Ntfy.send(message, config: config, transport: URLSessionTransport())
+                if let ticket { self?.history.phone(ticket, event: event, sent: sent) }
+            }
         }
     }
 
@@ -1015,6 +1072,13 @@ final class Store {
 
     /// nil resumes. Covers panels, phone pushes and reminders.
     func pause(until: Date?) { settings.pausedUntil = until }
+
+    /// A run's line, with the pop-up it came from. One that started before its pop-up shows is found by its event.
+    func record(_ entry: ActivityEntry, for ticket: PopupHistory.Ticket?, event: PREvent? = nil) {
+        var entry = entry
+        (entry.notice, entry.eventID) = (ticket?.id, event?.id)
+        record([entry])
+    }
 
     /// Adds to the activity log; `activity` follows once written.
     func record(_ entries: [ActivityEntry]) {
@@ -1028,6 +1092,7 @@ final class Store {
     func compactActivity() {
         activityCompactedAt = Date()
         activityLog.compact(days: settings.activityDays, now: activityCompactedAt, done: activitySetter)
+        history.trim(days: settings.activityDays, now: activityCompactedAt)
     }
 
     /// Settings → Automations → Clean up session links (`SessionCleanup`): drops the links of items merged or closed
@@ -1098,7 +1163,7 @@ final class Store {
             }
         }
         show(due + fired)
-        for snoozed in back { show(snoozed.events, snoozedAt: snoozed.at) }
+        for snoozed in back { show(snoozed.events, snoozedAt: snoozed.at, returning: snoozed.notice) }
     }
 
     /// What the `pullping` command wrote or queued: on the clock, and at once when it says so (`ConfigChange`).
@@ -1136,6 +1201,8 @@ final class Store {
     /// `pullping pr|repos` changes (`StateRequest`), oldest first, as their menu items do them; each file goes once applied.
     private func applyRequests() {
         guard persist else { return }
+        history.fromCLI = true
+        defer { history.fromCLI = false }
         let snoozes: [String: Snooze] = ["15m": .minutes15, "1h": .hour1, "3h": .hours3, "tomorrow": .tomorrow]
         for (url, r) in StateRequest.pending(in: StateRequest.directory()) {
             let ids = r.ids(in: tracked)
@@ -1155,9 +1222,26 @@ final class Store {
 
     func open(_ id: String) {
         guard let pr = tracked.prs[id] else { return }
-        NSWorkspace.shared.open(pr.url)
+        openURL(pr.url)
         markRead([id])
-        NotificationPanels.shared.dismiss(prID: id)
+        dismissPopup(id, history.gesture(.acted, "opened"))
+    }
+
+    /// A history action may concern a row that is already closed. Otherwise the panel records at removal, after any hover hold.
+    func dismissPopup(_ id: String, _ reason: NoticeStep, snoozed: UUID? = nil, notice: UUID? = nil) {
+        if let notice = notice ?? history.clicked {
+            history.gesture(on: notice, reason)
+            panels.dismiss(prID: id, reason: nil, expected: notice)
+        } else if let snoozed, panels.model(showing: id) == nil {
+            history.gesture(on: snoozed, reason)
+            panels.dismiss(prID: id, reason: nil)
+        } else {
+            panels.dismiss(prID: id, reason: reason)
+        }
+    }
+
+    func runNotice(_ id: String, event: PREvent?) -> PopupHistory.Ticket? {
+        history.ticket(prID: id, event: event, live: panels.model(showing: id)?.notice)
     }
 
     /// A selection: more than 10 asks first (⌘A then Return would open every tracked item, MOD-8).
@@ -1210,7 +1294,7 @@ final class Store {
                 if at != nil { Attention.markRead(&state.prs[id]!, now: t) }
             }
         }
-        if at != nil { ids.forEach { NotificationPanels.shared.dismiss(prID: $0) } }
+        if at != nil { ids.forEach { dismissPopup($0, history.gesture(.acted, "reminder"), snoozed: tracked.prs[$0]?.snoozedPopup?.notice) } }
     }
 
     /// The Remind Me sheet, on the main window (also from the menu-bar panel).
@@ -1228,7 +1312,7 @@ final class Store {
                 if !muted { state.prs[id]?.mutedByRepo = false }  // unmuted by hand: no longer the repository's mute
             }
         }
-        if muted { ids.forEach { NotificationPanels.shared.dismiss(prID: $0) } }
+        if muted { ids.forEach { dismissPopup($0, history.gesture(.acted, "muted"), snoozed: tracked.prs[$0]?.snoozedPopup?.notice) } }
     }
 
     /// The selection's repositories, sorted (Mute Repository).
@@ -1253,7 +1337,7 @@ final class Store {
         guard !repos.isEmpty else { return }
         var changed: Set<String> = []
         mutate { changed = muted ? RepoMute.mute(repos, in: &$0, only: only) : RepoMute.unmute(repos, in: &$0) }
-        if muted { changed.forEach { NotificationPanels.shared.dismiss(prID: $0) } }
+        if muted { changed.forEach { dismissPopup($0, history.gesture(.acted, "mutedRepo"), snoozed: tracked.prs[$0]?.snoozedPopup?.notice) } }
         undoManager.registerUndo(withTarget: self) { store in
             MainActor.assumeIsolated { store.setReposMuted(repos, !muted, only: muted ? nil : changed) }
         }
@@ -1269,21 +1353,27 @@ final class Store {
     func snooze(_ ids: Set<String>, _ option: Snooze) {
         let until = option.until(from: Date())
         mutate { for id in ids { $0.prs[id]?.snoozedUntil = until } }
-        ids.forEach { NotificationPanels.shared.dismiss(prID: $0) }
+        for id in ids {
+            dismissPopup(id, history.gesture(.snoozed, until: until), snoozed: tracked.prs[id]?.snoozedPopup?.notice)
+        }
     }
 
     /// A pop-up's Snooze ⌄ (the main window's Snooze is `snooze`): it hides now. A time also silences the item until then and
     /// keeps what the pop-up showed, so the same pop-up comes back then (`tick`); nil (When it changes) only hides it, and the
     /// next update notifies as usual.
-    func snoozePopup(_ id: String, _ option: Snooze?, events: [PREvent]) {
+    func snoozePopup(_ id: String, _ option: Snooze?, events: [PREvent], notice: UUID? = nil) {
+        let t = Date()
         if let option {
-            let t = Date()
+            let until = option.until(from: t)
+            let pinned = notice ?? panels.model(showing: id)?.notice
             mutate {
-                $0.prs[id]?.snoozedUntil = option.until(from: t)
-                $0.prs[id]?.snoozedPopup = events.isEmpty ? nil : SnoozedPopup(at: t, events: events)
+                $0.prs[id]?.snoozedUntil = until
+                $0.prs[id]?.snoozedPopup = events.isEmpty ? nil : SnoozedPopup(at: t, events: events, notice: pinned)
             }
+            dismissPopup(id, history.gesture(.snoozed, until: until), notice: notice)
+        } else {
+            dismissPopup(id, history.gesture(.dismissed, "untilChange"), notice: notice)
         }
-        NotificationPanels.shared.dismiss(prID: id)
     }
 
     /// Dismiss: out of every list but Muted & Dismissed and out of every count until something new happens on it by someone else
@@ -1297,13 +1387,20 @@ final class Store {
                 if dismissed { Attention.dismiss(&state.prs[pr.id]!, now: t) } else { state.prs[pr.id]!.hidden = false }
             }
         }
-        if dismissed { before.forEach { NotificationPanels.shared.dismiss(prID: $0.id) } }
+        var notices: [String: UUID] = [:]
+        if dismissed {
+            for pr in before {
+                notices[pr.id] = history.clicked ?? panels.model(showing: pr.id)?.notice ?? pr.snoozedPopup?.notice
+                dismissPopup(pr.id, history.gesture(.dismissed), snoozed: pr.snoozedPopup?.notice)
+            }
+        }
+        let undoNotices = notices
         undoManager.registerUndo(withTarget: self) { store in
-            MainActor.assumeIsolated { dismissed ? store.undismiss(before) : store.setDismissed(ids, true) }
+            MainActor.assumeIsolated { dismissed ? store.undismiss(before, notices: undoNotices) : store.setDismissed(ids, true) }
         }
         undoManager.setActionName(dismissed ? "Dismiss" : "Bring Back")
         guard dismissed else { justDismissed = nil; return }
-        let notice = JustDismissed(prs: before)
+        let notice = JustDismissed(notices: notices, prs: before)
         justDismissed = notice
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(JustDismissed.seconds))
@@ -1312,7 +1409,9 @@ final class Store {
     }
 
     /// Undo of a Dismiss: back in the lists, unread again where it was.
-    func undismiss(_ before: [TrackedPR]) {
+    func undismiss(_ before: [TrackedPR], notices: [String: UUID]? = nil) {
+        let notices = notices ?? justDismissed?.notices ?? [:]
+        for pr in before where tracked.prs[pr.id] != nil { history.step(notices[pr.id], history.gesture(.acted, "undone")) }
         mutate { state in
             for pr in before where state.prs[pr.id] != nil {
                 state.prs[pr.id]!.hidden = false
@@ -1366,7 +1465,7 @@ final class Store {
             for pr in removed { state.prs[pr.id] = nil; state.ignoredIDs.insert(pr.id) }
         }
         selectedIDs.subtract(ids)
-        ids.forEach { NotificationPanels.shared.dismiss(prID: $0) }
+        ids.forEach { dismissPopup($0, history.gesture(.acted, "untracked")) }
         undoManager.registerUndo(withTarget: self) { store in
             MainActor.assumeIsolated { store.restore(removed) }
         }
@@ -1524,7 +1623,7 @@ final class Store {
         finding.remove(prID)
         found[prID] = (candidate, scanned, Date())
         if candidate != nil, let pr = tracked.prs[prID] {
-            NotificationPanels.shared.replaceHandlerActions(prID: prID, handlerActions(pr, event: event, scenario: nil))
+            panels.replaceHandlerActions(prID: prID, handlerActions(pr, event: event, scenario: nil))
         }
         done?(candidate, scanned)
     }
@@ -1535,26 +1634,29 @@ final class Store {
             guard let self, let pr = self.tracked.prs[prID] else { return }
             let title = "Earlier session · \(pr.ref.words)"
             guard let c = candidate else {
-                NotificationPanels.shared.show(note: "No earlier session found (searched \(scanned) transcripts).", title: title, id: Automation.handlerID, actions: [])
+                panels.show(note: "No earlier session found (searched \(scanned) transcripts).", title: title, id: Automation.handlerID, actions: [], history: .init("session", pr: pr))
                 return
             }
             let name = c.title.isEmpty ? "" : " — \u{201C}\(c.title)\u{201D}"
             let resume = PanelAction(id: Automation.handlerResumeActionID, title: "Resume") { [weak self] in self?.resumeFound(c, prID: prID, event: nil) }
             let new = PanelAction(id: Automation.handlerID, title: "New Session") { [weak self] in self?.runHandler(prID: prID, mode: .new, event: nil) }
-            NotificationPanels.shared.show(
+            panels.show(
                 note: (c.isWeak ? "Only mentioned in " : "Found ") + "\(c.agent.rawValue) \(c.sessionID.prefix(8))… \(relativeAge(c.modifiedAt, now: Date()))\(name) in \((c.launchDir as NSString).abbreviatingWithTildeInPath)"
                     + (c.mayBeOpen ? ". It may be open in another terminal." : ""),
                 title: title, id: Automation.handlerID,
-                actions: c.isWeak ? [new, resume] : [resume, new])
+                actions: c.isWeak ? [new, resume] : [resume, new],
+                history: .init("session", pr: pr, refs: ["session": Self.historySessionKey(c.sessionID)]))
         }
     }
+
+    static func historySessionKey(_ id: String) -> String { NoticeHistory.id(from: id).uuidString }
 
     /// Resume Earlier Session: links the candidate (source "found"), then Resume Session. Nothing is linked without this click.
     func resumeFound(_ c: SessionCandidate, prID: String, event: PREvent?, target: String? = nil, scenario: Scenario? = nil, focus: OpenFocus = .show) {
         guard let pr = tracked.prs[prID] else { return }
         guard let link = c.link(pr: pr.ref, now: Date(), by: "") else {
-            NotificationPanels.shared.show(note: "Not resumed: its folders are gone.", title: "Earlier session · \(pr.ref.words)",
-                                           id: Automation.handlerID, actions: [])
+            panels.show(note: "Not resumed: its folders are gone.", title: "Earlier session · \(pr.ref.words)",
+                                           id: Automation.handlerID, actions: [], history: .init("session", pr: pr))
             return
         }
         automationStore.mutate { $0.setLink(link) }
@@ -1651,14 +1753,14 @@ final class Store {
         let file = automationStore.load()
         guard file.enabled, edited != nil || file.handler.enabled else {
             AgentLauncher.log.info("handler skipped: Handle with Agent or Run Automations is off")
-            runFailed("Handle with Agent didn't run", "Turn on Run Automations and Handle with Agent in Settings → Automations.", id: Automation.handlerID, prID: prID)
+            runFailed("Handle with Agent didn't run", "Turn on Run Automations and Handle with Agent in Settings → Automations.", id: Automation.handlerID, prID: prID, event: event)
             return
         }
         if edited == nil, alreadyClicked(prID, event: event, new: mode == .new, show: focus == .show) { return }
         var handler = edited ?? file.handler
-        if let reason = handler.refusal(on: pr) { return runFailed("Handle with Agent didn't run", reason, id: Automation.handlerID, prID: prID) }
+        if let reason = handler.refusal(on: pr) { return runFailed("Handle with Agent didn't run", reason, id: Automation.handlerID, prID: prID, event: event) }
         if let reason = AutomationMatcher.blocked(handler, prID: prID, eventID: "manual:", runs: file.runs, now: t, manual: true) {
-            return runFailed("Handle with Agent didn't run", reason, id: Automation.handlerID, prID: prID)
+            return runFailed("Handle with Agent didn't run", reason, id: Automation.handlerID, prID: prID, event: event)
         }
         let resume = mode == .resume || (mode == .handle && file.link(for: pr.ref) != nil)
         handler.sessionID = resume ? Automation.linkedSession : nil
@@ -1670,11 +1772,17 @@ final class Store {
     /// A run that didn't start: a beep alone went unnoticed, so the pull request's pop-up (`prID`) says why in place of its
     /// buttons, or a note panel when it has none on screen (Recent Runs and the log keep it too).
     /// `reason`: the line's words on the pull request's own pop-up (no "owner/repo #n:" there), first so a cut keeps it.
-    func runFailed(_ title: String, _ message: String, id: UUID, prID: String? = nil, reason: String? = nil) {
+    func runFailed(_ title: String, _ message: String, id: UUID, prID: String? = nil, reason: String? = nil,
+                   event: PREvent? = nil, auto: Bool = false, code: String? = "refused") {
+        let notice = code == nil ? nil : prID.flatMap { runNotice($0, event: event) }
+        if let code {
+            history.step(notice, NoticeStep(what: .runFailed, who: auto ? .rule : .you, code: code))
+        }
         if let failureSink { failureSink(title, message); return }
         NSSound.beep()
-        if let prID, NotificationPanels.shared.setRun(prID: prID, RunLine(phase: .failed, text: "\(reason ?? message) · \(title)")) { return }
-        NotificationPanels.shared.show(note: message, title: title, id: id, actions: [])
+        if let prID, panels.setRun(prID: prID, RunLine(phase: .failed, text: "\(reason ?? message) · \(title)")) { return }
+        panels.show(note: message, title: title, id: id, actions: [], history: .init("failed",
+                    pr: prID.flatMap { tracked.prs[$0] }, refs: ["rule": id.uuidString], failure: notice == nil ? code : nil))
     }
 
     /// Plans, launches and records one run. `event` nil = manual (Run menu, Try). Every run checks the duplicate and
@@ -1694,19 +1802,19 @@ final class Store {
         if event != nil {
             guard let current = AutomationMatcher.current(automation.id, in: file.automations, now: t) else {
                 AgentLauncher.log.info("run skipped: the automation was turned off, removed or expired")
-                runFailed("\(automation.name) didn't run", "It was turned off, removed or expired.", id: automation.id, prID: prID)
+                runFailed("\(automation.name) didn't run", "It was turned off, removed or expired.", id: automation.id, prID: prID, event: event, auto: auto)
                 return
             }
             automation = current
         }
-        if let reason = automation.refusal(on: pr) { return runFailed("\(automation.name) didn't run", reason, id: automation.id, prID: prID) }
+        if let reason = automation.refusal(on: pr) { return runFailed("\(automation.name) didn't run", reason, id: automation.id, prID: prID, event: event, auto: auto) }
         let eventID = event?.id ?? "manual:\(t.ISO8601Format())"
         let key = "\(automation.id)|\(prID)|\(eventID)"
         if launching.contains(key) || !auto && !trying && alreadyClicked(prID, rule: automation.id, event: event, show: focus == .show) { return }
         if let reason = AutomationMatcher.blocked(pastLimit ? AutomationMatcher.unlimited(automation) : automation, prID: prID, eventID: eventID,
                                                   runs: file.runs, now: t, manual: true) {
             AgentLauncher.log.info("run skipped: \(reason, privacy: .public)")
-            runFailed("\(automation.name) didn't run", reason, id: automation.id, prID: prID)
+            runFailed("\(automation.name) didn't run", reason, id: automation.id, prID: prID, event: event, auto: auto)
             return
         }
         // A background rule ends in a draft: no terminal, no target, session or prompt of its own.
@@ -1723,10 +1831,11 @@ final class Store {
                         focus: OpenFocus? = .show, takeOver: TakeOver? = nil, replaces: String? = nil,
                         also: [AutomationMatcher.Match] = []) {
         if launching.contains(key) { return }
+        let notice = runNotice(pr.id, event: event)
         if automation.usesLinkedSession && !automation.startsNewWithoutLink && file.link(for: pr.ref) == nil {
             AgentLauncher.log.info("run skipped: \(LaunchError.noLinkedSession.localizedDescription, privacy: .public)")
             runFailed("\(automation.name) didn't run", "\(pr.ref.words): \(LaunchError.noLinkedSession.localizedDescription)", id: automation.id, prID: pr.id,
-                      reason: LaunchError.noLinkedSession.localizedDescription)
+                      reason: LaunchError.noLinkedSession.localizedDescription, event: event, auto: auto, code: "session")
             return
         }
         launching.insert(key)
@@ -1737,7 +1846,7 @@ final class Store {
         let scenario = scenario ?? Scenario.derive(events: event.map { [$0] } ?? [], pr: pr)
         var newSession: String?
         // `delivery`: the run goes to a conversation that exists; saved with the run, so a restart neither loses nor repeats it.
-        let record = { [weak self] (a: Automation, error: String?, link: SessionLink?, note: String, delivery: PendingDelivery?) in
+        let record = { [weak self] (a: Automation, error: String?, link: SessionLink?, note: String, delivery: PendingDelivery?, failureCode: String?) in
             guard let self else { return }
             let name = AutomationCLI.runName(a, scenario: scenario, prompt: prompt)
             self.automationStore.mutate {
@@ -1761,9 +1870,21 @@ final class Store {
                     }
                 }
             }
-            self.record([ActivityEntry(run: a, pr: pr, account: login, event: event?.kind, error: error, at: t, scenario: scenario, prompt: prompt)])
-            if let error { self.runFailed("Couldn't start \(name)", "\(pr.ref.words): \(error)", id: a.id, prID: pr.id, reason: error) } else if delivery == nil {
-                NotificationPanels.shared.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"))
+            if let delivery, let notice { self.history.deliveries[delivery.key] = notice }
+            self.record(ActivityEntry(run: a, pr: pr, account: login, event: event?.kind, error: error, at: t,
+                                      scenario: scenario, prompt: prompt), for: notice, event: event)
+            let who: NoticeStep.Who = auto ? .rule : .you
+            if let error {
+                self.history.step(notice, NoticeStep(what: .runFailed, who: who, code: failureCode ?? "launcher", name: auto ? a.name : nil))
+                self.runFailed("Couldn't start \(name)", "\(pr.ref.words): \(error)", id: a.id, prID: pr.id, reason: error, code: nil)
+            } else if delivery == nil {
+                let resumes = a.sessionID?.isEmpty == false
+                let clickedRule = !auto && a.id != Automation.handlerID && event != nil
+                let code = clickedRule ? "ran" : resumes ? "resume" : "new"
+                let sessionName = file.link(for: pr.ref)?.name
+                self.history.step(notice, NoticeStep(what: .runStarted, who: who, code: code,
+                                                    name: auto || clickedRule ? a.name : resumes ? sessionName : nil))
+                self.panels.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"))
             }
             self.launching.remove(key)
             if !auto, let delivery { self.clickedDeliveries.insert(delivery.key) }
@@ -1801,7 +1922,7 @@ final class Store {
             // One that takes over links itself, once the old one is out of reach for good.
             let linkID = takeOver != nil ? nil : newID ?? (also.isEmpty ? nil : a.sessionID)
             let link = linkID.map { SessionLink(pr: pr.ref, agent: a.agent, sessionID: $0, cwd: plan.cwd, setAt: t, source: "app", by: "") }
-            NotificationPanels.shared.setRun(prID: pr.id, RunLine(phase: .starting, text: "Starting \(AutomationCLI.runName(a, scenario: scenario, prompt: prompt))…"))
+            panels.setRun(prID: pr.id, RunLine(phase: .starting, text: "Starting \(AutomationCLI.runName(a, scenario: scenario, prompt: prompt))…"))
             if let session = a.sessionID, !session.isEmpty {
                 if prompt {
                     let delivery = PendingDelivery(ruleID: a.id, ruleName: a.name, prID: pr.id, url: pr.url.absoluteString, repo: pr.repo, number: pr.number,
@@ -1809,22 +1930,28 @@ final class Store {
                                                    conversation: session, agent: a.agent, cwd: plan.cwd, prompt: plan.promptText, createdAt: t,
                                                    name: file.link(for: pr.ref).flatMap { $0.sessionID == session ? $0.name : nil },
                                                    agentCommand: a.agentCommand.isEmpty ? nil : a.agentCommand, target: opens.id, focus: plan.focus, event: event, hours: a.limit(.hoursWaiting))
-                    return record(a, nil, link, note, delivery)
+                    return record(a, nil, link, note, delivery, nil)
                 }
                 // Resume Without Prompt has nothing to deliver: an open session is only shown.
                 let desk = DeliveryDesk(store: automationStore, env: liveEnvironment)
                 if desk.isOpen(session, agent: a.agent) {
                     if opens.launcher == .ghostex { showWindow(session, a.agent) }
-                    return record(a, opens.launcher == .ghostex ? nil : "This session is open already" + (desk.place(session).map { " (\($0))" } ?? ""), nil, note, nil)
+                    return record(a, opens.launcher == .ghostex ? nil : "This session is open already" + (desk.place(session).map { " (\($0))" } ?? ""), nil, note, nil, nil)
                 }
             }
             Task {
                 let launched = await launcher(plan)
-                record(a, launched.error, link, note + launched.note, nil)
+                record(a, launched.error, link, note + launched.note, nil, nil)
             }
         } catch {
             AgentLauncher.log.error("run not planned: \(error.localizedDescription, privacy: .public)")
-            record(automation, error.localizedDescription, nil, "", nil)
+            let code: String
+            switch error as? LaunchError {
+            case .badWorkingDirectory, .sessionFolderGone: code = "folder"
+            case .noLinkedSession, .badSessionID, .sessionGone: code = "session"
+            default: code = "launcher"
+            }
+            record(automation, error.localizedDescription, nil, "", nil, code)
         }
     }
 
@@ -1864,6 +1991,8 @@ final class Store {
     func startBackground(_ action: BackgroundAction, prID: String, event: PREvent?, rule: Automation? = nil, auto: Bool = false) {
         guard let pr = tracked.prs[prID], let account = account(pr.accountID) else { return }
         let t = Date(), runID = UUID().uuidString.lowercased(), title = rule?.name ?? action.title(discussion: pr.isDiscussion)
+        let notice = runNotice(prID, event: event)
+        let who: NoticeStep.Who = auto ? .rule : .you
         let refusal = automationStore.mutate { file -> String? in
             guard file.enabled else { return "Run Automations is off" }
             if let reason = BackgroundPlanner.unsupported((rule ?? file.handler).agent) ?? BackgroundQueue.eligible(action, pr: pr)
@@ -1874,12 +2003,15 @@ final class Store {
         reload()
         if let refusal {
             BackgroundRunner.log.info("background run not started: \(refusal, privacy: .public)")
-            record([ActivityEntry(background: title, stage: .refused, pr: pr, account: account.login, runID: nil, error: refusal, at: t)])
-            if !auto { runFailed("\(title) didn't start", "\(pr.ref.words): \(refusal)", id: Automation.backgroundID, prID: prID, reason: refusal) }
+            record(ActivityEntry(background: title, stage: .refused, pr: pr, account: account.login, runID: nil, error: refusal, at: t), for: notice, event: event)
+            history.step(notice, NoticeStep(what: .runFailed, who: who, code: "refused", name: auto ? rule?.name : nil))
+            if !auto { runFailed("\(title) didn't start", "\(pr.ref.words): \(refusal)", id: Automation.backgroundID, prID: prID, reason: refusal, code: nil) }
             return
         }
+        history.step(notice, NoticeStep(what: .runStarted, who: who, code: "background", name: auto ? rule?.name : nil))
+        history.backgrounds[runID] = notice
         pumpBackground()
-        NotificationPanels.shared.setRun(prID: prID, RunLine(phase: .running, text: backgroundJobs[runID] == nil
+        panels.setRun(prID: prID, RunLine(phase: .running, text: backgroundJobs[runID] == nil
             ? "Queued in the background · \(title)" : "Agent running in the background · \(title)"))
     }
 
@@ -1913,7 +2045,8 @@ final class Store {
             (file.runs[i].status, file.runs[i].detail) = (.running, "Running")
         }
         reload()
-        record([ActivityEntry(background: rule?.name ?? action.title(discussion: pr.isDiscussion), stage: .started, pr: pr, account: account.login, runID: runID, at: Date())])
+        record(ActivityEntry(background: rule?.name ?? action.title(discussion: pr.isDiscussion), stage: .started, pr: pr, account: account.login, runID: runID, at: Date()),
+               for: history.backgrounds[runID])
         let connection = github.connect(account)
         let input = BackgroundRunner.Input(runID: runID, action: action, pr: pr, login: account.login, token: connection.token,
                                            file: file, rule: rule, index: index(file.repoFolders), runsDir: AgentLauncher.runsDir, transport: connection)
@@ -1941,8 +2074,8 @@ final class Store {
         guard let saved, let action = saved.background, let pr = tracked.prs[saved.prID] else { return pumpBackground() }
         let login = account(pr.accountID)?.login ?? ""
         let title = String(saved.label.split(separator: " · ").first ?? Substring(action.title))
-        record([ActivityEntry(background: title, stage: saved.ok ? .ready : .failed, pr: pr, account: login, runID: runID,
-                              error: saved.ok ? nil : saved.detail, at: Date())])
+        record(ActivityEntry(background: title, stage: saved.ok ? .ready : .failed, pr: pr, account: login, runID: runID,
+                             error: saved.ok ? nil : saved.detail, at: Date()), for: history.backgrounds.removeValue(forKey: runID))
         if settings.notificationsEnabled && !isPaused && saved.status != .cancelled { showBackground(saved, draft: outcome.draft, pr: pr, title: title) }
         pumpBackground()
     }
@@ -1953,23 +2086,35 @@ final class Store {
         guard let runID = run.runID else { return }
         let id = UUID(uuidString: runID) ?? Automation.backgroundID
         let place = "\(pr.ref.words) · \(PromptTemplate.clean(pr.title, max: 120))"
-        let open = run.sessionID == nil ? [] : [PanelAction(id: id, title: "Open Session", run: { [weak self] in self?.openBackgroundSession(runID: runID) }, symbol: "terminal")]
         guard let draft else {
-            return NotificationPanels.shared.show(note: "\(place)\n\(run.detail)", title: "\(title) failed", id: id, actions: open)
-        }
-        if draft.action == .summarize {
-            let copy = PanelAction(id: id, title: "Copy", run: {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(draft.body.isEmpty ? draft.summary : draft.body, forType: .string)
-            }, symbol: "doc.on.doc")
-            return NotificationPanels.shared.show(note: "\(place)\n\(draft.summary)", title: "Summary ready", id: id, actions: open + [copy])
+            return panels.show(note: "\(place)\n\(run.detail)", title: "\(title) failed", id: id, actions: backgroundSessionAction(run, id: id),
+                               history: .init("failed", pr: pr, refs: ["run": runID], failure: "exit"))
         }
         let triage = draft.action == .triage
-        NotificationPanels.shared.show(
-            note: triage ? "\(place)\n\(draft.summary)" : "\(place)\nSuggests: \(draft.verdict.phrase). \(draft.summary)",
-            title: triage ? draft.isDiscussion ? "Reply draft ready" : "Triage draft ready" : "Review draft ready", id: id,
-            actions: [PanelAction(id: id, title: "Review Draft…", run: { [weak self] in self.map { DraftWindows.shared.show(store: $0, runID: runID) } }, symbol: "doc.text.magnifyingglass")]
-                + open + [PanelAction(id: id, title: "Discard", run: { [weak self] in self?.discardDraft(runID) }, symbol: "trash")])
+        let title = draft.action == .summarize ? "Summary ready" : triage ? draft.isDiscussion ? "Reply draft ready" : "Triage draft ready" : "Review draft ready"
+        let text = triage || draft.action == .summarize ? "\(place)\n\(draft.summary)" : "\(place)\nSuggests: \(draft.verdict.phrase). \(draft.summary)"
+        panels.show(note: text, title: title, id: id, actions: draftActions(draft, run: run, id: id),
+                    history: .init("draft", pr: pr, refs: ["run": runID]))
+    }
+
+    private func backgroundSessionAction(_ run: RunRecord?, id: UUID) -> [PanelAction] {
+        guard let runID = run?.runID, run?.sessionID != nil else { return [] }
+        return [PanelAction(id: id, title: "Open Session", run: { [weak self] in self?.openBackgroundSession(runID: runID) }, symbol: "terminal")]
+    }
+
+    func draftActions(_ draft: BackgroundDraft, run: RunRecord?, id: UUID) -> [PanelAction] {
+        let runID = draft.runID
+        let open = backgroundSessionAction(run, id: id)
+        if draft.action == .summarize {
+            return open + [PanelAction(id: id, title: "Copy", run: {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(draft.body.isEmpty ? draft.summary : draft.body, forType: .string)
+            }, symbol: "doc.on.doc")]
+        }
+        return [
+            PanelAction(id: id, title: "Review Draft…", run: { [weak self] in self.map { DraftWindows.shared.show(store: $0, runID: runID) } },
+                        symbol: "doc.text.magnifyingglass")
+        ] + open + [PanelAction(id: id, title: "Discard", run: { [weak self] in self?.discardDraft(runID) }, symbol: "trash")]
     }
 
     /// Cancel Background Review: a running run's process is stopped (its result records "cancelled"); a queued one never starts.
@@ -2009,8 +2154,14 @@ final class Store {
         if let gone {
             record([ActivityEntry(background: gone.action.title(discussion: gone.isDiscussion), stage: .discarded, pr: tracked.prs[gone.prID] ?? gone.pr, account: gone.login, runID: runID, at: Date())])
         }
-        UUID(uuidString: runID).map { NotificationPanels.shared.dismiss(prID: "note:\($0)") }
+        finishDraftNotice(runID, action: "Discard")
         DraftWindows.shared.close(runID)
+    }
+
+    private func finishDraftNotice(_ runID: String, action: String) {
+        guard let note = UUID(uuidString: runID) else { return }
+        dismissPopup("note:\(note)", history.gesture(.acted, "button", name: action),
+                     snoozed: history.noteID(kind: "draft", key: runID))
     }
 
     /// Open Session: the run's headless session, resumed in a terminal with the default Open With target and no prompt (an
@@ -2085,7 +2236,7 @@ final class Store {
         record([ActivityEntry(background: "\(triage ? draft.isDiscussion ? "Reply" : "Triage" : "Review"): \(event.title) as @\(account.login)", stage: .posted, pr: pr ?? draft.pr, account: account.login,
                               runID: draft.runID, at: Date())])
         BackgroundRunner.log.info("posted a \(triage ? "comment" : "review") (\(event.rawValue, privacy: .public)) on \(draft.repo, privacy: .public) #\(draft.number)")
-        UUID(uuidString: draft.runID).map { NotificationPanels.shared.dismiss(prID: "note:\($0)") }
+        finishDraftNotice(draft.runID, action: event.title)
         return nil
     }
 
