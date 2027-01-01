@@ -131,7 +131,7 @@ public enum Remind {
     public static func snoozeBack(_ pr: inout TrackedPR, now: Date) -> SnoozedPopup? {
         guard var back = pr.snoozedPopup, (pr.snoozedUntil ?? .distantPast) <= now else { return nil }
         pr.snoozedPopup = nil
-        if !pr.isDraft, Reminders.reason(pr) == nil { back.events.removeAll { [.reviewRequested, .reviewReminder].contains($0.kind) } }
+        if !pr.isDraft, !Attention.awaitingMyReview(pr), Reminders.reason(pr) == nil { back.events.removeAll { [.reviewRequested, .reviewReminder].contains($0.kind) } }
         return back
     }
 

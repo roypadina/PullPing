@@ -304,6 +304,7 @@ final class RemindersTests: XCTestCase {
         }
         XCTAssertEqual(returning([.reviewRequested]), [request, shown])
         XCTAssertEqual(returning([.reviewRequested], draft: true), [request, shown])
+        XCTAssertEqual(returning([.author, .reviewRequested]), [request, shown], "two accounts: one wrote it, the other is asked")
         XCTAssertEqual(returning([.reviewer]), [shown])
         var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(pr)) as! [String: Any]
         json["snoozedPopup"] = nil
