@@ -152,7 +152,6 @@ final class PopupHistoryTests: XCTestCase {
     func testSnoozeReturnsOnSameEntryThenCanBeHeldOrLoseItsItem() throws {
         let store = makeStore()
         defer { store.panels.dismissAll() }
-        store.mutate { $0.prs[item]?.roles = [.reviewRequested] }  // someone else's: it still waits on my review
         let event = news(store)
         let id = try visible(store)
         store.snoozePopup(item, .minutes15, events: [event])
@@ -197,7 +196,6 @@ final class PopupHistoryTests: XCTestCase {
     func testReturningNewsJoinsAnAlreadyShowingRowWithoutChangingItsIdentity() throws {
         let store = makeStore()
         defer { store.panels.dismissAll() }
-        store.mutate { $0.prs[item]?.roles = [.reviewRequested] }  // someone else's: it still waits on my review
         let event = news(store)
         let snoozed = try visible(store)
         store.snoozePopup(item, .minutes15, events: [event])
@@ -802,6 +800,39 @@ final class PopupHistoryTests: XCTestCase {
         assert(try entry(store, id), ["shown/app", "runStarted/rule/sent"])
     }
 
+    func testARetryFromTheHistoryEndsTheStartingLineItLeft() async throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        let directory = isolate(store)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let event = news(store)
+        let waiting = try delivery(store, event), note = UUID()
+        store.panels.setRun(prID: item, RunLine(phase: .starting, text: "Starting…"))
+        store.history.deliveries[waiting.key] = PopupHistory.Ticket(id: note, fromHistory: true)
+        store.history.retried = [waiting.key]
+        let agent = LiveAgent(agent: "claude", pid: 123, started: 0, conversation: waiting.conversation, cwd: waiting.cwd, pluginVersion: "1", updatedAt: Date())
+        await store.perform(.push(agent), waiting)
+        XCTAssertEqual(store.panels.model(showing: item)?.run?.phase, .running)
+        store.panels.dismissAll()
+        news(store, id: "newer", kind: .comment)
+        XCTAssertNil(store.panels.model(showing: item)?.run)
+    }
+
+    func testAFailureBeforeAnEventThatNeverShowsIsTheNotes() throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        store.failureSink = nil
+        store.beep = {}
+        store.settings.needStyles[.toReview] = .off
+        let event = news(store, show: false)
+        store.history.reserve([event])
+        store.runFailed("Example didn't run", "fixture", id: UUID(), prID: item, event: event, auto: true, code: "folder")
+        store.show([event])
+        let entries = store.history.file.loadNow().entries
+        XCTAssertEqual(entries.count, 1)
+        assert(try XCTUnwrap(entries.first), ["shown/app", "runFailed/rule/folder"])
+    }
+
     func testAFailedRunWithoutAPopupSaysWhoAndNeverNamesTheSession() async throws {
         let store = makeStore()
         defer { store.panels.dismissAll() }
@@ -923,7 +954,8 @@ final class PopupHistoryTests: XCTestCase {
         assert(try entry(store, id), ["shown/app", "acted/you/button"])
         store.history.withNotice(id, name: "Copy for Agent") { store.writeAgentPrompt = { _ in }; store.copyForAgent(self.item) }
         assert(try entry(store, id), ["shown/app", "acted/you/button", "acted/you/copied"])
-        XCTAssertEqual(HandlerMenuItem(title: "Resume Session (1a2b…)", choice: .resume(target: "t", prompt: true)).plainTitle, "Resume Session")
+        store.history.withNotice(id, name: "Resume 1a2b3c4d…") {}
+        XCTAssertEqual(try entry(store, id).steps.last?.name, "Resume Session")
     }
 
     func testLaterAfterWhatsNewStaysOnTheUpdatesEntry() throws {

@@ -732,7 +732,7 @@ struct HandlerMenu: View {
             for item in section.items {
                 let entry = ClosureMenuItem(title: item.title) { [weak menu] in
                     MainActor.assumeIsolated {
-                        store.history.withNotice(menu?.notice, name: item.plainTitle) {
+                        store.history.withNotice(menu?.notice, name: item.title) {
                             store.perform(item.choice, prID: pr.id, event: event, scenario: scenario, focus: item.focus)
                         }
                     }
@@ -753,16 +753,6 @@ struct HandlerMenu: View {
         copy.toolTip = AgentCopy.tip
         menu.addItem(copy)
         return menu
-    }
-}
-
-extension HandlerMenuItem {
-    /// For the history: the Resume items name their session by its id.
-    var plainTitle: String {
-        switch choice {
-        case .resume, .resumeEarlier: "Resume Session"
-        default: title
-        }
     }
 }
 

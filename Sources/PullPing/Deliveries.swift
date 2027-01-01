@@ -23,6 +23,7 @@ extension Store {
             following = false
             reload()
             clickedDeliveries.formIntersection(automationFile.deliveries.map(\.key))
+            history.retried.formIntersection(automationFile.deliveries.map(\.key))
             dropOldNotes()
             guard automationFile.deliveries.contains(where: Self.moves) else { return }
             followSoon = Task {
@@ -68,11 +69,11 @@ extension Store {
     func perform(_ action: Delivery.Action, _ r: PendingDelivery) async {
         let ticket = deliveryNotice(r)
         let who: NoticeStep.Who = history.retried.contains(r.key) || clickedDeliveries.contains(r.key) || r.eventID.hasPrefix("manual:") ? .you : .rule
-        let name = who == .rule ? r.ruleName : r.name
+        let name = who == .rule ? r.ruleName : r.name, retried = history.retried.contains(r.key)
         switch action {
         case .push:
             history.step(ticket, NoticeStep(what: .runStarted, who: who, code: "sent", name: name))
-            panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Sent to its session · \(r.ruleName)"), for: ticket)
+            panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Sent to its session · \(r.ruleName)"), for: ticket, ends: retried)
             moveClicked(r, runs: true)
             if r.focus == .show { showSession(r) }
         case .resume(let runID):
@@ -90,7 +91,7 @@ extension Store {
             } else {
                 history.step(ticket, NoticeStep(what: .runStarted, who: who, code: "resume", name: name))
                 moveClicked(r, runs: true)
-                panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Agent running · \(r.ruleName) in \(desk.target(r, in: automationStore.load()).launcher.title)"), for: ticket)
+                panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Agent running · \(r.ruleName) in \(desk.target(r, in: automationStore.load()).launcher.title)"), for: ticket, ends: retried)
             }
         case .notice(let kind):
             if kind != .question { moveClicked(r, runs: false) }

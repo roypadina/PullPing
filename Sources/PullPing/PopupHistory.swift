@@ -264,7 +264,8 @@ final class PopupHistory {
         let previous = (clicked, buttonRecorded, self.inHistory, answered)
         (clicked, buttonRecorded, self.inHistory, answered) = (id, button, inHistory || self.inHistory, button)
         run()
-        if let name, !answered { step(id, gesture(.acted, "button", name: name)) }
+        // A Resume button can name its session by the id, which stays out of the file.
+        if let name, !answered { step(id, gesture(.acted, "button", name: name.hasPrefix("Resume ") ? "Resume Session" : name)) }
         (clicked, buttonRecorded, self.inHistory, answered) = (previous.0, previous.1, previous.2, previous.3 || answered && id == previous.0)
     }
 

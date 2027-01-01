@@ -208,7 +208,7 @@ enum ActivityNotices {
             section.items.map { item in
                 let title = section.title.map { "\($0): \(item.title)" } ?? item.title
                 return NoticeButton.MenuItem(id: "\(item.choice)|\(item.focus.rawValue)", title: title) {
-                    store.history.withNotice(store.history.clicked, name: item.plainTitle) {
+                    store.history.withNotice(store.history.clicked, name: item.title) {
                         store.perform(item.choice, prID: pr.id, event: event, scenario: Scenario.derive(events: events, pr: pr), focus: item.focus)
                     }
                 }

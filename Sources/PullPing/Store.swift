@@ -1793,6 +1793,10 @@ final class Store {
         if let prID, panels.setRun(prID: prID, RunLine(phase: .failed, text: "\(reason ?? message) · \(title)"), for: notice) { return }
         panels.show(note: message, title: title, id: id, actions: [], history: .init("failed", title: plainTitle,
                     pr: prID.flatMap { tracked.prs[$0] }, refs: ["rule": id.uuidString], failure: recorded ? nil : step))
+        // It ran before its event showed. When that never shows, the failure is this note's.
+        if let notice, !notice.settled, let note = panels.model(showing: "note:\(id)")?.notice {
+            notice.whenSettled { [weak self] made, _ in if made == nil { self?.history.step(note, step) } }
+        }
     }
 
     /// Plans, launches and records one run. `event` nil = manual (Run menu, Try). Every run checks the duplicate and

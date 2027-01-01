@@ -453,12 +453,15 @@ final class NotificationPanels {
     /// offer's Run button: that one stays). Running, the pop-up (or row) goes `runDismissSeconds` after the run started, or
     /// when the pointer leaves; failed, it stays until closed. True when a pop-up shows it.
     /// Not held for the pointer: the click that started the run is usually still on it.
-    /// `ticket`: whose run it is. One clicked in the history stays with that entry's own pop-up.
+    /// `ticket`: whose run it is. One clicked in the history stays with that entry's own pop-up. `ends`: it goes on with a run
+    /// whose "Starting…" still waits on the pull request, so that line ends with it.
     @discardableResult
-    func setRun(prID: String, _ line: RunLine, for ticket: PopupHistory.Ticket? = nil) -> Bool {
+    func setRun(prID: String, _ line: RunLine, for ticket: PopupHistory.Ticket? = nil, ends: Bool = false) -> Bool {
         let own = ticket?.fromHistory == true ? ticket?.id : nil
+        let started = ends && line.phase != .starting ? runs[prID].flatMap { $0.phase == .starting ? $0 : nil } : nil
         if own == nil { runs[prID] = line.phase == .failed ? nil : line }  // a failure is about this pop-up, not a later one
-        let model = model(showing: prID).flatMap { own == nil || $0.notice == own ? $0 : nil }
+        else if started != nil { runs[prID] = nil }
+        let model = model(showing: prID).flatMap { own == nil || $0.notice == own || started != nil && $0.run == started ? $0 : nil }
         if let model, Self.apply(line, to: model), line.phase == .failed {
             entry(for: prID)?.hide?.cancel()
             AccessibilityNotification.Announcement(line.text).post()
