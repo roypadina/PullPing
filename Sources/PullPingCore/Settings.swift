@@ -183,7 +183,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         func kinds(_ raw: [String]) -> Set<EventKind> { Set(raw.compactMap(EventKind.init)) }
         updateKinds = try c.decodeIfPresent([String].self, forKey: .updateKinds).map(kinds) ?? updateKinds
         updateKindsByRepo = try c.decodeIfPresent([String: [String]].self, forKey: .updateKindsByRepo)?.mapValues(kinds) ?? [:]
-        activityDays = try value(.activityDays, activityDays)
+        activityDays = min(365, max(1, try value(.activityDays, activityDays)))
         markReadSeconds = try value(.markReadSeconds, markReadSeconds)
         singleKeyShortcuts = try value(.singleKeyShortcuts, singleKeyShortcuts)
         ignoreBots = try value(.ignoreBots, ignoreBots)

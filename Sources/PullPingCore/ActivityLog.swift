@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import os
 
@@ -70,6 +71,7 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
     public var account = ""
     public var accountID: UUID?
     public var prID: String?
+    public var notice: UUID?
     public var repo = ""
     public var number = 0
     /// Written by others on GitHub: cleaned, at most 200 characters.
@@ -77,6 +79,7 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
     public var url: URL?
     // Events (runs: the event that started them, if any).
     public var event: EventKind?
+    public var eventID: String?
     public var actor: String?
     public var summary: String?
     public var panel: Panel?
@@ -138,6 +141,7 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         self.init(at: at, kind: .event, pr: pr, account: account)
         url = e.url ?? pr.url
         event = e.kind
+        eventID = e.id
         actor = e.actor
         summary = e.summary.isEmpty ? nil : e.summary
         self.panel = panel
@@ -216,11 +220,13 @@ public struct ActivityEntry: Codable, Sendable, Equatable {
         account = value(.account) ?? ""
         accountID = value(.accountID)
         prID = value(.prID)
+        notice = value(.notice)
         repo = value(.repo) ?? ""
         number = value(.number) ?? 0
         title = value(.title) ?? ""
         url = value(.url)
         event = value(.event)
+        eventID = value(.eventID)
         actor = value(.actor)
         summary = value(.summary)
         panel = value(.panel)
@@ -293,11 +299,17 @@ public final class ActivityLog: @unchecked Sendable {
     /// when that dropped any. Launch, daily, and when the Activity list appears.
     public func compact(days: Int, now: Date, done: @escaping @Sendable ([ActivityEntry]) -> Void = { _ in }) {
         queue.async { [self] in
-            if let url { entries = Self.read(url) }
-            let kept = Self.compacted(entries, days: days, now: now)
-            // shortcut: a `pullping run` line appended between this read and the rewrite is lost; rare (CLI runs only), fine for a log.
-            if kept.count < entries.count, let url { Self.rewrite(kept, to: url) }
-            entries = kept
+            if let url {
+                // Keep the read and atomic replacement under the same lock as appends.
+                entries = Self.withFileLock(url) {
+                    let stored = Self.read(url)
+                    let kept = Self.compacted(stored, days: days, now: now)
+                    if kept.count < stored.count { Self.rewrite(kept, to: url) }
+                    return kept
+                } ?? Self.compacted(Self.read(url), days: days, now: now)
+            } else {
+                entries = Self.compacted(entries, days: days, now: now)
+            }
             done(entries)
         }
     }
@@ -320,10 +332,28 @@ public final class ActivityLog: @unchecked Sendable {
     public static func write(_ entries: [ActivityEntry], appendingTo url: URL) {
         let data = lines(entries)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
-        guard fd >= 0 else { return log.error("activity append failed: errno \(errno)") }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        do { try handle.write(contentsOf: data) } catch { log.error("activity append failed: \(error.localizedDescription, privacy: .public)") }
+        func append() {
+            let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
+            guard fd >= 0 else { return log.error("activity append failed: errno \(errno)") }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            do { try handle.write(contentsOf: data) } catch { log.error("activity append failed: \(error.localizedDescription, privacy: .public)") }
+        }
+        // If another process won't release the lock, still try to record the new lines.
+        let locked: Void? = withFileLock(url, append)
+        if locked == nil { append() }
+    }
+
+    private static func withFileLock<T>(_ url: URL, _ body: () -> T) -> T? {
+        let fd = open(url.path + ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        let deadline = DispatchTime.now() + .seconds(2)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK || errno == EINTR else { return nil }
+            usleep(5_000)
+            guard DispatchTime.now() < deadline else { return nil }
+        }
+        return body()
     }
 
     private static func rewrite(_ entries: [ActivityEntry], to url: URL) {

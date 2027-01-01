@@ -1,5 +1,5 @@
 import AppKit
-import PullPingCore
+@_exported import PullPingCore
 import SwiftUI
 
 /// Not `@main`: `main.swift` runs smoke mode first.

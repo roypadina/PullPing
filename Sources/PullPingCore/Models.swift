@@ -283,7 +283,13 @@ public struct LastWord: Codable, Sendable, Equatable {
 public struct SnoozedPopup: Codable, Sendable, Equatable {
     public var at: Date
     public var events: [PREvent]
-    public init(at: Date, events: [PREvent]) { self.at = at; self.events = events }
+    public var notice: UUID?
+
+    public init(at: Date, events: [PREvent], notice: UUID? = nil) {
+        self.at = at
+        self.events = events
+        self.notice = notice
+    }
 }
 
 /// A Bool that decodes as false when its key is missing, so state files from before the field still load.

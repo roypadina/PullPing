@@ -45,8 +45,12 @@ final class ConfigCLITests: XCTestCase {
         XCTAssertEqual(run(["settings", "set", "styles", "{}"]).status, 1)  // downgrade-only key
         XCTAssertEqual(run(["settings", "set", "playSound", "loud"]).status, 1)  // not a Bool: doesn't decode
         XCTAssertEqual(run(["settings", "set", "groupRows", "sideways"]).status, 1)  // decodes leniently to the default: refused
-        XCTAssertEqual(run(["settings", "set", "activityDays", "0"]).status, 1)  // only the Settings window's choices
-        XCTAssertEqual(run(["settings", "set", "activityDays", "90"]).status, 0)
+        XCTAssertEqual(run(["settings", "set", "activityDays", "0"]).status, 1)
+        for days in [1, 45, 90, 365] {
+            XCTAssertEqual(run(["settings", "set", "activityDays", String(days)]).status, 0)
+            XCTAssertEqual(saved.activityDays, days)
+        }
+        XCTAssertEqual(run(["settings", "set", "activityDays", "366"]).status, 1)
         XCTAssertEqual(run(["settings", "set", "ntfyTopic", "team-prs"]).status, 0)  // not JSON: a string
         XCTAssertEqual(run(["settings", "get", "ntfyTopic"]).output, "team-prs")
         XCTAssertTrue(run(["settings", "list"]).output.contains(#""team-…""#), "a list masks the topic")

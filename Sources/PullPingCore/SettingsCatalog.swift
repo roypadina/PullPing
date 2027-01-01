@@ -465,7 +465,7 @@ private struct Catalog {
         app("inboxLayout", .choice(InboxLayout.allCases.map(\.rawValue)), "All accounts together and then each one, or each account on its own.")
         app("markReadSeconds", .number(AppSettings.markReadOptions), "Seconds a selected row stays unread; -1 = never marked by itself.")
         app("retentionDays", .number(AppSettings.retentionOptions), "Days merged and closed items stay listed.")
-        app("activityDays", .number(AppSettings.activityOptions), "Days the activity log keeps.")
+        app("activityDays", .range(1...365), "Days the activity log and the notifications are kept. A lower number deletes what is older.")
         app("singleKeyShortcuts", .flag, "O, U, M, D and R without the Command key in a focused list.")
         own("app.usageData", "usageDataEnabled", true, "Share anonymous usage data once a day. The user's choice: change it only when asked.")
         own("app.updateChecks", "SUEnableAutomaticChecks", true, "Look for a new version of PullPing once a day.")
