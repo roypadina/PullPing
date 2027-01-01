@@ -948,7 +948,7 @@ final class Store {
 
     /// A pull request's pop-up buttons (rule offers, then Handle with Agent) and what an automatic run on it still waits for.
     /// A reminder has no rule match of its own, so it offers the waiting run's button, without keeping the pop-up open.
-    func agentButtons(_ pr: TrackedPR, events: [PREvent], offers: [AutomationMatcher.Match], now: Date)
+    func agentButtons(_ pr: TrackedPR, events: [PREvent], offers: [AutomationMatcher.Match], now: Date, search: Bool = true)
         -> (actions: [PanelAction], waiting: String?) {
         let undelivered = automationFile.deliveries.first { d in
             if case .waiting = d.state { d.prID == pr.id && d.tookOverAt == nil } else { false }
@@ -959,7 +959,9 @@ final class Store {
         let reminded = events.contains { $0.kind == .reviewReminder }
             ? waits.filter { w in w.wait.reason != .stack && !offers.contains { $0.automation.id == w.rule.id } } : []
         let again = reminded.map { AutomationMatcher.Match(automation: $0.rule, pr: pr, event: $0.wait.event) }
-        let handled = handler.handlerEvent(in: events, on: pr).map { handlerActions(pr, event: $0, scenario: Scenario.derive(events: events, pr: pr)) } ?? []
+        let handled = handler.handlerEvent(in: events, on: pr).map {
+            handlerActions(pr, event: $0, scenario: Scenario.derive(events: events, pr: pr), search: search)
+        } ?? []
         let quiet = offerActions(pr: pr, offers: again).map { var a = $0; a.keepsOpen = false; return a }
         return (offerActions(pr: pr, offers: offers) + quiet + handled,
                 waits.first.map { "Waiting to run \($0.rule.name): \($0.wait.reason.words)" }
@@ -1568,7 +1570,7 @@ final class Store {
     /// Handle with Agent on a panel: one button, or Resume Session + New Session when the pull request has a linked session,
     /// all on the default target; then a chevron with every choice (`HandlerMenu`) when there is more than the buttons hold.
     /// `scenario`: from the panel's events (nil: the handler's event and the pull request).
-    func handlerActions(_ pr: TrackedPR, event: PREvent?, scenario: Scenario?) -> [PanelAction] {
+    func handlerActions(_ pr: TrackedPR, event: PREvent?, scenario: Scenario?, search: Bool = true) -> [PanelAction] {
         guard handlerShown(for: pr) else { return [] }
         let id = pr.id
         let linked = link(for: pr) != nil
@@ -1595,7 +1597,7 @@ final class Store {
                 return [action(Automation.handlerResumeActionID, "Resume Earlier") { $0.resumeFound(found, prID: id, event: event, scenario: scenario, focus: $1) },
                         action(Automation.handlerID, "New Session") { $0.runHandler(prID: id, mode: .new, event: event, scenario: scenario, focus: $1) }] + more
             }
-            findSession(prID: id, event: event)
+            if search { findSession(prID: id, event: event) }
             return [action(Automation.handlerID, "Handle with Agent") { $0.runHandler(prID: id, mode: .handle, event: event, scenario: scenario, focus: $1) }] + more
         }
         return [action(Automation.handlerResumeActionID, "Resume Session") { $0.runHandler(prID: id, mode: .resume, event: event, scenario: scenario, focus: $1) },

@@ -752,9 +752,6 @@ struct NotificationContent: View {
     // shortcut: set when the row is built, it doesn't tick; use a TimelineView if groups stay up for long.
     static func ago(_ date: Date, now: Date = Date()) -> String { PopupText.age(date, now: now) }
 
-    private var noun: String { model.pr.noun }
-    private var short: String { model.pr.isPullRequest ? "PR" : model.pr.noun }
-
     /// What a Run button does, in its tooltip.
     static func runHelp(_ title: String) -> String {
         switch title {
@@ -780,32 +777,21 @@ struct NotificationContent: View {
         event.kind == .newCommits && !event.summary.isEmpty ? "\(event.actor) \(event.summary)" : event.line
     }
 
-    var content: PDNotice {
-        if !model.rows.isEmpty {
-            var group = PDNotice("\(model.rows.count) \(model.rows.count == 1 ? "update" : "updates")", role: .news, symbol: "tray")
-            group.stateDetail = "newest first"
-            group.primary = PDNoticeAction("Open PullPing", symbol: "arrow.up.right.square", prominent: true, tip: "Open the PullPing window", run: onOpen)
-            group.behavior = .alwaysOpen
-            group.rows = model.rows.map { row in
-                let id = row.pr.id
-                var line = NotificationContent(model: row, onOpen: { openPR(id) }, onSnooze: { snoozePR(id, $0) }, onMute: { mutePR(id) },
-                                               onDismissItem: { dismissItem(id) }, onDismiss: { dismissPR(id) }, onHover: { _ in },
-                                               store: store, presentAgentMenu: presentAgentMenu).content
-                line.close = PDNoticeAction("Close", symbol: "xmark", tip: "Close this notification only", run: { dismissPR(id) })
-                (line.id, line.urgent) = (id, NotificationPanels.isUrgent(row))
-                return line
-            }
-            return group
+    @MainActor
+    static func noteButtons(_ actions: [PanelAction], onDismiss: @escaping () -> Void) -> [PDNoticeAction] {
+        actions.enumerated().map { (item: (offset: Int, element: PanelAction)) -> PDNoticeAction in
+            let (i, action) = item
+            return PDNoticeAction(action.title, symbol: action.symbol ?? "gearshape", prominent: i == 0,
+                                  tip: action.help ?? action.title, run: { action.run(); onDismiss() })
         }
-        if let note = model.note {
-            var notice = PDNotice(note.title, role: .turn, symbol: "bolt.fill")
-            (notice.headline, notice.quote, notice.behavior) = (note.title, note.text, .alwaysOpen)
-            notice.actions = model.actions.enumerated().map { i, action in
-                PDNoticeAction(action.title, symbol: action.symbol ?? "gearshape", prominent: i == 0, tip: action.help ?? action.title, run: { action.run(); onDismiss() })
-            }
-            return notice
-        }
-        // Run buttons need the room: the other buttons go icon-only (tooltips and VoiceOver keep their words), the account goes.
+    }
+
+    @MainActor
+    static func itemButtons(_ model: PanelModel, event: PREvent?, store: Store?, onOpen: @escaping () -> Void,
+                            onSnooze: @escaping (Snooze?) -> Void, onMute: @escaping () -> Void,
+                            onDismissItem: @escaping () -> Void, onDismiss: @escaping () -> Void,
+                            presentAgentMenu: @escaping (NSMenu) -> Bool) -> (primary: PDNoticeAction, actions: [PDNoticeAction]) {
+        // Run buttons need the room: the other buttons go icon-only (tooltips and VoiceOver keep their words).
         let compact = !model.actions.isEmpty
         let pr = model.pr
         var actions: [PDNoticeAction] = []
@@ -835,7 +821,6 @@ struct NotificationContent: View {
         if runs.count > 2 {
             actions.append(PDNoticeAction("+\(runs.count - 2)", tip: "\(runs.count - 2) more in the pull request's menu"))
         }
-        let event = lead?.event
         let copied = store?.copiedForAgent == pr.id
         let more = model.actions.first { $0.menu != nil }
         if let more, let make = more.menu {
@@ -853,6 +838,7 @@ struct NotificationContent: View {
             actions.append(action)
         }
         // The agent's button is the main one, on a closed pop-up too; Open stands beside it. Without one, Open is.
+        let short = pr.isPullRequest ? "PR" : pr.noun
         let open = PDNoticeAction("Open", symbol: "arrow.up.right.square", display: compact ? .icon : .titleAndIcon,
                                   prominent: !compact, tip: "Open the \(short) on GitHub", run: onOpen)
         let agent = runs.isEmpty ? nil : actions.removeFirst()
@@ -868,6 +854,38 @@ struct NotificationContent: View {
             actions.append(PDNoticeAction(AgentCopy.title(copied), symbol: AgentCopy.symbol(copied), display: .icon, tip: AgentCopy.tip,
                                           run: { store?.copyForAgent(pr.id, event: event) }))
         }
+        return (agent ?? open, actions)
+    }
+
+    var content: PDNotice {
+        if !model.rows.isEmpty {
+            var group = PDNotice("\(model.rows.count) \(model.rows.count == 1 ? "update" : "updates")", role: .news, symbol: "tray")
+            group.stateDetail = "newest first"
+            group.primary = PDNoticeAction("Open PullPing", symbol: "arrow.up.right.square", prominent: true, tip: "Open the PullPing window", run: onOpen)
+            group.behavior = .alwaysOpen
+            group.rows = model.rows.map { row in
+                let id = row.pr.id
+                var line = NotificationContent(model: row, onOpen: { openPR(id) }, onSnooze: { snoozePR(id, $0) }, onMute: { mutePR(id) },
+                                               onDismissItem: { dismissItem(id) }, onDismiss: { dismissPR(id) }, onHover: { _ in },
+                                               store: store, presentAgentMenu: presentAgentMenu).content
+                line.close = PDNoticeAction("Close", symbol: "xmark", tip: "Close this notification only", run: { dismissPR(id) })
+                (line.id, line.urgent) = (id, NotificationPanels.isUrgent(row))
+                return line
+            }
+            return group
+        }
+        if let note = model.note {
+            var notice = PDNotice(note.title, role: .turn, symbol: "bolt.fill")
+            (notice.headline, notice.quote, notice.behavior) = (note.title, note.text, .alwaysOpen)
+            notice.actions = Self.noteButtons(model.actions, onDismiss: onDismiss)
+            return notice
+        }
+        let compact = !model.actions.isEmpty
+        let pr = model.pr
+        let event = lead?.event
+        let buttons = Self.itemButtons(model, event: event, store: store, onOpen: onOpen, onSnooze: onSnooze,
+                                       onMute: onMute, onDismissItem: onDismissItem, onDismiss: onDismiss,
+                                       presentAgentMenu: presentAgentMenu)
 
         // The words come from the lead event, the one the title is about; the rest are "+N more".
         let now = Date()
@@ -912,7 +930,7 @@ struct NotificationContent: View {
         notice.highlight = model.me.map { "@" + $0 }
         (notice.others, notice.pills) = (others, checks)
         notice.badge = compact ? nil : model.account.map { PDNotice.Mark($0, symbol: "person.crop.circle") }
-        (notice.primary, notice.actions) = (agent ?? open, actions)
+        (notice.primary, notice.actions) = buttons
         notice.progress = (model.run ?? model.starts?.line)?.progress
         notice.progressActions = model.starts?.actions.map {
             PDNoticeAction($0.title, symbol: $0.symbol, tip: $0.symbol == nil ? "Cancel this run: a new event can start another" : "Run Now: do not wait any longer", run: $0.run)
