@@ -295,6 +295,16 @@ final class RemindersTests: XCTestCase {
         XCTAssertEqual(back?.at, t0)
         XCTAssertNil(pr.snoozedPopup)
         XCTAssertNil(Remind.snoozeBack(&pr, now: t0.addingTimeInterval(7200)), "once")
+
+        // A review request comes back only while the review is still asked for; a draft asks for none yet.
+        let request = PREvent(id: "E2", prID: "P", kind: .reviewRequested, actor: "sam", at: t0, summary: "", url: nil, isOwn: false)
+        func returning(_ roles: Set<Role>, draft: Bool = false) -> [PREvent]? {
+            (pr.roles, pr.isDraft, pr.snoozedPopup) = (roles, draft, SnoozedPopup(at: t0, events: [request, shown]))
+            return Remind.snoozeBack(&pr, now: t0.addingTimeInterval(3600))?.events
+        }
+        XCTAssertEqual(returning([.reviewRequested]), [request, shown])
+        XCTAssertEqual(returning([.reviewRequested], draft: true), [request, shown])
+        XCTAssertEqual(returning([.reviewer]), [shown])
         var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(pr)) as! [String: Any]
         json["snoozedPopup"] = nil
         XCTAssertNoThrow(try JSONDecoder().decode(TrackedPR.self, from: JSONSerialization.data(withJSONObject: json)))

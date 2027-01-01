@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A line that `pullping run` adds to Activity while PullPing trims the list is no longer lost.
+- A snoozed review request no longer comes back after you gave the review.
 
 ## [0.20.0] - 2026-12-31
 

@@ -1165,7 +1165,10 @@ final class Store {
             }
         }
         show(due + fired)
-        for snoozed in back { show(snoozed.events, snoozedAt: snoozed.at, returning: snoozed.notice) }
+        for snoozed in back {
+            if snoozed.events.isEmpty { history.step(snoozed.notice, NoticeStep(what: .notShown, who: .app, code: "settled")) }
+            show(snoozed.events, snoozedAt: snoozed.at, returning: snoozed.notice)
+        }
     }
 
     /// What the `pullping` command wrote or queued: on the clock, and at once when it says so (`ConfigChange`).

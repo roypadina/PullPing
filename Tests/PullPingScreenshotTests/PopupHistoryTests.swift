@@ -152,6 +152,7 @@ final class PopupHistoryTests: XCTestCase {
     func testSnoozeReturnsOnSameEntryThenCanBeHeldOrLoseItsItem() throws {
         let store = makeStore()
         defer { store.panels.dismissAll() }
+        store.mutate { $0.prs[item]?.roles = [.reviewRequested] }  // someone else's: it still waits on my review
         let event = news(store)
         let id = try visible(store)
         store.snoozePopup(item, .minutes15, events: [event])
@@ -175,9 +176,28 @@ final class PopupHistoryTests: XCTestCase {
         XCTAssertEqual(store.history.file.loadNow().entries.count, 1)
     }
 
+    func testASnoozedReviewRequestStaysAwayOnceTheReviewIsGiven() throws {
+        for withMention in [false, true] {
+            let store = makeStore()
+            defer { store.panels.dismissAll() }
+            store.mutate { $0.prs[item]?.roles = [.reviewRequested] }
+            let request = news(store), mention = news(store, id: "mention", kind: .mentioned)
+            let id = try visible(store)
+            store.snoozePopup(item, .hour1, events: withMention ? [request, mention] : [request])
+            store.mutate {
+                $0.prs[item]?.roles = [.reviewer]
+                $0.prs[item]?.snoozedUntil = .distantPast
+            }
+            store.tick()
+            XCTAssertEqual(store.panels.model(showing: item)?.events.map(\.id), withMention ? [mention.id] : nil)
+            XCTAssertEqual(try entry(store, id).steps.last?.what, withMention ? .shownAgain : .notShown)
+        }
+    }
+
     func testReturningNewsJoinsAnAlreadyShowingRowWithoutChangingItsIdentity() throws {
         let store = makeStore()
         defer { store.panels.dismissAll() }
+        store.mutate { $0.prs[item]?.roles = [.reviewRequested] }  // someone else's: it still waits on my review
         let event = news(store)
         let snoozed = try visible(store)
         store.snoozePopup(item, .minutes15, events: [event])

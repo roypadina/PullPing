@@ -126,10 +126,12 @@ public enum Remind {
     }
 
     /// A pop-up snoozed until a time comes back once `snoozedUntil` passed: what it showed, and the field is cleared (it comes
-    /// back once). nil = not due. Whether it still asks is the pop-up's usual check (`Notify.reason`, muted, paused).
+    /// back once). nil = not due. Without the review requests answered meanwhile, as on an open pop-up (`Notify.stillAsking`);
+    /// whether the rest still asks is the pop-up's usual check (`Notify.reason`, muted, paused).
     public static func snoozeBack(_ pr: inout TrackedPR, now: Date) -> SnoozedPopup? {
-        guard let back = pr.snoozedPopup, (pr.snoozedUntil ?? .distantPast) <= now else { return nil }
+        guard var back = pr.snoozedPopup, (pr.snoozedUntil ?? .distantPast) <= now else { return nil }
         pr.snoozedPopup = nil
+        if !pr.isDraft, Reminders.reason(pr) == nil { back.events.removeAll { [.reviewRequested, .reviewReminder].contains($0.kind) } }
         return back
     }
 
