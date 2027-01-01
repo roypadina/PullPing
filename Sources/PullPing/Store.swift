@@ -276,6 +276,7 @@ final class Store {
     /// The notices on screen about a delivery, by note id, with the delivery's key.
     @ObservationIgnored var deliveryNotes: [UUID: String] = [:]
     @ObservationIgnored var failureSink: ((String, String) -> Void)?
+    @ObservationIgnored var beep: () -> Void = { NSSound.beep() }
     /// Tests: the limit notice's title, text and buttons instead of a note panel.
     @ObservationIgnored var limitSink: ((String, String, [PanelAction]) -> Void)?
     /// Linked pull requests seen tracked since launch: one that leaves tracking loses its link a day later (`tick`).
@@ -375,6 +376,7 @@ final class Store {
             return store
         }
         let store = Store(state: StateStore(url: StateStore.defaultURL), accounts: Account.load(), settings: AppSettings.load(), persist: true)
+        store.panels.starting = store
         store.start()
         return store
     }
@@ -1354,7 +1356,9 @@ final class Store {
         let until = option.until(from: Date())
         mutate { for id in ids { $0.prs[id]?.snoozedUntil = until } }
         for id in ids {
-            dismissPopup(id, history.gesture(.snoozed, until: until), snoozed: tracked.prs[id]?.snoozedPopup?.notice)
+            // Only a pop-up that was snoozed itself comes back then; one on screen goes for good.
+            history.step(tracked.prs[id]?.snoozedPopup?.notice, history.gesture(.snoozed, until: until))
+            dismissPopup(id, history.gesture(.acted, "snoozedItem", until: until))
         }
     }
 
@@ -1365,12 +1369,13 @@ final class Store {
         let t = Date()
         if let option {
             let until = option.until(from: t)
-            let pinned = notice ?? panels.model(showing: id)?.notice
+            let pinned = notice ?? panels.model(showing: id)?.notice, before = tracked.prs[id]?.snoozedPopup?.notice
+            if before != pinned { history.step(before, NoticeStep(what: .replaced, who: .app, code: "newer")) }  // one comes back per item
             mutate {
                 $0.prs[id]?.snoozedUntil = until
                 $0.prs[id]?.snoozedPopup = events.isEmpty ? nil : SnoozedPopup(at: t, events: events, notice: pinned)
             }
-            dismissPopup(id, history.gesture(.snoozed, until: until), notice: notice)
+            dismissPopup(id, events.isEmpty ? history.gesture(.acted, "snoozedItem", until: until) : history.gesture(.snoozed, until: until), notice: notice)
         } else {
             dismissPopup(id, history.gesture(.dismissed, "untilChange"), notice: notice)
         }
@@ -1772,17 +1777,19 @@ final class Store {
     /// A run that didn't start: a beep alone went unnoticed, so the pull request's pop-up (`prID`) says why in place of its
     /// buttons, or a note panel when it has none on screen (Recent Runs and the log keep it too).
     /// `reason`: the line's words on the pull request's own pop-up (no "owner/repo #n:" there), first so a cut keeps it.
+    /// For the history: `code`, the run's own ticket (`known`), its rule's `name`, and `plainTitle` when `title` names a session.
     func runFailed(_ title: String, _ message: String, id: UUID, prID: String? = nil, reason: String? = nil,
-                   event: PREvent? = nil, auto: Bool = false, code: String? = "refused") {
-        let notice = code == nil ? nil : prID.flatMap { runNotice($0, event: event) }
-        if let code {
-            history.step(notice, NoticeStep(what: .runFailed, who: auto ? .rule : .you, code: code))
-        }
+                   event: PREvent? = nil, auto: Bool = false, code: String = "refused", for known: PopupHistory.Ticket?? = nil,
+                   name: String? = nil, plainTitle: String? = nil) {
+        let notice = known ?? prID.flatMap { runNotice($0, event: event) }
+        let step = NoticeStep(what: .runFailed, who: auto ? .rule : .you, code: code, name: name)
+        history.step(notice, step)
+        let recorded = notice.map { !$0.settled || $0.id != nil } ?? false
         if let failureSink { failureSink(title, message); return }
-        NSSound.beep()
-        if let prID, panels.setRun(prID: prID, RunLine(phase: .failed, text: "\(reason ?? message) · \(title)")) { return }
-        panels.show(note: message, title: title, id: id, actions: [], history: .init("failed",
-                    pr: prID.flatMap { tracked.prs[$0] }, refs: ["rule": id.uuidString], failure: notice == nil ? code : nil))
+        beep()
+        if let prID, panels.setRun(prID: prID, RunLine(phase: .failed, text: "\(reason ?? message) · \(title)"), for: notice) { return }
+        panels.show(note: message, title: title, id: id, actions: [], history: .init("failed", title: plainTitle,
+                    pr: prID.flatMap { tracked.prs[$0] }, refs: ["rule": id.uuidString], failure: recorded ? nil : step))
     }
 
     /// Plans, launches and records one run. `event` nil = manual (Run menu, Try). Every run checks the duplicate and
@@ -1875,8 +1882,8 @@ final class Store {
                                       scenario: scenario, prompt: prompt), for: notice, event: event)
             let who: NoticeStep.Who = auto ? .rule : .you
             if let error {
-                self.history.step(notice, NoticeStep(what: .runFailed, who: who, code: failureCode ?? "launcher", name: auto ? a.name : nil))
-                self.runFailed("Couldn't start \(name)", "\(pr.ref.words): \(error)", id: a.id, prID: pr.id, reason: error, code: nil)
+                self.runFailed("Couldn't start \(name)", "\(pr.ref.words): \(error)", id: a.id, prID: pr.id, reason: error, auto: auto,
+                               code: failureCode ?? "launcher", for: .some(notice), name: auto ? a.name : nil, plainTitle: "Couldn't start \(a.name)")
             } else if delivery == nil {
                 let resumes = a.sessionID?.isEmpty == false
                 let clickedRule = !auto && a.id != Automation.handlerID && event != nil
@@ -1884,7 +1891,7 @@ final class Store {
                 let sessionName = file.link(for: pr.ref)?.name
                 self.history.step(notice, NoticeStep(what: .runStarted, who: who, code: code,
                                                     name: auto || clickedRule ? a.name : resumes ? sessionName : nil))
-                self.panels.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"))
+                self.panels.setRun(prID: pr.id, RunLine(phase: .running, text: "Agent running · \(name) in \(a.launcher.title)"), for: notice)
             }
             self.launching.remove(key)
             if !auto, let delivery { self.clickedDeliveries.insert(delivery.key) }
@@ -1922,7 +1929,7 @@ final class Store {
             // One that takes over links itself, once the old one is out of reach for good.
             let linkID = takeOver != nil ? nil : newID ?? (also.isEmpty ? nil : a.sessionID)
             let link = linkID.map { SessionLink(pr: pr.ref, agent: a.agent, sessionID: $0, cwd: plan.cwd, setAt: t, source: "app", by: "") }
-            panels.setRun(prID: pr.id, RunLine(phase: .starting, text: "Starting \(AutomationCLI.runName(a, scenario: scenario, prompt: prompt))…"))
+            panels.setRun(prID: pr.id, RunLine(phase: .starting, text: "Starting \(AutomationCLI.runName(a, scenario: scenario, prompt: prompt))…"), for: notice)
             if let session = a.sessionID, !session.isEmpty {
                 if prompt {
                     let delivery = PendingDelivery(ruleID: a.id, ruleName: a.name, prID: pr.id, url: pr.url.absoluteString, repo: pr.repo, number: pr.number,
@@ -2004,15 +2011,15 @@ final class Store {
         if let refusal {
             BackgroundRunner.log.info("background run not started: \(refusal, privacy: .public)")
             record(ActivityEntry(background: title, stage: .refused, pr: pr, account: account.login, runID: nil, error: refusal, at: t), for: notice, event: event)
-            history.step(notice, NoticeStep(what: .runFailed, who: who, code: "refused", name: auto ? rule?.name : nil))
-            if !auto { runFailed("\(title) didn't start", "\(pr.ref.words): \(refusal)", id: Automation.backgroundID, prID: prID, reason: refusal, code: nil) }
+            if auto { history.step(notice, NoticeStep(what: .runFailed, who: who, code: "refused", name: rule?.name)) }
+            else { runFailed("\(title) didn't start", "\(pr.ref.words): \(refusal)", id: Automation.backgroundID, prID: prID, reason: refusal, for: .some(notice)) }
             return
         }
         history.step(notice, NoticeStep(what: .runStarted, who: who, code: "background", name: auto ? rule?.name : nil))
         history.backgrounds[runID] = notice
         pumpBackground()
         panels.setRun(prID: prID, RunLine(phase: .running, text: backgroundJobs[runID] == nil
-            ? "Queued in the background · \(title)" : "Agent running in the background · \(title)"))
+            ? "Queued in the background · \(title)" : "Agent running in the background · \(title)"), for: notice)
     }
 
     /// Starts queued runs into free slots, and stops a running one the command line cancelled. After every queue change and
@@ -2088,7 +2095,7 @@ final class Store {
         let place = "\(pr.ref.words) · \(PromptTemplate.clean(pr.title, max: 120))"
         guard let draft else {
             return panels.show(note: "\(place)\n\(run.detail)", title: "\(title) failed", id: id, actions: backgroundSessionAction(run, id: id),
-                               history: .init("failed", pr: pr, refs: ["run": runID], failure: "exit"))
+                               history: .init("failed", pr: pr, refs: ["run": runID], failure: NoticeStep(what: .runFailed, who: .app, code: "exit")))
         }
         let triage = draft.action == .triage
         let title = draft.action == .summarize ? "Summary ready" : triage ? draft.isDiscussion ? "Reply draft ready" : "Triage draft ready" : "Review draft ready"

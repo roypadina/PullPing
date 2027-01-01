@@ -10,13 +10,13 @@ enum ActivityNotices {
                          retention: { "Kept on this Mac for \($0) \($0 == 1 ? "day" : "days")" })
     }
 
-    static func shows(_ entry: NoticeEntry, store: Store) -> Bool {
-        let scope = store.listSelection.scope
-        if case .account(let account) = scope, entry.refs["account"].flatMap(UUID.init(uuidString:)) != account { return false }
-        if let repo = store.activeRepo(store.repoFilter, scope) {
-            return RepoFilter.matches(repository(entry), repo)
+    /// The sidebar's account and the Repository choice, looked up once for the whole list.
+    static func shows(_ store: Store) -> (NoticeEntry) -> Bool {
+        let scope = store.listSelection.scope, repo = store.activeRepo(store.repoFilter, scope)
+        return { entry in
+            if case .account(let account) = scope, entry.refs["account"].flatMap(UUID.init(uuidString:)) != account { return false }
+            return repo.map { RepoFilter.matches(repository(entry), $0) } ?? true
         }
-        return true
     }
 
     static func live(_ entry: NoticeEntry, store: Store) -> NoticeLive {
@@ -29,13 +29,15 @@ enum ActivityNotices {
             func refused() { store.history.step(entry.id, NoticeStep(what: .interrupted, who: .app, code: "refused")) }
             guard let button = buttons(entry, store: store).buttons.first(where: { $0.id == buttonID }), !button.disabled else { return refused() }
             let action: (@MainActor () -> Void)?
+            var name: String? = button.title
             if let choiceID {
                 action = button.menu?.first { $0.id == choiceID && !$0.disabled }?.run
+                name = nil  // the agent menu names its own
             } else {
                 action = button.run
             }
             guard let action else { return refused() }
-            store.history.withNotice(entry.id, action)
+            store.history.withNotice(entry.id, inHistory: true, name: name, action)
         }
         result.buttons = result.buttons.map { button in
             if let menu = button.menu {
@@ -206,7 +208,9 @@ enum ActivityNotices {
             section.items.map { item in
                 let title = section.title.map { "\($0): \(item.title)" } ?? item.title
                 return NoticeButton.MenuItem(id: "\(item.choice)|\(item.focus.rawValue)", title: title) {
-                    store.perform(item.choice, prID: pr.id, event: event, scenario: Scenario.derive(events: events, pr: pr), focus: item.focus)
+                    store.history.withNotice(store.history.clicked, name: item.plainTitle) {
+                        store.perform(item.choice, prID: pr.id, event: event, scenario: Scenario.derive(events: events, pr: pr), focus: item.focus)
+                    }
                 }
             }
         }

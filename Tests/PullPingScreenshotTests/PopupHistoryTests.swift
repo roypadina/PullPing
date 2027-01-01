@@ -63,7 +63,7 @@ final class PopupHistoryTests: XCTestCase {
             ("open", "acted/you/opened", { $0.open($1) }),
             ("close", "closed/you", { $0.panels.dismiss(prID: $1, reason: $0.history.gesture(.closed)) }),
             ("dismiss", "dismissed/you", { $0.setDismissed([$1], true) }),
-            ("snooze", "snoozed/you", { $0.snooze([$1], .hour1) }),
+            ("snooze", "acted/you/snoozedItem", { $0.snooze([$1], .hour1) }),
             ("until change", "dismissed/you/untilChange", { $0.snoozePopup($1, nil, events: []) }),
             ("mute", "acted/you/muted", { $0.setMuted([$1], true) }),
             ("mute repository", "acted/you/mutedRepo", { store, _ in store.setReposMuted(["octo-org/widgets"], true) }),
@@ -654,6 +654,287 @@ final class PopupHistoryTests: XCTestCase {
         store.mutateAutomationFile { $0.background.enabled = true }
         store.startBackground(.summarize, prID: item, event: event)
         assert(try entry(store, id), ["shown/app", "runFailed/you/refused", "runStarted/you/background"])
+    }
+
+    private func delivery(_ store: Store, _ event: PREvent, session: String = "fixture-session") throws -> PendingDelivery {
+        let pr = try XCTUnwrap(store.tracked.prs[event.prID]), rule = ruleFor(event)
+        return PendingDelivery(ruleID: rule.id, ruleName: rule.name, prID: pr.id, url: pr.url.absoluteString, repo: pr.repo,
+                               number: pr.number, eventID: event.id, label: event.kind.label, actor: event.actor, head: "",
+                               conversation: session, agent: .claude, cwd: FileManager.default.temporaryDirectory.path,
+                               prompt: "fixture", createdAt: Date(), focus: .keep, event: event)
+    }
+
+    /// A folder of its own for the live sessions, so nothing reads this Mac's.
+    private func isolate(_ store: Store) -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        store.liveEnvironment = ["HOME": directory.path, "CLAUDE_CONFIG_DIR": directory.path, "PULLPING_LIVE_DIR": directory.path]
+        return directory
+    }
+
+    func testADelayedRunThatTookNewerNewsIsNotStartedFromTheOldEntry() throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        let event = news(store)
+        let id = try visible(store), rule = ruleFor(event), ref = try XCTUnwrap(store.tracked.prs[item]?.ref)
+        store.panels.dismissAll()
+        store.mutateAutomationFile {
+            $0.enabled = true
+            $0.automations = [rule]
+            $0.queuedRuns = [QueuedRun(automationID: rule.id, event: event, delay: .init(since: Date(), rule: rule.name, item: ref))]
+        }
+        let run = try XCTUnwrap(ActivityNotices.live(try entry(store, id), store: store).buttons.first { $0.id.hasPrefix("delay-") })
+        let newer = news(store, id: "newer", kind: .comment, show: false)
+        store.mutateAutomationFile { $0.queuedRuns[0].event = newer }
+        run.run?()
+        XCTAssertEqual(store.automationFile.queuedRuns.count, 1)
+        XCTAssertTrue(store.automationFile.runs.isEmpty)
+        XCTAssertEqual(try entry(store, id).steps.last?.code, "refused")
+    }
+
+    func testARunFromTheHistoryLeavesANewerPopupAlone() async throws {
+        for error in [nil, "fixture error"] as [String?] {
+            let store = makeStore()
+            defer { store.panels.dismissAll() }
+            store.failureSink = nil
+            store.beep = {}
+            let event = news(store)
+            let id = try visible(store)
+            store.panels.dismissAll()
+            store.mutateAutomationFile { $0.enabled = true; $0.automations = [ruleFor(event)] }
+            store.installed = { _ in true }
+            var finish: CheckedContinuation<(error: String?, note: String), Never>?
+            store.launcher = { _ in await withCheckedContinuation { finish = $0 } }
+            try XCTUnwrap(ActivityNotices.live(try entry(store, id), store: store).buttons.first { $0.title == "Run Test review" }?.run)()
+            await settle { finish != nil }
+            news(store, id: "newer", kind: .comment)
+            let newer = try visible(store)
+            XCTAssertNil(store.panels.model(showing: item)?.run)
+            finish?.resume(returning: (error, ""))
+            await settle { !store.automationFile.runs.isEmpty }
+            XCTAssertEqual(try visible(store), newer)
+            XCTAssertNil(store.panels.model(showing: item)?.run)
+            assert(try entry(store, newer), ["shown/app"])
+            XCTAssertEqual(try entry(store, id).steps.last?.what, error == nil ? .runStarted : .runFailed)
+        }
+    }
+
+    func testARunFromAListStillShowsOnTheNextPopup() async throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        let event = news(store, show: false), rule = ruleFor(event)
+        store.mutateAutomationFile { $0.enabled = true; $0.automations = [rule] }
+        store.installed = { _ in true }
+        store.launcher = { _ in (nil, "") }
+        store.run(rule, prID: item, event: nil)
+        await settle { !store.automationFile.runs.isEmpty }
+        news(store, id: "newer", kind: .comment)
+        XCTAssertEqual(store.panels.model(showing: item)?.run?.phase, .running)
+    }
+
+    func testTwoDeliveriesInOnePlaceAreTwoEntriesAndEachEndsOnce() async throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        let directory = isolate(store)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var first = try delivery(store, news(store, show: false)), second = try delivery(store, news(store, id: "second", show: false))
+        (first.notice, second.notice) = (.noConnection, .noConnection)
+        let label = "note:\(Store.noteID(first))"
+        XCTAssertEqual(Store.noteID(first), Store.noteID(second))
+        await store.perform(.notice(.noConnection), first)
+        let a = try visible(store, label)
+        await store.perform(.notice(.noConnection), second)
+        let b = try visible(store, label)
+        XCTAssertNotEqual(a, b)
+        assert(try entry(store, a), ["shown/app", "replaced/app/newer"])
+        await store.perform(.clearNotice, second)
+        await store.perform(.done(.read), second)
+        assert(try entry(store, b), ["shown/app", "resolved/app/cleared"])
+        assert(try entry(store, a), ["shown/app", "replaced/app/newer"])
+
+        await store.perform(.notice(.noConnection), second)
+        let again = try visible(store, label)
+        await store.perform(.done(.read), first)
+        XCTAssertNil(store.panels.model(showing: label))  // as ever: one place for both
+        assert(try entry(store, again), ["shown/app", "closed/app"])
+    }
+
+    func testRetryBelongsToTheNoteAndThePersonWhoClicked() async throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        let directory = isolate(store)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let event = news(store)
+        let id = try visible(store)
+        var waiting = try delivery(store, event)
+        waiting.notice = .noConnection
+        store.mutateAutomationFile { $0.deliveries = [waiting] }
+        await store.perform(.notice(.noConnection), waiting)
+        let note = try visible(store, "note:\(Store.noteID(waiting))")
+        store.history.withNotice(note, button: true) { store.press(.retry, waiting) }
+        store.launcher = { _ in (nil, "") }
+        let agent = LiveAgent(agent: "claude", pid: 123, started: 0, conversation: waiting.conversation, cwd: waiting.cwd, pluginVersion: "1", updatedAt: Date())
+        await store.perform(.push(agent), waiting)
+        assert(try entry(store, id), ["shown/app"])
+        XCTAssertTrue(try entry(store, note).steps.contains { $0.what == .runStarted && $0.who == .you && $0.code == "sent" })
+        await store.perform(.done(.read), waiting)
+        XCTAssertTrue(store.history.retried.isEmpty)
+        await store.perform(.push(agent), waiting)
+        assert(try entry(store, id), ["shown/app", "runStarted/rule/sent"])
+    }
+
+    func testAFailedRunWithoutAPopupSaysWhoAndNeverNamesTheSession() async throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        store.failureSink = nil
+        store.beep = {}
+        let directory = isolate(store)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let ref = try XCTUnwrap(store.tracked.prs[item]?.ref), session = "5e551017-0000-4000-8000-000000000000"
+        store.mutateAutomationFile {
+            $0.enabled = true
+            $0.handler.enabled = true
+            $0.setLink(SessionLink(pr: ref, agent: .claude, sessionID: session, cwd: directory.path, setAt: Date(), source: "app", by: ""))
+        }
+        store.installed = { _ in true }
+        store.launcher = { _ in ("fixture error", "") }
+        store.runHandler(prID: item, mode: .resume, event: nil, prompt: false)
+        await settle { !store.panels.isEmpty }
+        let failed = try XCTUnwrap(store.history.file.loadNow().entries.first)
+        XCTAssertEqual(failed.title, "Couldn't start Handle with Agent")
+        XCTAssertEqual(failed.steps.map(\.what), [.runFailed, .shown])
+        XCTAssertEqual(failed.steps.first?.who, .you)
+        XCTAssertEqual(failed.outcome(showing: false), .failed)
+        let text = String(decoding: try JSONEncoder().encode(failed), as: UTF8.self)
+        XCTAssertFalse(text.contains(session.prefix(4)))
+        XCTAssertFalse(text.contains("fixture error"))
+    }
+
+    func testNotesBeforeTheStoreIsBoundAreRecorded() throws {
+        let store = makeStore(), panels = NotificationPanels(), key = UUID()
+        panels.present = { _ in }
+        panels.starting = store
+        defer { panels.dismissAll() }
+        panels.show(note: "Fixture", title: "Fixture", id: key, actions: [], history: .init("rule"))
+        let id = try XCTUnwrap(panels.model(showing: "note:\(key)")?.notice)
+        assert(try entry(store, id), ["shown/app"])
+    }
+
+    func testEarlyRunsWaitForTheIndexAndAClearDuringTheStartIsKept() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("notices.jsonl")
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        let event = news(store)
+        let first = try visible(store)
+        let original = PopupHistory(url: url)
+        for entry in store.history.file.loadNow().entries { original.file.beginNow(entry) }
+        let restarted = PopupHistory(url: url), newer = UUID()
+        restarted.start(days: 30, keeping: [], activity: nil)
+        let lookup = restarted.ticket(prID: item, event: event, live: newer)
+        let unknown = restarted.ticket(prID: item, event: PREvent(id: "unseen", prID: item, kind: .comment, actor: "a", at: Date(), summary: "", url: nil, isOwn: false), live: newer)
+        await settle { lookup?.settled == true && unknown?.settled == true }
+        XCTAssertEqual(lookup?.id, first)
+        XCTAssertEqual(unknown?.id, newer)
+
+        let cleared = PopupHistory(url: url)
+        cleared.start(days: 30, keeping: [], activity: nil)
+        cleared.begin(PullNotices.note(id: newer, kind: "notice", title: "Early"), NoticeStep(what: .shown, who: .app))
+        try cleared.file.clear()
+        let done = cleared.ticket(prID: item, event: event, live: nil)
+        await settle { done?.settled == true }
+        XCTAssertTrue(cleared.file.loadNow().entries.isEmpty)
+    }
+
+    func testOnlyAPopupThatComesBackSaysSo() throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        let event = news(store)
+        let first = try visible(store)
+        store.snoozePopup(item, .hour1, events: [event])
+        let later = news(store, id: "later", kind: .comment, show: false)
+        let other = UUID()
+        store.history.beginItem(other, pr: try XCTUnwrap(store.tracked.prs[item]), events: [later], NoticeStep(what: .shown, who: .app))
+        store.snoozePopup(item, .hours3, events: [later], notice: other)
+        assert(try entry(store, first), ["shown/app", "snoozed/you", "replaced/app/newer"])
+        XCTAssertEqual(store.tracked.prs[item]?.snoozedPopup?.notice, other)
+
+        // It is due while the pointer holds the pop-up on screen, and everything is closed.
+        news(store, item: self.other)
+        store.panels.setHovering(true)
+        store.mutate { $0.prs[item]?.snoozedUntil = .distantPast }
+        store.tick()
+        XCTAssertNil(store.tracked.prs[item]?.snoozedPopup)
+        store.panels.dismissAll()
+        assert(try entry(store, other), ["shown/app", "snoozed/you", "closed/you"])
+    }
+
+    func testAnotherPreviewKeepsWhatWaitsForThePointer() throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        store.panels.showPreview(.review, style: .island)
+        store.panels.setHovering(true)
+        let event = news(store, show: false), ticket = PopupHistory.Ticket()
+        store.panels.show(pr: try XCTUnwrap(store.tracked.prs[item]), events: [event], alert: true, account: nil, autoHide: 5, ticket: ticket)
+        XCTAssertFalse(ticket.settled)
+        store.panels.showPreview(.review, style: .capsule)
+        XCTAssertFalse(ticket.settled)
+        store.history.phone(ticket, event: event, sent: true)
+        store.panels.setHovering(true)
+        store.panels.setHovering(false)
+        assert(try entry(store, try visible(store)), ["shown/app", "phoneSent/app"])
+    }
+
+    func testAMenuChoiceThatRunsNothingStillEndsItsEntry() throws {
+        let store = makeStore()
+        defer { store.panels.dismissAll() }
+        let directory = isolate(store)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        store.mutateAutomationFile { $0.enabled = true; $0.handler.enabled = true }
+        news(store)
+        let id = try visible(store), model = try XCTUnwrap(store.panels.model(showing: item))
+        store.mutateAutomationFile { $0.enabled = false }
+        let buttons = NotificationContent.itemButtons(model, event: model.events.first, store: store, onOpen: {}, onSnooze: { _ in }, onMute: {},
+                                                      onDismissItem: {}, onDismiss: { store.panels.dismiss(prID: self.item, reason: nil) },
+                                                      presentAgentMenu: { _ in false })
+        XCTAssertNotNil(buttons.primary.action.run)
+        store.history.withNotice(id, name: "Find Earlier Session…") {}
+        assert(try entry(store, id), ["shown/app", "acted/you/button"])
+        store.history.withNotice(id, name: "Copy for Agent") { store.writeAgentPrompt = { _ in }; store.copyForAgent(self.item) }
+        assert(try entry(store, id), ["shown/app", "acted/you/button", "acted/you/copied"])
+        XCTAssertEqual(HandlerMenuItem(title: "Resume Session (1a2b…)", choice: .resume(target: "t", prompt: true)).plainTitle, "Resume Session")
+    }
+
+    func testLaterAfterWhatsNewStaysOnTheUpdatesEntry() throws {
+        let store = makeStore()
+        store.history.update("4.0.0", .shown)
+        store.history.update("4.0.0", .openedWhatsNew)
+        store.history.update("4.0.0", .later(until: Date().addingTimeInterval(60)))
+        store.history.update("4.0.0", .shown)
+        let entries = store.history.file.loadNow().entries
+        XCTAssertEqual(entries.count, 1)
+        assert(try XCTUnwrap(entries.first), ["shown/app/updateShown", "acted/you/updateOpened", "snoozed/you/updateLater", "shownAgain/app/updateShown"])
+    }
+
+    func testLeavingActivityShowsEverythingNextTime() {
+        let store = makeStore()
+        store.selection = SidebarItem(scope: .all, filter: .needsMe, activity: true)
+        store.activityFilter = .runs
+        let host = NSHostingView(rootView: MainView(store: store))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(store.activityFilter, .runs)
+        store.selection = SidebarItem(scope: .all, filter: .needsMe)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(store.activityFilter, .all)
+        store.activityFilter = .notifications  // ⌘Y from a list
+        store.selection = SidebarItem(scope: .all, filter: .needsMe, activity: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(store.activityFilter, .notifications)
     }
 
     private func ruleFor(_ event: PREvent) -> Automation {

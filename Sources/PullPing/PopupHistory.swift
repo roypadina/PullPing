@@ -7,11 +7,14 @@ final class PopupHistory {
         let proposed = UUID()
         private(set) var id: UUID?
         private(set) var settled = false
+        /// Clicked in the history: what comes of it shows on its own pop-up only, never on a newer one about the same item.
+        let fromHistory: Bool
         private var events: Set<String> = []
         private var waiting: [(UUID?, Set<String>) -> Void] = []
 
-        init(id: UUID? = nil) {
+        init(id: UUID? = nil, fromHistory: Bool = false) {
             self.id = id
+            self.fromHistory = fromHistory
             settled = id != nil
         }
 
@@ -35,9 +38,10 @@ final class PopupHistory {
         let title: String?
         let place: String
         let refs: [String: String]
-        let failure: String?
+        /// The run that failed, when no other entry has it.
+        let failure: NoticeStep?
 
-        init(_ kind: String, title: String? = nil, pr: TrackedPR? = nil, refs: [String: String] = [:], failure: String? = nil) {
+        init(_ kind: String, title: String? = nil, pr: TrackedPR? = nil, refs: [String: String] = [:], failure: NoticeStep? = nil) {
             self.failure = failure
             self.kind = kind
             self.title = title
@@ -60,22 +64,27 @@ final class PopupHistory {
     var fromCLI = false
     private(set) var clicked: UUID?
     private var buttonRecorded = false
+    private var inHistory = false
+    /// The click left a step, or took a ticket that will.
+    private var answered = false
     private var byEvent: [String: UUID] = [:]
     private var byNotice: [UUID: Set<String>] = [:]
     private var pending: [String: Ticket] = [:]
-    private var startupWrites: [() -> Void]?
-    private var startupTickets: [String: [Ticket]] = [:]
+    private var indexing = false
+    private var startupTickets: [String: [(ticket: Ticket, live: UUID?)]] = [:]
     private var updates: [String: UUID] = [:]
     private var notes: [String: UUID] = [:]
     var deliveries: [String: Ticket] = [:]
     var deliveryFailures: Set<String> = []
+    /// Deliveries a click on their note tries again: that attempt is the note's and the user's, not the first event's.
+    var retried: Set<String> = []
     var backgrounds: [String: Ticket] = [:]
 
     init(url: URL?) { file = NoticeHistory(url: url) }
 
     func start(days: Int, keeping snoozed: Set<UUID>, activity: URL?) {
-        // The app can show a row during startup. Its writes follow the interruption and retention pass.
-        startupWrites = []
+        // The app can show a row during startup. The file keeps the order: its steps come after the interruption.
+        indexing = true
         file.interruptOpen(where: { !snoozed.contains($0.id) })
         let file = file
         Task { [weak self] in
@@ -85,18 +94,16 @@ final class PopupHistory {
             }.value
             guard let self else { return }
             self.restoreIndex(loaded.0.entries, activity: loaded.1)
-            let writes = self.startupWrites ?? []
-            self.startupWrites = nil
-            writes.forEach { $0() }
-            for (key, tickets) in self.startupTickets {
-                for ticket in tickets { ticket.finish(self.byEvent[key]) }
+            self.indexing = false
+            for (key, waiting) in self.startupTickets {
+                for (ticket, live) in waiting { ticket.finish(self.byEvent[key] ?? live) }
             }
             self.startupTickets.removeAll()
         }
     }
 
     func trim(days: Int, now: Date) {
-        guard enabled, startupWrites == nil else { return }
+        guard enabled, !indexing else { return }
         let file = file
         Task.detached(priority: .utility) { _ = try? file.trim(days: days, now: now) }
     }
@@ -146,9 +153,15 @@ final class PopupHistory {
         return reservation ?? Ticket()
     }
 
+    /// The entry whose button is running.
+    var click: Ticket? { clicked.map { Ticket(id: $0, fromHistory: inHistory) } }
+
     func ticket(prID: String, event: PREvent?, live: UUID?) -> Ticket? {
         guard enabled else { return nil }
-        if let clicked { return Ticket(id: clicked) }
+        if let click {
+            answered = true
+            return click
+        }
         if let event {
             let key = PullNotices.eventKey(prID: prID, eventID: event.id)
             if let ticket = pending[key] {
@@ -157,9 +170,9 @@ final class PopupHistory {
                 return eventTicket
             }
             if let id = byEvent[key] { return Ticket(id: id) }
-            if live == nil, startupWrites != nil {
+            if indexing {
                 let ticket = Ticket()
-                startupTickets[key, default: []].append(ticket)
+                startupTickets[key, default: []].append((ticket, live))
                 return ticket
             }
         }
@@ -194,14 +207,15 @@ final class PopupHistory {
 
     func noteID(kind: String, key: String) -> UUID? { notes["\(kind):\(key)"] }
 
+    /// A note ends once.
+    func takeNote(kind: String, key: String) -> UUID? { notes.removeValue(forKey: "\(kind):\(key)") }
+
     func begin(_ entry: NoticeEntry, _ step: NoticeStep) {
         guard enabled else { return }
         if let key = Self.noteKey(entry) { notes[key] = entry.id }
         var entry = entry
         entry.steps = [step]
-        let file = file
-        if startupWrites != nil { startupWrites?.append { file.begin(entry) } }
-        else { file.begin(entry) }
+        file.begin(entry)
     }
 
     func beginItem(_ id: UUID, pr: TrackedPR, events: [PREvent], _ step: NoticeStep) {
@@ -212,17 +226,14 @@ final class PopupHistory {
     /// A snoozed pop-up is back. Its entry may have been cleared meanwhile: then it starts again.
     func present(_ id: UUID, pr: TrackedPR, events: [PREvent]) {
         guard enabled else { return }
-        let entry = PullNotices.entry(id: id, pr: pr, events: events, panelTitle: { $0.panelTitle }), file = file, at = Date()
-        if startupWrites != nil { startupWrites?.append { file.present(entry, at: at) } }
-        else { file.present(entry, at: at) }
+        file.present(PullNotices.entry(id: id, pr: pr, events: events, panelTitle: { $0.panelTitle }))
         index(events, on: id)
     }
 
     func step(_ id: UUID?, _ step: NoticeStep) {
         guard enabled, let id else { return }
-        let file = file
-        if startupWrites != nil { startupWrites?.append { file.step(id, step) } }
-        else { file.step(id, step) }
+        if id == clicked { answered = true }
+        file.step(id, step)
     }
 
     func step(_ ticket: Ticket?, _ step: NoticeStep) {
@@ -247,12 +258,14 @@ final class PopupHistory {
     }
 
     /// Only around a button's own action, never around a menu that is open: what else happens meanwhile is not this entry's.
-    func withNotice(_ id: UUID?, button: Bool = false, _ run: () -> Void) {
+    /// `name`: the button's, for an action that leaves no step of its own (a search, a run that was refused without a word).
+    func withNotice(_ id: UUID?, button: Bool = false, inHistory: Bool = false, name: String? = nil, _ run: () -> Void) {
         guard let id else { return run() }
-        let previous = (clicked, buttonRecorded)
-        (clicked, buttonRecorded) = (id, button)
-        defer { (clicked, buttonRecorded) = previous }
+        let previous = (clicked, buttonRecorded, self.inHistory, answered)
+        (clicked, buttonRecorded, self.inHistory, answered) = (id, button, inHistory || self.inHistory, button)
         run()
+        if let name, !answered { step(id, gesture(.acted, "button", name: name)) }
+        (clicked, buttonRecorded, self.inHistory, answered) = (previous.0, previous.1, previous.2, previous.3 || answered && id == previous.0)
     }
 
     func update(_ version: String, _ event: UpdateNotice.Event) {
@@ -266,7 +279,8 @@ final class PopupHistory {
                 begin(PullNotices.note(id: id, kind: "update", title: "PullPing \(version) is available", refs: ["version": version]),
                       NoticeStep(what: .shown, who: .app, code: "updateShown"))
             }
-        case .openedWhatsNew: step(updates.removeValue(forKey: version), gesture(.acted, "updateOpened"))
+        // The updater's own window can still say Later: the entry goes on.
+        case .openedWhatsNew: step(clicked ?? updates[version], gesture(.acted, "updateOpened"))
         case .closed: step(updates.removeValue(forKey: version), gesture(.closed, "updateClosed"))
         case .later(let until): step(updates[version], gesture(.snoozed, "updateLater", until: until))
         }

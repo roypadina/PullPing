@@ -79,6 +79,7 @@ public enum PullNotices {
             switch (step.what, step.code) {
             case (.acted, "muted"): sentence = "Muted"
             case (.acted, "mutedRepo"): sentence = "Muted its repository"
+            case (.acted, "snoozedItem"): sentence = "Snoozed the item" + until(step)
             default:
                 var command = step
                 command.who = .app
@@ -91,6 +92,7 @@ public enum PullNotices {
         case (.acted, "openApp"): return "You opened PullPing"
         case (.acted, "muted"): return "You muted it"
         case (.acted, "mutedRepo"): return "You muted its repository"
+        case (.acted, "snoozedItem"): return "You snoozed the item" + until(step)
         case (.acted, "reminder"): return "You set a reminder"
         case (.acted, "untracked"): return "You stopped tracking it"
         case (.acted, "cancelled"): return "You cancelled the run"
@@ -100,7 +102,7 @@ public enum PullNotices {
         case (.resolved, "closed") where step.who == .elsewhere: return "Closed on GitHub"
         case (.resolved, "settled") where step.who == .elsewhere: return "It asked nothing of you any more"
         case (.resolved, "untracked") where step.who == .app: return "PullPing stopped tracking it"
-        case (.resolved, "delivered") where step.who == .app: return "No longer needed: the session has it"
+        case (.resolved, "cleared") where step.who == .app: return "No longer needed"
         case (.notShown, "dismissed"): return "Not shown: you had dismissed it"
         case (.notShown, "settled"): return "Not shown again: nothing left to do on it"
         case (.notShown, "screen"): return "Not shown: no screen"
@@ -114,6 +116,10 @@ public enum PullNotices {
         case (.runFailed, "refused"): return "The run was refused"
         default: return nil
         }
+    }
+
+    private static func until(_ step: NoticeStep) -> String {
+        step.until.map { " until \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
     }
 
     private static func ruleName(_ step: NoticeStep) -> String {

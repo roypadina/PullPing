@@ -105,7 +105,7 @@ extension Store {
         // Closed a moment ago, and the 5-second look did not see it yet.
         if run.phase == .running, run.seen, let session = run.session,
            DeliveryDesk(store: automationStore, env: liveEnvironment).sight(session, agent: run.agent) == .gone { return false }
-        _ = NotificationPanels.shared.setRun(prID: prID, RunLine(phase: run.phase == .starting ? .starting : .running, text: run.phase == .starting ? "Starting already…" : "Agent running already"))
+        _ = NotificationPanels.shared.setRun(prID: prID, RunLine(phase: run.phase == .starting ? .starting : .running, text: run.phase == .starting ? "Starting already…" : "Agent running already"), for: history.click)
         if show, run.phase == .running, let session = run.session { showSession(session, run.agent, in: run.launcher) }
         return true
     }

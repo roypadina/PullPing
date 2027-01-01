@@ -42,7 +42,7 @@ struct MainView: View {
             if history {
                 if let id = store.history.feed.openID,
                    let entry = store.history.feed.loaded.entries.first(where: { $0.id == id }),
-                   ActivityNotices.shows(entry, store: store),
+                   ActivityNotices.shows(store)(entry),
                    let item = entry.refs["item"], let pr = store.tracked.prs[item] {
                     PRDetailView(store: store, pr: pr, readOnly: true)
                 } else {
@@ -66,6 +66,8 @@ struct MainView: View {
                                        description: Text("Select a pull request to see its reviewers, checks and activity."))
             }
         }
+        // Activity opens with everything; ⌘Y and Show Notification choose their filter on the way in.
+        .onChange(of: activity) { _, on in if !on { store.activityFilter = .all } }
         .navigationTitle(activity ? "Activity" : "Pull Requests")
         .navigationSubtitle(store.freshness)
         .frame(minWidth: 900, minHeight: 520)
@@ -730,7 +732,7 @@ struct HandlerMenu: View {
             for item in section.items {
                 let entry = ClosureMenuItem(title: item.title) { [weak menu] in
                     MainActor.assumeIsolated {
-                        store.history.withNotice(menu?.notice) {
+                        store.history.withNotice(menu?.notice, name: item.plainTitle) {
                             store.perform(item.choice, prID: pr.id, event: event, scenario: scenario, focus: item.focus)
                         }
                     }
@@ -751,6 +753,16 @@ struct HandlerMenu: View {
         copy.toolTip = AgentCopy.tip
         menu.addItem(copy)
         return menu
+    }
+}
+
+extension HandlerMenuItem {
+    /// For the history: the Resume items name their session by its id.
+    var plainTitle: String {
+        switch choice {
+        case .resume, .resumeEarlier: "Resume Session"
+        default: title
+        }
     }
 }
 

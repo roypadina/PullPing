@@ -302,9 +302,18 @@ public final class ActivityLog: @unchecked Sendable {
             if let url {
                 // Keep the read and atomic replacement under the same lock as appends.
                 entries = Self.withFileLock(url) {
-                    let stored = Self.read(url)
-                    let kept = Self.compacted(stored, days: days, now: now)
-                    if kept.count < stored.count { Self.rewrite(kept, to: url) }
+                    // A writer that got no lock in time appends anyway: read again when the file grew meanwhile.
+                    var kept: [ActivityEntry] = []
+                    for _ in 0..<3 {
+                        let size = Self.size(url), stored = Self.read(url)
+                        kept = Self.compacted(stored, days: days, now: now)
+                        guard kept.count < stored.count else { break }
+                        let data = Self.lines(kept)
+                        if Self.size(url) == size {
+                            Self.rewrite(data, to: url)
+                            break
+                        }
+                    }
                     return kept
                 } ?? Self.compacted(Self.read(url), days: days, now: now)
             } else {
@@ -356,8 +365,10 @@ public final class ActivityLog: @unchecked Sendable {
         return body()
     }
 
-    private static func rewrite(_ entries: [ActivityEntry], to url: URL) {
-        do { try lines(entries).write(to: url, options: .atomic) } catch {
+    private static func size(_ url: URL) -> Int? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int }
+
+    private static func rewrite(_ data: Data, to url: URL) {
+        do { try data.write(to: url, options: .atomic) } catch {
             log.error("activity compaction failed: \(error.localizedDescription, privacy: .public)")
         }
     }

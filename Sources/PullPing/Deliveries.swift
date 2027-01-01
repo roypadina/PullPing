@@ -67,16 +67,16 @@ extension Store {
 
     func perform(_ action: Delivery.Action, _ r: PendingDelivery) async {
         let ticket = deliveryNotice(r)
-        let who: NoticeStep.Who = clickedDeliveries.contains(r.key) || r.eventID.hasPrefix("manual:") ? .you : .rule
+        let who: NoticeStep.Who = history.retried.contains(r.key) || clickedDeliveries.contains(r.key) || r.eventID.hasPrefix("manual:") ? .you : .rule
         let name = who == .rule ? r.ruleName : r.name
         switch action {
         case .push:
             history.step(ticket, NoticeStep(what: .runStarted, who: who, code: "sent", name: name))
-            panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Sent to its session · \(r.ruleName)"))
+            panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Sent to its session · \(r.ruleName)"), for: ticket)
             moveClicked(r, runs: true)
             if r.focus == .show { showSession(r) }
         case .resume(let runID):
-            panels.setRun(prID: r.prID, RunLine(phase: .starting, text: "Resuming its session · \(r.ruleName)…"))
+            panels.setRun(prID: r.prID, RunLine(phase: .starting, text: "Resuming its session · \(r.ruleName)…"), for: ticket)
             let error: String?
             do {
                 let plan = try desk.resumePlan(r, runID: runID, runsDir: AgentLauncher.runsDir, home: NSHomeDirectory(), installed: installed)
@@ -90,7 +90,7 @@ extension Store {
             } else {
                 history.step(ticket, NoticeStep(what: .runStarted, who: who, code: "resume", name: name))
                 moveClicked(r, runs: true)
-                panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Agent running · \(r.ruleName) in \(desk.target(r, in: automationStore.load()).launcher.title)"))
+                panels.setRun(prID: r.prID, RunLine(phase: .running, text: "Agent running · \(r.ruleName) in \(desk.target(r, in: automationStore.load()).launcher.title)"), for: ticket)
             }
         case .notice(let kind):
             if kind != .question { moveClicked(r, runs: false) }
@@ -102,10 +102,12 @@ extension Store {
             if !recorded { history.step(ticket, NoticeStep(what: .runFailed, who: who, code: "session", name: name)) }
             r.runID.map { launchErrors[$0] = nil }
             note(r, Delivery.reason(why), ok: false)
+            if history.retried.remove(r.key) != nil { history.deliveries.removeValue(forKey: r.key) }  // the click's attempt is over
         case .done(let outcome):
             dropNote(Self.noteID(r), delivery: r)
             r.runID.map { launchErrors[$0] = nil }
             history.deliveries.removeValue(forKey: r.key)
+            history.retried.remove(r.key)
             if case .tookOver = outcome { followMore = true }  // what waited behind it goes to whoever is linked now
         case .ring, .withdraw, .wait, .giveUp: break  // the desk did these, or there is nothing to do
         }
@@ -159,10 +161,11 @@ extension Store {
 
     // MARK: Activity
 
-    func note(_ a: Automation, _ pr: TrackedPR, _ event: EventKind?, _ text: String, ok: Bool? = nil, ticket: PopupHistory.Ticket? = nil) {
+    func note(_ a: Automation, _ pr: TrackedPR, _ event: EventKind?, _ text: String, ok: Bool? = nil, ticket: PopupHistory.Ticket? = nil,
+              about: PREvent? = nil) {
         var entry = ActivityEntry(run: a, pr: pr, account: account(pr.accountID)?.login ?? "", event: event, error: nil, at: Date())
         (entry.ok, entry.error) = (ok, text)
-        record(entry, for: ticket)
+        record(entry, for: ticket, event: about)
     }
 
     private func deliveryNotice(_ r: PendingDelivery) -> PopupHistory.Ticket? {
@@ -245,6 +248,10 @@ extension Store {
 
     /// Routes the event again now. One that PullPing gave up on goes back into the list first, as a new try.
     private func retry(_ r: PendingDelivery, show: Bool = false) {
+        if let click = history.click {
+            history.deliveries[r.key] = click
+            history.retried.insert(r.key)
+        }
         dropNote(Self.noteID(r), delivery: r)
         automationStore.mutate { file in
             if let i = file.deliveries.firstIndex(where: { $0.key == r.key }) {
@@ -300,8 +307,10 @@ extension Store {
     private func dropNote(_ id: UUID, delivery: PendingDelivery? = nil) {
         let key = deliveryNotes.removeValue(forKey: id)
         let identity = delivery.map(Self.historyDeliveryKey) ?? key.map { NoticeHistory.id(from: $0).uuidString }
-        let saved = identity.flatMap { history.noteID(kind: "delivery", key: $0) }
-        let step = NoticeStep(what: .resolved, who: .app, code: "delivered")
+        let saved = identity.flatMap { history.takeNote(kind: "delivery", key: $0) }
+        // One note per session: it can show another delivery by now, which this one's end says nothing about.
+        let another = delivery.map { d in key.map { !$0.isEmpty && $0 != d.key } ?? false } ?? false
+        let step = another ? NoticeStep(what: .closed, who: .app) : NoticeStep(what: .resolved, who: .app, code: "cleared")
         if key != nil { dismissPopup("note:\(id)", step, snoozed: saved) }
         else { history.gesture(on: saved, step) }
     }

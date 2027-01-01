@@ -107,7 +107,9 @@ final class NotificationPanels {
     weak var store: Store?
     var present: (NSPanel) -> Void = { $0.orderFrontRegardless() }
     var chooseScreen: () -> NSScreen? = { NotificationPanels.screenUnderMouse() }
-    private var history: PopupHistory? { store?.history }
+    /// The store while it starts, before it is `store`: its first notes are recorded too, and look as ever.
+    weak var starting: Store?
+    private var history: PopupHistory? { (store ?? starting)?.history }
 
     private final class Entry {
         let prID: String  // an item's id, `previewID` or `digestID`
@@ -273,7 +275,10 @@ final class NotificationPanels {
         if held({ [weak self] in
             self?.show(pr: pr, events: events, alert: alert, account: account, autoHide: autoHide, actions: actions,
                        snoozedAt: snoozedAt, waiting: waiting, returning: returning, ticket: ticket)
-        }, discard: { ticket?.finish(nil) }) { return }
+        }, discard: { [weak self] in
+            self?.history?.step(returning, NoticeStep(what: .closed, who: .you))  // it was coming back, and everything was closed
+            ticket?.finish(nil)
+        }) { return }
         endPreview()
         if let model = model(showing: pr.id) {
             // A reminder can have opened this item's row earlier in the tick. The returning news joins that row.
@@ -338,7 +343,9 @@ final class NotificationPanels {
         let id = "note:\(key)"
         if let model = model(showing: id) {
             if let details {
-                if (model.noticeDetails?.title ?? model.note?.title) != (details.title ?? title) {
+                // Another delivery or limit in the same place is another entry, also under the same title.
+                func about(_ note: PopupHistory.Note?) -> [String: String]? { note?.refs.filter { $0.key != "last" } }
+                if (model.noticeDetails?.title ?? model.note?.title) != (details.title ?? title) || about(model.noticeDetails) != about(details) {
                     history?.step(model.notice, NoticeStep(what: .replaced, who: .app, code: "newer"))
                     model.notice = UUID()
                     recordNote(model.notice, details, title: title, shown: true)
@@ -362,8 +369,8 @@ final class NotificationPanels {
         let entry = PullNotices.note(id: id, kind: details.kind, title: details.title ?? title,
                                      place: details.place, refs: details.refs)
         let step = NoticeStep(what: shown ? .shown : .notShown, who: .app, code: shown ? nil : "screen")
-        if let code = details.failure {
-            history?.begin(entry, NoticeStep(what: .runFailed, who: .app, code: code))
+        if let failure = details.failure {
+            history?.begin(entry, failure)
             history?.step(entry.id, step)
         } else {
             history?.begin(entry, step)
@@ -412,6 +419,7 @@ final class NotificationPanels {
     private func preview(_ model: PanelModel, style: AlertStyle) {
         if isPreviewShowing {
             let waiting = current?.pending ?? []  // real items that came while the old preview was pointed at
+            current?.pending = []
             remove(restore: false, replay: false)
             add(prID: Self.previewID, model, autoHide: 0, style: style)
             current?.pending = waiting
@@ -445,10 +453,12 @@ final class NotificationPanels {
     /// offer's Run button: that one stays). Running, the pop-up (or row) goes `runDismissSeconds` after the run started, or
     /// when the pointer leaves; failed, it stays until closed. True when a pop-up shows it.
     /// Not held for the pointer: the click that started the run is usually still on it.
+    /// `ticket`: whose run it is. One clicked in the history stays with that entry's own pop-up.
     @discardableResult
-    func setRun(prID: String, _ line: RunLine) -> Bool {
-        runs[prID] = line.phase == .failed ? nil : line  // a failure is about this pop-up, not a later one
-        let model = model(showing: prID)
+    func setRun(prID: String, _ line: RunLine, for ticket: PopupHistory.Ticket? = nil) -> Bool {
+        let own = ticket?.fromHistory == true ? ticket?.id : nil
+        if own == nil { runs[prID] = line.phase == .failed ? nil : line }  // a failure is about this pop-up, not a later one
+        let model = model(showing: prID).flatMap { own == nil || $0.notice == own ? $0 : nil }
         if let model, Self.apply(line, to: model), line.phase == .failed {
             entry(for: prID)?.hide?.cancel()
             AccessibilityNotification.Announcement(line.text).post()
@@ -456,8 +466,8 @@ final class NotificationPanels {
         if line.phase == .running {
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(Self.runDismissSeconds))
-                guard let self, Self.dismissesRun(scheduled: line, now: self.runs[prID]) else { return }
-                self.runs[prID] = nil
+                guard let self, own != nil || Self.dismissesRun(scheduled: line, now: self.runs[prID]) else { return }
+                if own == nil { self.runs[prID] = nil }
                 self.dismissRun(prID: prID, line)
             }
         }
@@ -623,7 +633,7 @@ final class NotificationPanels {
                 // Unpinned, the pointer is still on the pin: leaving the panel restarts the hide timer.
                 if model.pinned { entry.hide?.cancel() }
             },
-            store: preview ? nil : store)
+            store: preview ? nil : store ?? starting)
         let host = PDFirstMouseHostingView(rootView: content.environment(\.pdFloats, floats.floats))
         host.sizingOptions = []
         panel.contentView = host
@@ -898,23 +908,23 @@ struct NotificationContent: View {
         for (index, action) in runs.prefix(2).enumerated() {
             // New Session and Open Without Showing are in the chevron's menu too.
             let inMenu = [Automation.handlerID, Automation.handlerResumeActionID].contains(action.id) && model.actions.contains { $0.menu != nil }
-            func answer(_ run: @escaping @MainActor () -> Void) -> () -> Void {
+            func answer(_ name: String, _ run: @escaping @MainActor () -> Void) -> () -> Void {
                 {
                     Analytics.ran(pr.id, action.id)
                     model.actions.removeAll { $0.id == action.id }  // answered: its run line may take the row
-                    if let store { store.history.withNotice(model.notice, run) } else { run() }
+                    if let store { store.history.withNotice(model.notice, name: name, run) } else { run() }
                     if !(store?.panels ?? .shared).showsRun(pr.id) { onDismiss() }  // else its run line says what happened
                 }
             }
             // The second (New Session) goes icon-only: the main one keeps its words beside Snooze ⌄.
             actions.append(ItemButton(id: "run-\(action.id)", action: PDNoticeAction(action.title, symbol: index == 0 ? "play.fill" : action.symbol ?? "plus.circle", display: index == 0 ? .titleAndIcon : .icon,
                                           prominent: index == 0, tip: action.help ?? Self.runHelp(action.title),
-                                          short: index == 0 ? action.title.components(separatedBy: " ").first : nil, inMenu: index > 0 && inMenu, run: answer(action.run))))
+                                          short: index == 0 ? action.title.components(separatedBy: " ").first : nil, inMenu: index > 0 && inMenu, run: answer(action.title, action.run))))
             // Open Without Showing, for the main run only: the same run, its session opened without bringing its app forward.
             if index == 0, let quiet = action.quiet {
                 actions.append(ItemButton(id: "quiet-\(action.id)", action: PDNoticeAction("\(action.title) Without Showing", symbol: "eye.slash", display: .icon,
                                               tip: "Open Without Showing: \(action.title.lowercased()), without bringing its app forward",
-                                              inMenu: inMenu, run: answer(quiet))))
+                                              inMenu: inMenu, run: answer(action.title, quiet))))
             }
         }
         if runs.count > 2 {

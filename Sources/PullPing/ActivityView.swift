@@ -50,7 +50,7 @@ struct ActivityView: View {
         Group {
             if filter == .notifications {
                 NoticeHistoryPage(feed: store.history.feed, app: ActivityNotices.app(store), days: store.settings.activityDays,
-                                  search: $query, shows: { ActivityNotices.shows($0, store: store) })
+                                  search: $query, shows: ActivityNotices.shows(store))
                     .environment(\.pdTheme, Theme.look)
             } else {
                 activityList

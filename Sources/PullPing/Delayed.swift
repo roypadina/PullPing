@@ -65,7 +65,8 @@ extension Store {
 
     private func noteDelayed(_ q: QueuedRun, _ text: String) {
         let gone = Automation(id: q.automationID, name: q.delay?.rule ?? "", kinds: [], workingDirectory: "")
-        note(automationFile.automations.first { $0.id == q.automationID } ?? gone, tracked.prs[q.event.prID] ?? q.placeholder, q.event.kind, text)
+        note(automationFile.automations.first { $0.id == q.automationID } ?? gone, tracked.prs[q.event.prID] ?? q.placeholder, q.event.kind, text,
+             ticket: history.ticket(prID: q.event.prID, event: q.event, live: nil), about: q.event)
     }
 
     /// The clock: a run whose time came starts only on fresh state, so it asks for one check. Once each: when that check fails, the
